@@ -66,4 +66,16 @@ async function main(){
   const client=new pg.Client({connectionString,connectionTimeoutMillis:10000,query_timeout:35000});
   try{await client.connect();const result=await verifyStripeBetaRelease({client,manifest});console.log(`Stripe disabled-beta preflight passed: ${result.applied} applied, ${result.pending} pending migrations`);}finally{await client.end();}
 }
-if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) main().catch(()=>{console.error('Stripe disabled-beta release preflight failed. Review deployment configuration, migration history and aggregate database compatibility; credentials and database details suppressed.');process.exitCode=1;});
+if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) main().catch(error=>{
+  const safeMessages = new Set([
+    'Migration manifest is empty', 'Disabled beta requires all Stripe test flags off',
+    'Disabled beta requires Stripe credentials unset', 'Migration history is incompatible with this release',
+    'Approved baseline migration history is missing', 'Applied migration history has a missing predecessor',
+    'Required production tables are missing', 'Production rows are incompatible with disabled beta rollout',
+    'Partial Stripe payment schema requires review', 'Production database connection is unavailable',
+  ]);
+  const reason = safeMessages.has(error?.message) ? error.message : 'Database connection or query failed';
+  const code = /^[A-Z0-9_]{2,30}$/.test(String(error?.code ?? '')) ? String(error.code) : 'not_available';
+  console.error(`Stripe disabled-beta preflight failed: ${reason}; code=${code}. Credentials and database details suppressed.`);
+  process.exitCode=1;
+});
