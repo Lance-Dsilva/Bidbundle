@@ -154,7 +154,12 @@ async function main() {
   try {
     if (!process.env.DATABASE_URL) throw new Error('unavailable');
     await client.connect();
-    console.log('COMMUNITY_SCHEMA_AUDIT ' + JSON.stringify(await auditCommunitySchema(client)));
+    const result = await auditCommunitySchema(client);
+    console.log('COMMUNITY_SCHEMA_SUMMARY ' + JSON.stringify({ format: result.format, scopeSha256: result.scopeSha256, sha256: result.sha256 }));
+    for (const [category, data] of Object.entries(result.categories)) {
+      console.log('COMMUNITY_SCHEMA_CATEGORY ' + JSON.stringify({ category, count: data.count, sha256: data.sha256 }));
+      for (const object of data.objects) console.log('COMMUNITY_SCHEMA_OBJECT ' + JSON.stringify({ category, ...object }));
+    }
   } catch {
     console.log('COMMUNITY_SCHEMA_AUDIT_FAILED');
   } finally {
