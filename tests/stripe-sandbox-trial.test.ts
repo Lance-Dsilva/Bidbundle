@@ -19,6 +19,7 @@ it("creates only fixed simulated USD100-cent card Checkout with canonical return
   expect(result).toEqual({ sessionId: "cs_test_example", status: "open", checkoutUrl: session().url });
   const [params, options] = m.create.mock.calls[0];
   expect(params.mode).toBe("payment"); expect(params.allowed_payment_method_types).toEqual(["card"]);
+  expect(params.adaptive_pricing).toEqual({ enabled: false });
   expect(params.line_items).toMatchObject([{ quantity: 1, price_data: { currency: "usd", unit_amount: 100 } }]);
   expect(params.success_url).toBe("https://bundleen.com/app/payment-test?session_id={CHECKOUT_SESSION_ID}");
   expect(params.cancel_url).toBe("https://bundleen.com/app/payment-test?cancelled=1");

@@ -78,7 +78,7 @@ export async function createSandboxTrial(userId: string, request: SandboxTrialRe
   }
   const metadata = { trialPurpose: PURPOSE, trialOwner: ownerId, trialRequest: request.requestId, trialIssuedAt: String(request.requestedAt) };
   const session = await stripe.checkout.sessions.create({
-    mode: "payment", allowed_payment_method_types: ["card"],
+    mode: "payment", allowed_payment_method_types: ["card"], adaptive_pricing: { enabled: false },
     client_reference_id: ownerId, metadata,
     line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: 100,
       product_data: { name: "Bundleen Sandbox Beta — simulated $1 trial", description: "Test payment only. No real money and no service booking." } } }],
