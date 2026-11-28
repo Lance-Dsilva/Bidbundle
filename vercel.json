@@ -1,5 +1,5 @@
 {
-  "buildCommand": "node scripts/audit-migration-history.mjs",
+  "buildCommand": "node scripts/audit-community-schema.mjs",
   "crons": [
     {
       "path": "/api/jobs/outbox",
