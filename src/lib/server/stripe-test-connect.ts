@@ -3,6 +3,7 @@ import Stripe from "stripe";
 import { createHash } from "node:crypto";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
+import { z } from "zod";
 
 function stripeClient() {
   const key = process.env.STRIPE_SECRET_KEY;
@@ -41,6 +42,9 @@ export async function startStripeTestOnboarding(userId: string, businessCountry?
   let accountId = (await profile(userId)).stripeTestAccountId;
   if (!accountId) {
     if (businessCountry !== "US") throw new HoaWorkflowError("Confirm that your business is based in the United States before starting sandbox payout setup.", 400);
+    const provider = await db.user.findUnique({ where: { id: userId }, select: { email: true, role: true, isVerified: true } });
+    const contactEmail = z.email().max(254).safeParse(provider?.email.trim().toLowerCase());
+    if (!provider?.isVerified || provider.role !== "provider" || !contactEmail.success) throw new HoaWorkflowError("A verified provider email is required before payout setup.", 409);
     // Accounts v2 creation avoids the Accounts v1 creation compatibility policy.
     // Keep Express's application-owned fees/losses and both capabilities: the
     // existing readiness gate still requires charges, payouts AND transfers.
@@ -48,6 +52,7 @@ export async function startStripeTestOnboarding(userId: string, businessCountry?
     // inferred/default country. Hosted onboarding collects remaining identity.
     const account = await stripe.v2.core.accounts.create({
       dashboard: "express",
+      contact_email: contactEmail.data,
       identity: { country: "us" },
       defaults: { responsibilities: { fees_collector: "application", losses_collector: "application" } },
       configuration: {

@@ -39,3 +39,14 @@ Fresh local full suite: 2,918 tests across178 files passed before the final new 
 The evidence resume guard was committed as651f22a; subsequent metadata-null checks fail closed and the synthetic provider fixture explicitly supplies US. Historical private evidence must be reconciled; do not use a fresh-run acknowledgment to hide lost progress.
 
 Outstanding: restore only scoped sandbox API access via the already-requested private key file (currently absent); reconcile historical resources; verify actual v2 account creation, hosted onboarding and v1 snapshot event interoperability; finish real card/charge/transfer/failure/refund and browser acceptance. Durable application account-creation attempt recovery after a lost response beyond Stripe idempotency retention remains an unresolved review limitation. Keep PR73 draft and issue43 open. Root owns these next steps; the user need not sign in to the dashboard for continued code work. No live Stripe activation, security-policy change, shared migration or production deployment performed.
+
+
+### Sandbox access restored and Accounts v2 verified — 2026-11-28
+
+User restored the private sandbox key. Read-only balance/account checks confirmed test mode; no secret was printed. One historical tagged SetupIntent and zero customer PaymentIntents matched the existing isolated database's agreement, payer/customer, card and visits exactly. Reconstructed private evidence without reseeding or fresh-run acknowledgment. Accounts v2 read access succeeded (page size10).
+
+Restored official Stripe CLI1.55.15. Fresh signed HTTP delivery to the actual local durable inbox and invalid-signature rejection passed (1 test). The temporary tagged webhook customer was deleted by harness cleanup and listener stopped cleanly.
+
+Actual onboarding exposed Stripe's required recipient contact email. Fixed new-account creation to use the authenticated verified provider's validated stored email; existing accounts remain unchanged. Independent source review,67 Connect/API/UI tests and TypeScript passed. Real onboarding retry then passed (1 test,2 financial/card scenarios deliberately skipped): sandbox account and hosted link created; account remains restricted, charges/payouts false and transfers inactive. The strict award/payout gate correctly rejects it. No charge, transfer or refund was run.
+
+Next owner: provider/user completes sandbox hosted onboarding with business details, test bank details and terms acceptance (not dashboard login). Root requested whether to open that page; do not accept terms on the user's behalf. Root then reconciles account identity/readiness and restarts signed listener before real financial acceptance. Private current account/link/evidence stay in ignored owner-only storage. Current f841b78 Vercel check passed; the earlier local font-loader failure remains distinguished from that successful hosted build. PR73 stays draft; issue43 remains open.

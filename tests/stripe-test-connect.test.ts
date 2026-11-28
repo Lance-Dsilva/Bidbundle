@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ profile: vi.fn(), update: vi.fn(), create: vi.fn(), retrieve: vi.fn(), link: vi.fn(), legacyCreate: vi.fn(), legacyLink: vi.fn(), construct: vi.fn() }));
+const m = vi.hoisted(() => ({ profile: vi.fn(), user: vi.fn(), update: vi.fn(), create: vi.fn(), retrieve: vi.fn(), link: vi.fn(), legacyCreate: vi.fn(), legacyLink: vi.fn(), construct: vi.fn() }));
 vi.mock("stripe", () => ({ default: class {
   constructor(...args: unknown[]) { m.construct(...args); }
   accounts = { create: m.legacyCreate, retrieve: m.retrieve };
   accountLinks = { create: m.legacyLink };
   v2 = { core: { accounts: { create: m.create }, accountLinks: { create: m.link } } };
 } }));
-vi.mock("@/lib/server/db", () => ({ db: { providerProfile: { findUnique: m.profile, updateMany: m.update } } }));
+vi.mock("@/lib/server/db", () => ({ db: { providerProfile: { findUnique: m.profile, updateMany: m.update }, user: { findUnique: m.user } } }));
 import { startStripeTestOnboarding, refreshStripeTestPayouts, stripeTestPayoutStatus, requireStripeTestAwardPayouts } from "@/lib/server/stripe-test-connect";
 beforeEach(() => {
   vi.resetAllMocks(); vi.stubEnv("STRIPE_TEST_CONNECT", "1"); vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_fixture"); vi.stubEnv("STRIPE_TEST_APP_URL", "https://preview.example.invalid");
   m.profile.mockResolvedValue({ accountStatus: "active", stripeTestAccountId: "acct_fixture" });
+  m.user.mockResolvedValue({ email: "provider@example.test", role: "provider", isVerified: true });
   m.retrieve.mockImplementation(async (id: string) => ({ id, metadata: { bundleenProviderUserId: "provider" } }));
   m.create.mockResolvedValue({ object: "v2.core.account", id: "acct_created", livemode: false, metadata: { bundleenProviderUserId: "provider" } });
   m.link.mockResolvedValue({ object: "v2.core.account_link", account: "acct_fixture", livemode: false, url: "https://connect.stripe.com/setup/fixture" }); m.update.mockResolvedValue({ count: 1 });
@@ -26,7 +27,7 @@ describe("sandbox Connect", () => {
     m.profile.mockResolvedValueOnce({ accountStatus: "active", stripeTestAccountId: null }); m.create.mockResolvedValue({ object: "v2.core.account", id: "acct_loser", livemode: false, metadata: { bundleenProviderUserId: "provider" } });
     await startStripeTestOnboarding("provider", "US");
     expect(m.link.mock.calls[0][0].account).toBe("acct_fixture");
-    expect(m.create.mock.calls[0][0]).toEqual({ dashboard: "express", identity: { country: "us" }, defaults: { responsibilities: { fees_collector: "application", losses_collector: "application" } }, configuration: { merchant: { capabilities: { card_payments: { requested: true } } }, recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } }, metadata: { bundleenProviderUserId: "provider" } });
+    expect(m.create.mock.calls[0][0]).toEqual({ dashboard: "express", contact_email: "provider@example.test", identity: { country: "us" }, defaults: { responsibilities: { fees_collector: "application", losses_collector: "application" } }, configuration: { merchant: { capabilities: { card_payments: { requested: true } } }, recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } } }, metadata: { bundleenProviderUserId: "provider" } });
     expect(m.create.mock.calls[0][1].idempotencyKey).toMatch(/^bundleen-test-connect-v2:/);
     expect(m.legacyCreate).not.toHaveBeenCalled();
   });
@@ -63,6 +64,30 @@ describe("sandbox Connect", () => {
 });
 
 describe("Accounts v2 contract without changing payout authority", () => {
+  it("takes the contact email only from the verified stored provider", async () => {
+    m.profile.mockResolvedValueOnce({ accountStatus: "active", stripeTestAccountId: null });
+    m.user.mockResolvedValue({ email: "  Provider@Example.TEST  ", role: "provider", isVerified: true });
+    await startStripeTestOnboarding("provider", "US");
+    expect(m.user).toHaveBeenCalledWith({ where: { id: "provider" }, select: { email: true, role: true, isVerified: true } });
+    expect(m.create.mock.calls[0][0].contact_email).toBe("provider@example.test");
+  });
+  it.each([
+    null,
+    { email: "provider@example.test", role: "homeowner", isVerified: true },
+    { email: "provider@example.test", role: "provider", isVerified: false },
+    { email: "not-an-email", role: "provider", isVerified: true },
+    { email: "", role: "provider", isVerified: true },
+    { email: "a".repeat(255) + "@example.test", role: "provider", isVerified: true },
+  ])("does not create an account without a valid verified provider contact %#", async provider => {
+    m.profile.mockResolvedValue({ accountStatus: "active", stripeTestAccountId: null }); m.user.mockResolvedValue(provider);
+    await expect(startStripeTestOnboarding("provider", "US")).rejects.toMatchObject({ status: 409 });
+    expect(m.create).not.toHaveBeenCalled(); expect(m.update).not.toHaveBeenCalled(); expect(m.link).not.toHaveBeenCalled();
+  });
+  it("resumes a stored account without replacing or requiring contact email", async () => {
+    m.user.mockRejectedValue(new Error("Must not look up replacement identity"));
+    await startStripeTestOnboarding("provider");
+    expect(m.user).not.toHaveBeenCalled(); expect(m.create).not.toHaveBeenCalled(); expect(m.link).toHaveBeenCalled();
+  });
   it("persists a validated new account only as pending", async () => {
     m.profile.mockResolvedValueOnce({ accountStatus: "active", stripeTestAccountId: null }).mockResolvedValue({ accountStatus: "active", stripeTestAccountId: "acct_created" });
     m.link.mockResolvedValue({ object: "v2.core.account_link", account: "acct_created", livemode: false, url: "https://connect.stripe.com/setup/fixture" });
