@@ -67,9 +67,21 @@ export function SandboxPaymentTrial({ enabled, verified, sessionId, cancelled }:
   return <section className="mx-auto max-w-xl space-y-5 py-8" aria-labelledby="payment-trial-title">
     <h1 id="payment-trial-title" className="text-2xl font-semibold">Try a sandbox payment <SandboxBetaBadge /></h1>
     <p><strong>$1.00 USD simulated payment.</strong> No real money is charged. This trial does not book a service, enroll you in a plan, or save a card for future service payments.</p>
-    <div className="rounded-xl border bg-slate-50 p-4">
-      <h2 className="font-semibold">Use a Stripe test card</h2>
-      <p>Card number: <code>4242 4242 4242 4242</code>. Enter any future expiry date, any three-digit CVC, and any test postal code. Use test details only.</p>
+    <div className="space-y-4 rounded-xl border bg-slate-50 p-4" aria-labelledby="payment-test-steps">
+      <h2 id="payment-test-steps" className="font-semibold">How to test your payment</h2>
+      <ol className="list-decimal space-y-3 pl-5">
+        <li>Click <strong>Open simulated $1 Checkout</strong> below. Stripe opens a secure page marked <strong>Sandbox</strong>.</li>
+        <li>Select <strong>Card</strong> and enter the test details below. If asked for an email, name or ZIP code, use test details such as <code>tester@example.com</code>, <strong>Test User</strong> and <strong>60601</strong>.</li>
+        <li>Leave <strong>Save my information for faster checkout</strong> unchecked, then click <strong>Pay</strong> to submit the simulated payment.</li>
+        <li>Wait to return here. You should see <strong>Sandbox payment verified</strong>. Your trial is complete; no service has been booked.</li>
+      </ol>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 rounded-lg border bg-white p-3 text-sm">
+        <dt className="font-medium">Card number</dt><dd><code className="select-all break-words">4242 4242 4242 4242</code></dd>
+        <dt className="font-medium">Expiry</dt><dd><code>12/34</code> (or any future date)</dd>
+        <dt className="font-medium">CVC</dt><dd><code>123</code> (any three digits)</dd>
+      </dl>
+      <p className="text-sm"><strong>Use test details only.</strong> Do not enter your real card or bank details.</p>
+      <p className="text-sm">Closed Checkout by mistake? Reopen the same trial. If a request fails, choose <strong>Retry the same trial</strong>. If the result is pending, refresh this page before starting another trial.</p>
     </div>
     {!verified ? <p role="status">Verify your account email before trying this payment.</p> : !enabled ? <p role="status">The sandbox payment trial is not available yet. Please try again later.</p> : <>
       {cancelled && !result ? <p role="status">Checkout was closed. You can reopen the same trial below.</p> : null}
