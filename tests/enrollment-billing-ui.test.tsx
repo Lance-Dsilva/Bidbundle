@@ -12,6 +12,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 async function start() { render(<EnrollmentBilling requestId="request" offer={offer} />); fireEvent.click(screen.getByRole("checkbox")); fireEvent.click(screen.getByRole("button", { name: "Save card and join" })); await screen.findByText("Secure card fields"); }
 it("requires explicit capped full-term consent and never announces enrollment after setup alone", async () => {
   m.fetch.mockResolvedValue(ok({ clientSecret: "setup" })); render(<EnrollmentBilling requestId="request" offer={offer} />);
+  expect(screen.getByText("Beta")).toBeVisible(); expect(screen.getByText(/No real payment is collected/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Save card and join" })).toBeDisabled(); expect(screen.getByText(/Maximum \$120.00 for the full service term/)).toBeTruthy();
   expect(screen.getByText(/No charge if the group/)).toBeTruthy(); fireEvent.click(screen.getByRole("checkbox")); fireEvent.click(screen.getByRole("button", { name: "Save card and join" }));
   await screen.findByText("Secure card fields"); expect(screen.queryByRole("status")).toBeNull();

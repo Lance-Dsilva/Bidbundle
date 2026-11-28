@@ -4,6 +4,7 @@ import type { CSSProperties } from "react";
 import Link from "next/link";
 
 import { EmptyState } from "@/components/ui/EmptyState";
+import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
 import { useProviderEarnings } from "@/hooks/useProviderEarnings";
 
 /**
@@ -64,8 +65,8 @@ export default function ProviderEarningsPage() {
       </header>
 
       {earnings.payments && <section className="mb-6 space-y-3" aria-label="Sandbox payment activity">
-        <h2 className="font-semibold">Test payment activity</h2>
-        <p className="text-sm">Sandbox only. Transfers reach your test Stripe account; they are not bank payouts. Pending transfers may be held for review.</p>
+        <h2 className="font-semibold">Test payment activity <SandboxBetaBadge /></h2>
+        <p className="text-sm">Sandbox only. No real payment is collected. Transfers reach your test Stripe account; they are not bank payouts. Pending transfers may be held for review.</p>
         <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[
           ["Transferred to Stripe", earnings.payments.transferredCents - earnings.payments.reversedCents],
           ["Pending transfer", earnings.payments.awaitingTransferCents],

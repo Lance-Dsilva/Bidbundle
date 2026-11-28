@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
 
 const labels: Record<string, string> = { not_connected: "Not connected", pending: "Setup incomplete or under review", active: "Sandbox payouts active", restricted: "More information is required by Stripe" };
 export function StripeTestPayoutSetup() {
@@ -18,7 +19,7 @@ export function StripeTestPayoutSetup() {
   }, []);
   if (!enabled) return null;
   return <section className="bb-card bb-card-pad space-y-3">
-    <h2 className="bb-card-title">Test payout setup</h2>
+    <h2 className="bb-card-title">Test payout setup <SandboxBetaBadge /></h2>
     <p className="text-sm">Sandbox only. This does not enable real payments.</p>
     <p role="status" className="text-sm font-semibold">{labels[status] ?? "Status unavailable"}</p>
     {status === "not_connected" && <label className="flex gap-3 text-sm"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={businessCountryConfirmed} disabled={busy} onChange={event => setBusinessCountryConfirmed(event.target.checked)} /><span>My business is based in the United States. This sandbox setup currently supports US-based businesses.</span></label>}

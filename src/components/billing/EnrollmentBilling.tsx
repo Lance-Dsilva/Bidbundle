@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
+import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
 const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 const stripePromise = key?.startsWith("pk_test_") ? loadStripe(key) : null;
 type Offer = { savedCards?: { reference: string; brand: string; last4: string }[]; title: string; scope: string; maximumCents: number; currency: string; totalOccurrences: number; recurrenceLabel: string | null; termsToken: string };
@@ -16,7 +17,7 @@ export function EnrollmentBilling({ requestId, offer }: { requestId: string; off
   const consent = useRef<string | null>(null), pending = useRef(false);
   const maximum = new Intl.NumberFormat("en-US", { style: "currency", currency: offer.currency }).format(offer.maximumCents / 100);
   return <section className="bb-card bb-card-pad space-y-4"><p>{offer.scope}</p><p className="font-semibold">Maximum {maximum} for the full service term ({offer.totalOccurrences} visits{offer.recurrenceLabel ? `, ${offer.recurrenceLabel}` : ""}).</p>
-    <p>Your price can fall as more homes join. Each completed visit is charged its share of the final total. No charge if the group does not reach its minimum.</p><p>Sandbox testing only: use a Stripe test card.</p>
+    <p>Your price can fall as more homes join. Each completed visit is charged its share of the final total. No charge if the group does not reach its minimum.</p><p><SandboxBetaBadge /> Sandbox testing only: use a Stripe test card. No real payment is collected.</p>
     {joined ? <p role="status">You’re enrolled. Your test card is saved; nothing has been charged.</p> : secret && consent.current && stripePromise ? <Elements stripe={stripePromise} options={{ clientSecret: secret }}><EnrollmentCard onRestart={() => { setSecret(null); setUsingSavedCard(false); setSelectedCard(""); consent.current = null; setAccepted(false); setError(null); }} clientSecret={secret} usingSavedCard={usingSavedCard} requestId={requestId} consentId={consent.current} onJoined={() => setJoined(true)} /></Elements> : <>
       {!!offer.savedCards?.length && <label className="block">Card<select aria-label="Card" className="block min-h-11 w-full" disabled={busy} value={selectedCard} onChange={event => { setSelectedCard(event.target.value); consent.current = null; setAccepted(false); }}><option value="">Use a new card</option>{offer.savedCards.map(card => <option key={card.reference} value={card.reference}>Use {card.brand} ending {card.last4}</option>)}</select></label>}
       <label className="flex gap-3"><input className="mt-1 h-5 w-5 shrink-0" type="checkbox" checked={accepted} disabled={busy} onChange={event => setAccepted(event.target.checked)} /><span>I authorize Bundleen to save my test card and charge only after completed visits, up to {maximum} in total for these services. The final total may be lower.</span></label>

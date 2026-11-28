@@ -8,6 +8,7 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 it("requires an unchecked explicit US assertion for a new account", async () => {
   fetchMock.mockResolvedValue(Response.json({ enabled: true, status: "not_connected" })); render(<StripeTestPayoutSetup />);
   const checkbox = await screen.findByRole("checkbox", { name: /My business is based in the United States/ });
+  expect(screen.getByText("Beta")).toBeVisible(); expect(screen.getByText(/This does not enable real payments/)).toBeVisible();
   expect(checkbox).not.toBeChecked(); const button = screen.getByRole("button", { name: "Set up test payouts" }); expect(button).toBeDisabled();
   fireEvent.click(button); expect(fetchMock).toHaveBeenCalledTimes(1);
   fireEvent.click(checkbox); expect(button).toBeEnabled(); fireEvent.click(checkbox); expect(button).toBeDisabled();
