@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 export default async function HoaDashboardPage() {
   const user = await requireHoaManager();
   const dashboard = await getHoaManagerDashboard(user.id);
-  return <HoaManagerWorkspace dashboard={dashboard} sharingEnabled={process.env.PUBLIC_REQUEST_SHARING === "1"} />;
+  return <HoaManagerWorkspace dashboard={dashboard} sharingEnabled={process.env.PUBLIC_REQUEST_SHARING === "1"} revenueShareEnabled={process.env.HOA_REVENUE_SHARE === "1"} recurringPlansEnabled={process.env.RECURRING_PLANS === "1"} />;
 }

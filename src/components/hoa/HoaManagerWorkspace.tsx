@@ -1,4 +1,7 @@
 "use client";
+import Link from "next/link";
+import { RecurringPlanProposal } from "@/components/recurring-plans/RecurringPlanProposal";
+import { HoaRevenueSharePanel } from "@/components/hoa/HoaRevenueSharePanel";
 
 import { PriceLadder } from "@/components/ui/PriceLadder";
 import { useRouter } from "next/navigation";
@@ -70,7 +73,7 @@ function dateLabel(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString() : "—";
 }
 
-export function HoaManagerWorkspace({ dashboard, sharingEnabled = false }: { dashboard: HoaManagerDashboard; sharingEnabled?: boolean }) {
+export function HoaManagerWorkspace({ dashboard, sharingEnabled = false, revenueShareEnabled = false, recurringPlansEnabled = false }: { dashboard: HoaManagerDashboard; sharingEnabled?: boolean; revenueShareEnabled?: boolean; recurringPlansEnabled?: boolean }) {
   const community = dashboard.communities[0];
 
   if (!community) {
@@ -84,10 +87,10 @@ export function HoaManagerWorkspace({ dashboard, sharingEnabled = false }: { das
     );
   }
 
-  return <CommunityWorkspace community={community} sharingEnabled={sharingEnabled} />;
+  return <CommunityWorkspace community={community} sharingEnabled={sharingEnabled} revenueShareEnabled={revenueShareEnabled} recurringPlansEnabled={recurringPlansEnabled} />;
 }
 
-function CommunityWorkspace({ community, sharingEnabled }: { community: HoaManagerCommunity; sharingEnabled: boolean }) {
+function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, recurringPlansEnabled }: { community: HoaManagerCommunity; sharingEnabled: boolean; revenueShareEnabled: boolean; recurringPlansEnabled: boolean }) {
   const router = useRouter();
   const [invite, setInvite] = useState(IDLE);
   const [unitState, setUnitState] = useState(IDLE);
@@ -317,6 +320,8 @@ function CommunityWorkspace({ community, sharingEnabled }: { community: HoaManag
         <Stat label="Awaiting award" value={bidsAwaiting} />
       </div>
 
+      {recurringPlansEnabled && <Link className="bb-btn bb-btn-secondary" href="/app/recurring-plans">Manage recurring services</Link>}
+      {revenueShareEnabled && <HoaRevenueSharePanel communityId={community.id} />}
       <ProviderPolicyEditor key={community.id} communityId={community.id} onSaved={() => router.refresh()} />
 
       {/* ── Units & residents ─────────────────────────────────────────── */}
@@ -573,6 +578,7 @@ function CommunityWorkspace({ community, sharingEnabled }: { community: HoaManag
                   </div>
                   <Badge tone={agreement.status === "active" ? "green" : "gray"}>{agreement.status}</Badge>
                 </div>
+                {recurringPlansEnabled && agreement.status !== "cancelled" && community.requests.find(r => r.id === agreement.requestId)?.kind === "optional_group" && <RecurringPlanProposal agreementId={agreement.id} />}
                 <OccurrenceList
                   occurrences={community.occurrencesByAgreement[agreement.id] ?? []}
                   canClose

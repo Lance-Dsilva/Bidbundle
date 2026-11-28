@@ -23,7 +23,7 @@ export async function prepareStripeTestPayment(visitId: string) {
     const visit = await tx.serviceVisit.findUnique({ where: { id: visitId }, include: {
       occurrence: { include: { agreement: { include: { request: true, community: true, provider: { include: { providerProfile: true } } } } } },
     } });
-    if (!visit || visit.redoOfVisitId || visit.status !== "completed" || !visit.completedAt || !visit.unitId || !visit.billingPayerUserId) throw new HoaWorkflowError("No completed billable visit was found.", 409);
+    if (!visit || visit.recurringSubscriptionId || visit.redoOfVisitId || visit.status !== "completed" || !visit.completedAt || !visit.unitId || !visit.billingPayerUserId) throw new HoaWorkflowError("No completed billable visit was found.", 409);
     const agreement = visit.occurrence.agreement;
     if (agreement.request.kind !== "optional_group" || agreement.community.type !== "hoa" ||
         ["cancelled", "failed"].includes(agreement.request.status) || agreement.status === "cancelled" ||
@@ -47,13 +47,20 @@ export async function prepareStripeTestPayment(visitId: string) {
     if (!payer?.isVerified || !z.string().email().max(254).safeParse(receiptEmail).success) throw new HoaWorkflowError("The original payer must verify their account email before payment.", 409);
     const configuredFee = process.env.PLATFORM_FEE_BPS ?? "1000";
     if (!/^\d+$/.test(configuredFee) || Number(configuredFee) > 1000) throw new HoaWorkflowError("Platform fee must preserve the provider's 90% share.", 503);
-    const split = calculateStripePaymentAmounts(visit.allocatedVisitCents, Number(configuredFee));
+    await tx.$queryRaw`SELECT "id" FROM "Community" WHERE "id"=${agreement.communityId} FOR UPDATE`;
+    const shareCommunity = await tx.community.findUniqueOrThrow({ where: { id: agreement.communityId } });
+    const rate = shareCommunity.hoaRevenueShareBps;
+    if (rate > Number(configuredFee)) throw new HoaWorkflowError("HOA share exceeds the platform fee.", 409);
+    const split = calculateStripePaymentAmounts(visit.allocatedVisitCents, Number(configuredFee), rate);
+    const count = agreement.request.totalOccurrences;
+    const capAllocation = enrollment && count > 0 ? Math.floor(enrollment.maximumCents / count) + (visit.occurrence.sequence <= enrollment.maximumCents % count ? 1 : 0) : visit.allocatedVisitCents;
+    const residentSavingsCents = Math.max(0, capAllocation - visit.allocatedVisitCents);
     return tx.stripeTestPayment.create({ data: {
       visitId, receiptEmail, enrollmentAuthorizationId: enrollment?.id ?? null, requestId: agreement.requestId, agreementId: agreement.id, communityId: agreement.communityId,
       residentUserId: visit.billingPayerUserId, providerUserId: agreement.providerUserId, unitId: visit.unitId,
       customerId: consent.testCard.customerId, paymentMethodId: consent.testCard.paymentMethodId,
       providerAccountId: provider.providerProfile.stripeTestAccountId, termsToken: consent.termsToken,
-      amountCents: visit.allocatedVisitCents, platformFeeCents: split.platformFeeCents, hoaShareCents: 0,
+      amountCents: visit.allocatedVisitCents, platformFeeCents: split.platformFeeCents, hoaShareCents: split.hoaShareCents, hoaRevenueShareBps: rate, residentSavingsCents,
       providerAmountCents: split.providerAmountCents, currency: "usd",
     } });
   });
@@ -118,7 +125,7 @@ export async function chargeStripeTestVisit(visitId: string) {
       JOIN "HoaServiceRequest" request ON request."id" = agreement."requestId"
       WHERE visit."id" = ${visitId} FOR SHARE OF visit, agreement, request`;
     const visit = await tx.serviceVisit.findUnique({ where: { id: visitId }, include: { occurrence: { include: { agreement: { include: { request: true } } } } } });
-    if (!visit || visit.redoOfVisitId || visit.status !== "completed" || visit.occurrence.agreement.status === "cancelled" ||
+    if (!visit || visit.recurringSubscriptionId || visit.redoOfVisitId || visit.status !== "completed" || visit.occurrence.agreement.status === "cancelled" ||
         ["cancelled", "failed"].includes(visit.occurrence.agreement.request.status)) throw new HoaWorkflowError("The service is no longer eligible for payment.", 409);
     await tx.$queryRaw`SELECT provider."id" FROM "User" provider JOIN "ProviderProfile" profile ON profile."userId" = provider."id"
       WHERE provider."id" = ${current.providerUserId} FOR SHARE OF provider, profile`;

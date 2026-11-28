@@ -7,6 +7,10 @@ const nextConfig = {
       { key: "Cache-Control", value: "private, no-store" },
     ] }];
   },
+  outputFileTracingIncludes: {
+    "/api/hoa/communities/*/revenue-share/statements/*": ["./src/assets/fonts/board-minutes/**/*"],
+    "/api/admin/communities/*/revenue-share/statements/*": ["./src/assets/fonts/board-minutes/**/*"],
+  },
 };
 
 export default nextConfig;
