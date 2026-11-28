@@ -56,11 +56,12 @@ export async function auditCommunitySchema(client) {
       };
     }
 
-    await collect('environment', `SELECT 'database_semantics' AS object,
-      (current_setting('server_version_num')::integer / 10000)::integer AS server_major,
-      current_setting('server_encoding') AS encoding, d.datcollate AS collation,
-      d.datctype AS character_type
-      FROM pg_catalog.pg_database d WHERE d.datname=current_database()`);
+    await collect('environment', `SELECT key AS object, value FROM (
+      SELECT (current_setting('server_version_num')::integer / 10000)::text AS server_major,
+        current_setting('server_encoding') AS encoding, d.datcollate AS collation,
+        d.datctype AS character_type
+      FROM pg_catalog.pg_database d WHERE d.datname=current_database()
+    ) d CROSS JOIN LATERAL jsonb_each_text(to_jsonb(d))`);
 
     await collect('relations', `SELECT c.relname AS object, c.relkind::text AS kind,
       c.relpersistence::text AS persistence, c.relrowsecurity AS row_security,
