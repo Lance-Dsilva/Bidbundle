@@ -24,8 +24,23 @@ export async function migrationManifest(root) {
 }
 export async function verifyStripeBetaRelease({ env=process.env, client, manifest, collectCommunitySchema, references }) {
   if (env.VERIFY_STRIPE_BETA_RELEASE !== '1') return { skipped:true };
-  if (flags.some(name=>env[name] === '1') || Object.keys(env).some(name=>name.startsWith('STRIPE_TEST_') && env[name]==='1')) throw new Error('Disabled beta requires all Stripe test flags off');
-  if (['STRIPE_SECRET_KEY','NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY','STRIPE_WEBHOOK_SECRET','STRIPE_CONNECT_WEBHOOK_SECRET'].some(name=>Boolean(env[name]?.trim()))) throw new Error('Disabled beta requires Stripe credentials unset');
+  const mode=env.STRIPE_BETA_RELEASE_MODE ?? 'disabled';
+  if(!['disabled','sandbox','sandbox-trial'].includes(mode))throw new Error('Unknown Stripe beta release mode');
+  if(mode==='disabled'){
+    if (flags.some(name=>env[name] === '1') || Object.keys(env).some(name=>name.startsWith('STRIPE_TEST_') && env[name]==='1')) throw new Error('Disabled beta requires all Stripe test flags off');
+    if (['STRIPE_SECRET_KEY','NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY','STRIPE_WEBHOOK_SECRET','STRIPE_CONNECT_WEBHOOK_SECRET'].some(name=>Boolean(env[name]?.trim()))) throw new Error('Disabled beta requires Stripe credentials unset');
+  }else{
+    if(mode==='sandbox-trial'){
+      if(env.STRIPE_TEST_CHECKOUT_TRIAL!=='1' || Object.keys(env).some(name=>name.startsWith('STRIPE_TEST_') && env[name]==='1' && name!=='STRIPE_TEST_CHECKOUT_TRIAL'))throw new Error('Sandbox trial requires only its Checkout flag enabled');
+      if(!/^(sk|rk)_test_[A-Za-z0-9]+$/.test(env.STRIPE_SECRET_KEY??''))throw new Error('Sandbox trial requires a test-only secret key');
+      if(env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY && !/^pk_test_[A-Za-z0-9]+$/.test(env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY))throw new Error('Sandbox trial cannot use a live publishable key');
+    }else{
+    if(flags.some(name=>env[name]!=='1') || Object.keys(env).some(name=>name.startsWith('STRIPE_TEST_') && env[name]==='1' && !flags.includes(name) && name!=='STRIPE_TEST_CHECKOUT_TRIAL'))throw new Error('Sandbox beta requires the exact enabled Stripe flag set');
+    if(!/^(sk|rk)_test_[A-Za-z0-9]+$/.test(env.STRIPE_SECRET_KEY??'') || !/^pk_test_[A-Za-z0-9]+$/.test(env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY??'') || !['STRIPE_WEBHOOK_SECRET','STRIPE_CONNECT_WEBHOOK_SECRET'].every(name=>/^whsec_[A-Za-z0-9]+$/.test(env[name]??'')))throw new Error('Sandbox beta requires complete test-only credentials');
+    }
+    if(env.STRIPE_TEST_APP_URL!=='https://bundleen.com')throw new Error('Sandbox beta requires the approved application origin');
+    if(['RECURRING_PLANS','RECURRING_TEST_PAYMENTS','HOA_REVENUE_SHARE','PRODUCT_ANALYTICS_ENABLED'].some(name=>env[name] && env[name]!=='0'))throw new Error('Unrelated beta programs must remain disabled');
+  }
   if (!manifest?.size) throw new Error('Migration manifest is empty');
   let begun=false;
   try {
@@ -79,7 +94,7 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
     const {rows:columns}=await client.query("SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='public'");
     const has=(t,c)=>columns.some(row=>row.table_name===t&&row.column_name===c);
     async function zero(sql){const {rows}=await client.query(sql);if(rows.length!==1 || !/^0$/.test(String(rows[0].count)))throw new Error('Production rows are incompatible with disabled beta rollout');}
-    if(has('HoaServiceRequest','stripeTestEnrollmentRequired')) await zero('SELECT count(*) AS count FROM "HoaServiceRequest" WHERE "stripeTestEnrollmentRequired"');
+    if(mode!=='sandbox' && has('HoaServiceRequest','stripeTestEnrollmentRequired')) await zero('SELECT count(*) AS count FROM "HoaServiceRequest" WHERE "stripeTestEnrollmentRequired"');
     if(present.has('ServiceQualityClaim')){
       await zero(`SELECT count(*) AS count FROM "ServiceQualityClaim" WHERE "resolution" NOT IN ('reported','redo_pending','refund_pending','redo_complete','refund_complete')`);
       if(has('ServiceQualityClaim','resolvedAt'))await zero(`SELECT count(*) AS count FROM "ServiceQualityClaim" WHERE ("resolvedAt" IS NOT NULL) IS DISTINCT FROM ("resolution" IN ('redo_complete','refund_complete'))`);
@@ -97,11 +112,14 @@ async function main(){
   if(!connectionString)throw new Error('Production database connection is unavailable');
   const manifest=await migrationManifest(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../prisma/migrations'));
   const client=new pg.Client({connectionString,connectionTimeoutMillis:10000,query_timeout:35000});
-  try{await client.connect();const result=await verifyStripeBetaRelease({client,manifest});console.log(`Stripe disabled-beta preflight passed: ${result.applied} applied, ${result.pending} pending migrations`);}finally{await client.end();}
+  try{await client.connect();const result=await verifyStripeBetaRelease({client,manifest});console.log(`Stripe beta preflight passed: ${result.applied} applied, ${result.pending} pending migrations`);}finally{await client.end();}
 }
 if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.url)) main().catch(error=>{
   const safeMessages = new Set([
-    'Migration manifest is empty', 'Disabled beta requires all Stripe test flags off',
+    'Sandbox trial requires only its Checkout flag enabled', 'Sandbox trial requires a test-only secret key', 'Sandbox trial cannot use a live publishable key',
+    'Unknown Stripe beta release mode', 'Sandbox beta requires the exact enabled Stripe flag set',
+    'Sandbox beta requires complete test-only credentials', 'Sandbox beta requires the approved application origin',
+    'Unrelated beta programs must remain disabled', 'Migration manifest is empty', 'Disabled beta requires all Stripe test flags off',
     'Disabled beta requires Stripe credentials unset', 'Migration history is incompatible with this release',
     'Approved baseline migration history is missing', 'Applied migration history has a missing predecessor',
     'Required production tables are missing', 'Production rows are incompatible with disabled beta rollout',
@@ -111,6 +129,6 @@ if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.
   const reason = safeMessages.has(error?.message) ? error.message : 'Database connection or query failed';
   const code = /^[A-Z0-9_]{2,30}$/.test(String(error?.code ?? '')) ? String(error.code) : 'not_available';
   if (error?.releaseDiagnostic) console.error('Migration diagnostic: ' + JSON.stringify(error.releaseDiagnostic));
-  console.error(`Stripe disabled-beta preflight failed: ${reason}; code=${code}. Credentials and database details suppressed.`);
+  console.error(`Stripe beta preflight failed: ${reason}; code=${code}. Credentials and database details suppressed.`);
   process.exitCode=1;
 });
