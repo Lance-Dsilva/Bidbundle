@@ -1,0 +1,129 @@
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import {it,expect,vi} from 'vitest';
+// @ts-expect-error Build-time JavaScript verifier deliberately has no generated declarations.
+import {verifyStripeBetaRelease,migrationManifest} from '../scripts/verify-stripe-beta-release.mjs';
+const tables=['User','ProviderProfile','Community','CommunityUnit','HoaServiceRequest','HoaRequestParticipation','ServiceBid','ServiceAgreement','ServiceOccurrence','ServiceVisit','SupportTicket','OutboxEvent'];
+function fixture(){const data={history:[{migration_name:'20261110150000_baseline',checksum:'abc',finished_at:new Date()}],tables:tables.map(table_name=>({table_name})),columns:[] as {table_name:string,column_name:string}[],count:'0'};const query=vi.fn(async(sql:string)=>{if(sql.includes('FROM public."_prisma_migrations"'))return{rows:data.history};if(sql.includes('information_schema.tables'))return{rows:data.tables};if(sql.includes('information_schema.columns'))return{rows:data.columns};if(sql.includes('count(*)'))return{rows:[{count:data.count}]};return{rows:[]};});return{data,query,client:{query},manifest:new Map([['20261110150000_baseline','abc'],['20261116000000_new','def']]),env:{VERIFY_STRIPE_BETA_RELEASE:'1'}};}
+it('skips without rollout flag without DB access',async()=>{const f=fixture();expect(await verifyStripeBetaRelease({...f,env:{}})).toEqual({skipped:true});expect(f.query).not.toHaveBeenCalled();});
+it.each(['STRIPE_TEST_PAYMENTS','STRIPE_TEST_WEBHOOK_INTAKE','STRIPE_TEST_FUTURE_MUTATION'])('rejects enabled %s before queries',async name=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...f.env,[name]:'1'}})).rejects.toThrow('flags off');expect(f.query).not.toHaveBeenCalled();});
+it.each(['STRIPE_SECRET_KEY','NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY','STRIPE_WEBHOOK_SECRET','STRIPE_CONNECT_WEBHOOK_SECRET'])('rejects configured %s',async name=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...f.env,[name]:'synthetic'}})).rejects.toThrow('credentials unset');});
+it('accepts matching baseline and pending additive migrations; always rolls back',async()=>{const f=fixture();expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:1,pending:1});expect(f.query.mock.calls[0][0]).toBe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');expect(f.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');});
+it.each(['checksum','unknown','unfinished','duplicate'])('rejects %s history and rolls back',async kind=>{const f=fixture();if(kind==='checksum')f.data.history[0].checksum='changed';if(kind==='unknown')f.data.history[0].migration_name='foreign';if(kind==='unfinished')f.data.history[0].finished_at=null as unknown as Date;if(kind==='duplicate')f.data.history.push(f.data.history[0]);await expect(verifyStripeBetaRelease(f)).rejects.toThrow('history');expect(f.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');});
+it('rejects missing prerequisite table',async()=>{const f=fixture();f.data.tables.pop();await expect(verifyStripeBetaRelease(f)).rejects.toThrow('tables');});
+it('rejects persisted billing policy despite flags off',async()=>{const f=fixture();f.data.columns.push({table_name:'HoaServiceRequest',column_name:'stripeTestEnrollmentRequired'});f.data.count='1';await expect(verifyStripeBetaRelease(f)).rejects.toThrow('rows');});
+it('rejects incomplete payment schema',async()=>{const f=fixture();f.data.tables.push({table_name:'StripeTestPayment'});await expect(verifyStripeBetaRelease(f)).rejects.toThrow('Partial');});
+it('fails on DB query errors and rolls back',async()=>{const f=fixture();f.query.mockImplementation(async(sql:string)=>{if(sql.includes('_prisma_migrations'))throw new Error('unavailable');return{rows:[]};});await expect(verifyStripeBetaRelease(f)).rejects.toThrow('unavailable');expect(f.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');});
+
+it('rejects empty migration history despite existing application tables',async()=>{const f=fixture();f.data.history=[];await expect(verifyStripeBetaRelease(f)).rejects.toThrow('baseline');});
+it('rejects missing baseline with a matching later migration',async()=>{const f=fixture();f.data.history=[{migration_name:'20261116000000_new',checksum:'def',finished_at:new Date()}];await expect(verifyStripeBetaRelease(f)).rejects.toThrow('baseline');});
+it('rejects a hole after the approved baseline',async()=>{const f=fixture();f.manifest.set('20261117000000_later','ghi');f.data.history.push({migration_name:'20261117000000_later',checksum:'ghi',finished_at:new Date()});await expect(verifyStripeBetaRelease(f)).rejects.toThrow('predecessor');});
+function legacyFixture(){
+ const f=fixture();const names=['20260812120000_community_roles_admin_portal','20261110000000_restore_community_baseline_guards','20261110150000_baseline'];
+ const checks=['144e16280d5dfbceb1eeb6b2abe7c2c9fb0f3bfe279aa67f629f4847b0ce7d6e','32ffadd28dc6a0fae2d84c42ed8fa3cb641fb4ffadafdacf5f3a689ce76f5d26','abc'];
+ f.manifest=new Map(names.map((name,i)=>[name,checks[i]]));
+ f.data.history=names.map((migration_name,i)=>({migration_name,checksum:i===0?'ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215e435389':checks[i],finished_at:new Date()}));
+ const schema={format:'community-schema-v1',scopeSha256:'scope',sha256:'total',categories:Object.fromEntries(['environment','relations','enums','columns','constraints','indexes','triggers','functions'].map(key=>[key,{count:1,sha256:key,objects:[{object:key,sha256:key}]}]))};
+ const historySha256=createHash('sha256').update(JSON.stringify([...f.manifest])).digest('hex');
+ return {...f,collectCommunitySchema:vi.fn(async()=>structuredClone(schema)),references:[{historySha256,schema}]};
+}
+it('accepts only exact legacy checksum with restore and complete matching schema in same transaction',async()=>{const f=legacyFixture();expect(await verifyStripeBetaRelease(f)).toMatchObject({applied:3,pending:0});expect(f.collectCommunitySchema).toHaveBeenCalledWith(f.client);expect(f.query.mock.calls.filter(([sql])=>sql.startsWith('BEGIN'))).toHaveLength(1);expect(f.query.mock.calls.filter(([sql])=>sql==='ROLLBACK')).toHaveLength(1);});
+it.each(['environment','relations','enums','columns','constraints','indexes','triggers','functions'])('rejects drift in %s',async key=>{const f=legacyFixture();f.collectCommunitySchema.mockImplementation(async()=>{const s=structuredClone(f.references[0].schema);s.categories[key].sha256='drift';return s;});await expect(verifyStripeBetaRelease(f)).rejects.toThrow('does not match');});
+it('rejects wrong scope even when categories match',async()=>{const f=legacyFixture();f.collectCommunitySchema.mockImplementation(async()=>({...f.references[0].schema,scopeSha256:'wrong'}));await expect(verifyStripeBetaRelease(f)).rejects.toThrow('does not match');});
+it('rejects an unrelated historical checksum',async()=>{const f=legacyFixture();f.data.history[0].checksum='a'.repeat(64);await expect(verifyStripeBetaRelease(f)).rejects.toThrow('history');expect(f.collectCommunitySchema).not.toHaveBeenCalled();});
+it('rejects unknown or duplicate approved reference',async()=>{const f=legacyFixture();f.references[0].historySha256='wrong';await expect(verifyStripeBetaRelease(f)).rejects.toThrow('unique approved');const g=legacyFixture();g.references.push(g.references[0]);await expect(verifyStripeBetaRelease(g)).rejects.toThrow('unique approved');});
+it('requires exact restore even if manifest and history were both changed',async()=>{const f=legacyFixture();f.manifest.set(f.data.history[1].migration_name,'changed');f.data.history[1].checksum='changed';await expect(verifyStripeBetaRelease(f)).rejects.toThrow('exact restore');});
+it('does not load legacy collector for fully canonical histories',async()=>{const f=legacyFixture();f.data.history[0].checksum=f.manifest.get(f.data.history[0].migration_name)!;await verifyStripeBetaRelease(f);expect(f.collectCommunitySchema).not.toHaveBeenCalled();});
+it('rolls back when schema collection fails',async()=>{const f=legacyFixture();f.collectCommunitySchema.mockRejectedValue(new Error('catalog unavailable'));await expect(verifyStripeBetaRelease(f)).rejects.toThrow('catalog unavailable');expect(f.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');});
+const sandboxEnv={VERIFY_STRIPE_BETA_RELEASE:'1',STRIPE_BETA_RELEASE_MODE:'sandbox',STRIPE_SECRET_KEY:'sk_test_synthetic',NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:'pk_test_synthetic',STRIPE_WEBHOOK_SECRET:'whsec_synthetic',STRIPE_CONNECT_WEBHOOK_SECRET:'whsec_connectsynthetic',STRIPE_TEST_APP_URL:'https://bundleen.com',STRIPE_TEST_CONNECT:'1',STRIPE_TEST_CARD_SETUP:'1',STRIPE_TEST_PAYMENTS:'1',STRIPE_TEST_TRANSFERS:'1',STRIPE_TEST_REFUNDS:'1',STRIPE_TEST_WEBHOOK_INTAKE:'1'};
+it('allows explicit complete sandbox configuration with bound enrollment rows',async()=>{const f=fixture();f.data.columns.push({table_name:'HoaServiceRequest',column_name:'stripeTestEnrollmentRequired'});f.data.count='1';expect(await verifyStripeBetaRelease({...f,env:sandboxEnv})).toMatchObject({skipped:false});expect(f.query.mock.calls.some(([sql])=>sql.includes('WHERE "stripeTestEnrollmentRequired"'))).toBe(false);});
+it('allows restricted test keys in sandbox mode',async()=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...sandboxEnv,STRIPE_SECRET_KEY:'rk_test_synthetic'}})).resolves.toMatchObject({skipped:false});});
+it.each(['sk_live_synthetic','rk_live_synthetic','sk_test_',''])('rejects invalid secret %s',async key=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...sandboxEnv,STRIPE_SECRET_KEY:key}})).rejects.toThrow('test-only');expect(f.query).not.toHaveBeenCalled();});
+it.each(['NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY','STRIPE_WEBHOOK_SECRET','STRIPE_CONNECT_WEBHOOK_SECRET'])('rejects missing sandbox %s',async name=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...sandboxEnv,[name]:''}})).rejects.toThrow('test-only');});
+it('rejects live publishable key paired with test secret',async()=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...sandboxEnv,NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:'pk_live_synthetic'}})).rejects.toThrow('test-only');});
+it.each(['https://bundleen.com/','https://bundleen.com/path','https://bundleen.com?x=1','https://bundleen.com#x','https://u:p@bundleen.com','http://bundleen.com','https://other.example'])('rejects nonexact sandbox origin %s',async origin=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...sandboxEnv,STRIPE_TEST_APP_URL:origin}})).rejects.toThrow('origin');});
+it.each(['STRIPE_TEST_CONNECT','STRIPE_TEST_CARD_SETUP','STRIPE_TEST_PAYMENTS','STRIPE_TEST_TRANSFERS','STRIPE_TEST_REFUNDS','STRIPE_TEST_WEBHOOK_INTAKE'])('rejects incomplete flag configuration %s',async name=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...sandboxEnv,[name]:'0'}})).rejects.toThrow('flag set');});
+it('rejects unknown enabled Stripe flags',async()=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...sandboxEnv,STRIPE_TEST_UNKNOWN:'1'}})).rejects.toThrow('flag set');});
+it('rejects unknown release mode rather than skipping checks',async()=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...sandboxEnv,STRIPE_BETA_RELEASE_MODE:'live'}})).rejects.toThrow('Unknown');});
+it.each(['RECURRING_PLANS','RECURRING_TEST_PAYMENTS','HOA_REVENUE_SHARE','PRODUCT_ANALYTICS_ENABLED'])('keeps %s disabled',async name=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...sandboxEnv,[name]:'1'}})).rejects.toThrow('Unrelated');});
+it('sandbox still enforces migration history',async()=>{const f=fixture();f.data.history[0].checksum='tampered';await expect(verifyStripeBetaRelease({...f,env:sandboxEnv})).rejects.toThrow('history');});
+it('sandbox still enforces financial data guards',async()=>{const f=fixture();f.data.tables.push({table_name:'ServiceQualityClaim'});f.data.count='1';await expect(verifyStripeBetaRelease({...f,env:sandboxEnv})).rejects.toThrow('rows');});
+it('sandbox still enforces legacy schema compatibility',async()=>{const f=legacyFixture();f.collectCommunitySchema.mockRejectedValue(new Error('catalog unavailable'));await expect(verifyStripeBetaRelease({...f,env:sandboxEnv})).rejects.toThrow('catalog unavailable');});
+const trialEnv={VERIFY_STRIPE_BETA_RELEASE:'1',STRIPE_BETA_RELEASE_MODE:'sandbox-trial',STRIPE_SECRET_KEY:'sk_test_synthetic',STRIPE_TEST_APP_URL:'https://bundleen.com',STRIPE_TEST_CHECKOUT_TRIAL:'1'};
+it('allows hosted trial without public key or webhook secrets',async()=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:trialEnv})).resolves.toMatchObject({skipped:false});});
+it.each(['STRIPE_TEST_CONNECT','STRIPE_TEST_CARD_SETUP','STRIPE_TEST_PAYMENTS','STRIPE_TEST_TRANSFERS','STRIPE_TEST_REFUNDS','STRIPE_TEST_WEBHOOK_INTAKE','STRIPE_TEST_UNKNOWN'])('trial rejects enabled %s',async name=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...trialEnv,[name]:'1'}})).rejects.toThrow('only its Checkout');});
+it('trial requires explicit trial flag',async()=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...trialEnv,STRIPE_TEST_CHECKOUT_TRIAL:'0'}})).rejects.toThrow('only its Checkout');});
+it.each(['sk_live_synthetic','rk_live_synthetic',''])('trial rejects non-test secret %s',async secret=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...trialEnv,STRIPE_SECRET_KEY:secret}})).rejects.toThrow('test-only');});
+it('trial rejects live publishable key if accidentally supplied',async()=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...trialEnv,NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:'pk_live_synthetic'}})).rejects.toThrow('live publishable');});
+it('trial does not permit existing service billing policy',async()=>{const f=fixture();f.data.columns.push({table_name:'HoaServiceRequest',column_name:'stripeTestEnrollmentRequired'});f.data.count='1';await expect(verifyStripeBetaRelease({...f,env:trialEnv})).rejects.toThrow('rows');});
+it('full sandbox may optionally include the hosted trial',async()=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...sandboxEnv,STRIPE_TEST_CHECKOUT_TRIAL:'1'}})).resolves.toMatchObject({skipped:false});});
+it('disabled rejects trial flag',async()=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...f.env,STRIPE_TEST_CHECKOUT_TRIAL:'1'}})).rejects.toThrow('flags off');});
+it('trial retains origin and unrelated program guards',async()=>{const f=fixture();await expect(verifyStripeBetaRelease({...f,env:{...trialEnv,STRIPE_TEST_APP_URL:'https://other.example'}})).rejects.toThrow('origin');await expect(verifyStripeBetaRelease({...f,env:{...trialEnv,PRODUCT_ANALYTICS_ENABLED:'1'}})).rejects.toThrow('Unrelated');});
+
+const boardAdditions=['20261110190000_vendor_sourcing','20261111040000_board_review','20261128000000_restore_vendor_ladder_bid_guards'];
+const main68Hash='7a092b65bbf77ce6a17023144c4ca7ccf167721bb35332e77360326a83ee8d87';
+const board71Hash='ce08106e1458374c5a53dda19cbf73abbf56d489f3b8460696167af264a34235';
+async function boardTransitionFixture(legacy=true){
+ const f=fixture();
+ f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
+ const refs=JSON.parse(await readFile(new URL('../scripts/community-schema-references.json',import.meta.url),'utf8'));
+ f.data.history=[...f.manifest].filter(([name])=>!boardAdditions.includes(name)).map(([migration_name,checksum])=>({migration_name,checksum:legacy&&migration_name==='20260812120000_community_roles_admin_portal'?'ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215e435389':checksum,finished_at:new Date()}));
+ const schema=refs.find((r:{historySha256:string})=>r.historySha256===main68Hash)?.schema;
+ return {...f,references:refs,collectCommunitySchema:vi.fn(async()=>structuredClone(schema))};
+}
+it.each([true,false])('permits only exact approved main68 to repaired71 and verifies current catalog even canonical history:legacy=%s',async legacy=>{
+ const f=await boardTransitionFixture(legacy);
+ expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:68,pending:3,transition:'board-vendor-68-to-71'});
+ expect(f.collectCommunitySchema).toHaveBeenCalledOnce();
+ expect(f.query.mock.calls.filter(([sql])=>sql.startsWith('BEGIN'))).toHaveLength(1);
+ expect(f.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+});
+it.each(boardAdditions)('rejects a modified transition migration %s',async name=>{
+ const f=await boardTransitionFixture();f.manifest.set(name,'a'.repeat(64));
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('missing predecessor');expect(f.collectCommunitySchema).not.toHaveBeenCalled();
+});
+it('rejects an unrelated pending migration instead of extending the transition automatically',async()=>{
+ const f=await boardTransitionFixture();f.manifest.set('20261129000000_unreviewed','b'.repeat(64));
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('missing predecessor');
+});
+it('rejects the same history count with a different applied set',async()=>{
+ const f=await boardTransitionFixture();f.data.history.pop();
+ f.data.history.push({migration_name:boardAdditions[0],checksum:f.manifest.get(boardAdditions[0])!,finished_at:new Date()});
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('missing predecessor');
+});
+it('rejects partially applied transitions for explicit review instead of guessing recovery',async()=>{
+ const f=await boardTransitionFixture();f.data.history.push({migration_name:boardAdditions[0],checksum:f.manifest.get(boardAdditions[0])!,finished_at:new Date()});
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('missing predecessor');
+});
+it.each(['missing','duplicate','scope'])('requires a unique reviewed repaired71 reference:%s',async kind=>{
+ const f=await boardTransitionFixture();const target=f.references.find((r:{historySha256:string})=>r.historySha256===board71Hash);
+ if(kind==='missing')f.references=f.references.filter((r:{historySha256:string})=>r.historySha256!==board71Hash);
+ if(kind==='duplicate')f.references.push(structuredClone(target));
+ if(kind==='scope')target.schema.scopeSha256='a'.repeat(64);
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('approved repaired schema reference');
+});
+it('retains exact legacy checksum rejection during the transition',async()=>{
+ const f=await boardTransitionFixture();f.data.history.find(r=>r.migration_name==='20260812120000_community_roles_admin_portal')!.checksum='a'.repeat(64);
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('history');expect(f.collectCommunitySchema).not.toHaveBeenCalled();
+});
+it('retains current-schema validation before accepting a transition',async()=>{
+ const f=await boardTransitionFixture(false);const schema=structuredClone(f.references.find((r:{historySha256:string})=>r.historySha256===main68Hash).schema);
+ schema.categories.triggers.sha256='a'.repeat(64);f.collectCommunitySchema.mockResolvedValue(schema);
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('does not match');expect(f.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+});
+it('retains service financial-data guards in sandbox-trial transition mode',async()=>{
+ const f=await boardTransitionFixture();f.data.columns.push({table_name:'HoaServiceRequest',column_name:'stripeTestEnrollmentRequired'});f.data.count='1';
+ await expect(verifyStripeBetaRelease({...f,env:trialEnv})).rejects.toThrow('rows');
+});
+it.each([true,false])('validates the repaired71 catalog after all migrations even canonical history:legacy=%s',async legacy=>{
+ const f=await boardTransitionFixture(legacy);
+ f.data.history=[...f.manifest].map(([migration_name,checksum])=>({migration_name,checksum:legacy&&migration_name==='20260812120000_community_roles_admin_portal'?'ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215e435389':checksum,finished_at:new Date()}));
+ f.collectCommunitySchema.mockResolvedValue(structuredClone(f.references.find((r:{historySha256:string})=>r.historySha256===board71Hash).schema));
+ expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:71,pending:0});
+ expect(f.collectCommunitySchema).toHaveBeenCalledOnce();
+});
+it('rejects the pre-repair catalog after migration history claims full repaired71',async()=>{
+ const f=await boardTransitionFixture(false);
+ f.data.history=[...f.manifest].map(([migration_name,checksum])=>({migration_name,checksum,finished_at:new Date()}));
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('does not match');
+});

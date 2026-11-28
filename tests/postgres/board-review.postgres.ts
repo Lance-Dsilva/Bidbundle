@@ -10,8 +10,10 @@ import type { PoolQuote, PoolTemplate } from "@/lib/pool-bid-template";
 
 const state = vi.hoisted(() => ({
   client: null as (() => PrismaClient) | null, drain: vi.fn(), after: vi.fn(), send: vi.fn(),
-  clerkUsers: new Map<string, unknown>(),
+  clerkUsers: new Map<string, unknown>(), stripeRetrieve: vi.fn(),
 }));
+// Only remote Stripe retrieval is substituted; payout profile writes and award SQL guards remain real.
+vi.mock("stripe", () => ({ default: class { accounts = { retrieve: state.stripeRetrieve }; } }));
 // Database routing only; SQL authorization, constraints, locks and rows are real.
 vi.mock("@/lib/server/db", () => ({ db: new Proxy({}, { get(_target, key) {
   const db = state.client?.(); if (!db) throw new Error("Owned issue60 client is not initialized.");
@@ -27,6 +29,7 @@ import { requireBoardViewer, listBoardCommunities, getBoardReview, setBoardPolic
   castBoardVote, addBoardComment, revokeBoardMember, cancelBoardReview, resolveBoardReminder } from "@/lib/server/board-review";
 import { createHoaRequest, respondToOptionalRequest, transitionHoaRequest, submitBid, awardBid } from "@/lib/server/hoa-market";
 import { acceptBoardInvitation } from "@/lib/server/hoa-board-invitations";
+import { commitPriceLadder, acceptPriceLadder } from "@/lib/server/price-ladder";
 import { updateProviderAdministration } from "@/lib/server/providers-admin";
 
 const context = new AsyncLocalStorage<PrismaClient>();
@@ -113,6 +116,7 @@ beforeAll(() => {
   first = client("first"); second = client("second"); state.client = () => context.getStore() ?? first;
 });
 beforeEach(() => {
+  state.stripeRetrieve.mockReset(); state.stripeRetrieve.mockRejectedValue(new Error("Unconfigured Stripe test retrieval"));
   state.send.mockReset(); state.send.mockRejectedValue(new Error("Real transport is forbidden in board tests."));
   state.drain.mockClear(); state.after.mockClear(); vi.stubGlobal("fetch", state.send);
 });
@@ -468,4 +472,85 @@ it("allows exact admin manager confirmation, adds the new approved vendor, and q
  expect(await first.notification.count({where:{dedupeKey:key}})).toBe(1);
  const mail=await first.outboxEvent.findMany({where:{dedupeKey:`email:${key}`}});expect(mail).toHaveLength(1);
  expect(mail[0].payload).toMatchObject({subject:"Bid not selected",to:f.providers[1].email});
+});
+
+describe("board approvals compose with sandbox payout gates",()=>{
+ function enableSandbox(){vi.stubEnv("STRIPE_TEST_PAYMENTS","1");vi.stubEnv("STRIPE_TEST_CONNECT","1");vi.stubEnv("STRIPE_SECRET_KEY","sk_test_boardfixture");}
+ it("cannot award an approved proposal when its freshly retrieved payout account is restricted",async()=>{
+  const f=await boardFixture(),{roundId}=await newRound(f);await vote(f,roundId,0);await vote(f,roundId,1);
+  const accountId=`acct_board${randomUUID().replaceAll('-','')}`;
+  await first.providerProfile.update({where:{userId:f.providers[0].id},data:{stripeTestAccountId:accountId,stripeTestPayoutStatus:"active"}});
+  state.stripeRetrieve.mockResolvedValue({id:accountId,metadata:{bundleenProviderUserId:f.providers[0].id},charges_enabled:true,payouts_enabled:false,capabilities:{transfers:"active"},requirements:{disabled_reason:"requirements.past_due",past_due:["external_account"]}});
+  const notifications=await first.notification.count();enableSandbox();
+  await expect(award(f)).rejects.toMatchObject({status:409});
+  expect(state.stripeRetrieve).toHaveBeenCalledWith(accountId);
+  expect((await first.providerProfile.findUniqueOrThrow({where:{userId:f.providers[0].id}})).stripeTestPayoutStatus).toBe("restricted");
+  expect(await first.serviceAgreement.count({where:{requestId:f.requestId}})).toBe(0);
+  expect((await first.boardReviewRound.findUniqueOrThrow({where:{id:roundId}})).status).toBe("open");
+  expect((await first.serviceBid.findUniqueOrThrow({where:{id:f.bids[0].id}})).status).toBe("submitted");
+  expect(await first.notification.count()).toBe(notifications);
+ });
+ it("active payouts cannot replace board votes; adding the required votes permits the same guarded award",async()=>{
+  const f=await boardFixture(),{roundId}=await newRound(f);
+  const accountId=`acct_board${randomUUID().replaceAll('-','')}`;
+  await first.providerProfile.update({where:{userId:f.providers[0].id},data:{stripeTestAccountId:accountId,stripeTestPayoutStatus:"pending"}});
+  state.stripeRetrieve.mockResolvedValue({id:accountId,metadata:{bundleenProviderUserId:f.providers[0].id},charges_enabled:true,payouts_enabled:true,capabilities:{transfers:"active"},requirements:{disabled_reason:null,past_due:[]}});
+  enableSandbox();await expect(award(f)).rejects.toMatchObject({status:409});
+  expect(state.stripeRetrieve).toHaveBeenCalledWith(accountId);
+  expect((await first.providerProfile.findUniqueOrThrow({where:{userId:f.providers[0].id}})).stripeTestPayoutStatus).toBe("active");
+  expect(await first.serviceAgreement.count({where:{requestId:f.requestId}})).toBe(0);
+  expect((await first.boardReviewRound.findUniqueOrThrow({where:{id:roundId}})).status).toBe("open");
+  await vote(f,roundId,0);await vote(f,roundId,1);
+  const agreementId=await award(f);
+  expect(await award(f)).toBe(agreementId);
+  expect((await first.boardReviewRound.findUniqueOrThrow({where:{id:roundId}})).status).toBe("awarded");
+  expect(await first.serviceAgreement.count({where:{requestId:f.requestId}})).toBe(1);
+  expect(await first.stripeTestPayment.count({where:{agreementId}})).toBe(0);
+ });
+});
+
+
+describe("vendor and ladder mutation guards survive merged migration order", () => {
+  it("rejects attaching an invitation to an existing ordinary bid at the identity guard", async () => {
+    const f = await boardFixture();
+    // The specific error matters: a missing FK target alone would also reject this
+    // write on the broken ladder-only function, masking the lost identity guard.
+    await expect(first.$executeRaw`UPDATE "ServiceBid" SET "vendorInvitationId"=${randomUUID()} WHERE "id"=${f.bids[0].id}`)
+      .rejects.toThrow("Bid identity cannot change");
+    expect((await first.serviceBid.findUniqueOrThrow({ where: { id: f.bids[0].id } })).vendorInvitationId).toBeNull();
+  });
+
+  it("materializes and awards a protected ladder only after board approval, without permitting quote edits", async () => {
+    const f = await seed();
+    await first.adminAccessGrant.update({ where: { userId: f.admin.id }, data: { level: "owner" } });
+    const p = await provider(f, "ladder", { approved: true });
+    const request = await first.hoaServiceRequest.create({ data: {
+      communityId: f.community.id, createdByUserId: f.manager.id, title: "Synthetic ladder board review",
+      category: "pool_care", description: "Two visits without a pool tier template", kind: "optional_group",
+      status: "collecting_interest", enrollmentClosesAt: new Date(Date.now() + 3600000), totalOccurrences: 2,
+    } });
+    const commitment = await run(first, () => commitPriceLadder(f.admin.id, f.community.id, {
+      requestId: request.id, providerUserId: p.id, scope: "Two complete visits", providerAgreementConfirmed: true,
+      tiers: [{ minHomes: 1, perHomeCents: 12000 }, { minHomes: 2, perHomeCents: 10000 }],
+    }));
+    await run(first, () => acceptPriceLadder(p.id, commitment.id));
+    for (const home of f.residents) await run(first, () => respondToOptionalRequest(home.user.id, request.id, { response: "joined" }));
+    for (const home of f.residents) await boardMember(f, home.user);
+    await run(first, () => setBoardPolicy(f.manager.id, f.community.id, { rule: "board_unanimous", quorumN: null, expectedVersion: 0 }));
+    await run(first, () => transitionHoaRequest(f.manager.id, request.id, { action: "open_bidding", biddingClosesAt: new Date(Date.now() + 86400000).toISOString() }));
+    const bid = await first.serviceBid.findUniqueOrThrow({ where: { id: `ladder:${commitment.id}` } });
+    expect(bid).toMatchObject({ amountCents: 20000, perHomeCents: 10000, pricingBasis: "per_home" });
+    await expect(first.serviceBid.update({ where: { id: bid.id }, data: { amountCents: 20001 } }))
+      .rejects.toThrow("Committed ladder cannot be revised or withdrawn");
+    const round = await run(first, () => openBoardReview(f.manager.id, request.id, { bidIds: [bid.id], deadline: new Date(Date.now() + 3600000).toISOString() }));
+    await expect(run(first, () => awardBid(f.manager.id, request.id, { bidId: bid.id, expectedBidVersion: bid.version }))).rejects.toMatchObject({ status: 409 });
+    for (const home of f.residents) await run(first, () => castBoardVote(home.user.id, round.roundId, { bidId: bid.id, decision: "approve" }));
+    const agreementId = await run(first, () => awardBid(f.manager.id, request.id, { bidId: bid.id, expectedBidVersion: bid.version }));
+    expect(await first.serviceAgreement.findUniqueOrThrow({ where: { id: agreementId } }))
+      .toMatchObject({ amountCents: 20000, perHomeCents: 10000, pricingBasis: "per_home", lockedHomeCount: 2 });
+    expect((await first.boardReviewRound.findUniqueOrThrow({ where: { id: round.roundId } })).status).toBe("awarded");
+    const visits = await first.serviceVisit.findMany({ where: { occurrence: { agreementId } } });
+    expect(visits).toHaveLength(4);
+    expect(visits.reduce((sum, visit) => sum + (visit.allocatedVisitCents ?? 0), 0)).toBe(20000);
+  });
 });

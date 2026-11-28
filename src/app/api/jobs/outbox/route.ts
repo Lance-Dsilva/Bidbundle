@@ -1,3 +1,10 @@
+import { deliverOptionalProductAnalytics } from "@/lib/server/product-analytics";
+import { runRecurringFinancialWorker } from "@/lib/server/recurring-financial-worker";
+import { runRecurringPlanLifecycle } from "@/lib/server/recurring-plans";
+import { generateHoaMonthlyStatements } from "@/lib/server/hoa-revenue-share";
+import { reconcileQualityResolutions } from "@/lib/server/service-quality-resolution";
+import { reconcileStripeTestRefunds } from "@/lib/server/stripe-test-refunds";
+import { reconcileStripeTestPayments } from "@/lib/server/stripe-test-reconciliation";
 import { timingSafeEqual } from "node:crypto";
 
 import { NextResponse } from "next/server";
@@ -45,7 +52,22 @@ async function drain(request: Request): Promise<NextResponse> {
     const remindersQueued = await enqueueUpcomingServiceReminders();
     const credentials = await sweepProviderCredentialExpirations();
     const result = await deliverPendingOutbox(100);
-    return NextResponse.json({ ...result, remindersQueued, reconciled, credentials });
+    // Sandbox failures must not turn successful unrelated notification delivery into a failed job.
+    let stripeTest: Awaited<ReturnType<typeof reconcileStripeTestPayments>> | null = null;
+    try { stripeTest = await reconcileStripeTestPayments(); } catch { stripeTest = { processed: 0, refreshed: 0, failed: 1 }; }
+    let stripeRefundsFailed = false;
+    try { await reconcileStripeTestRefunds(); } catch { stripeRefundsFailed = true; }
+    let qualityResolutionsFailed = false;
+    try { await reconcileQualityResolutions(); } catch { qualityResolutionsFailed = true; }
+    let hoaStatements: Awaited<ReturnType<typeof generateHoaMonthlyStatements>> | null = null;
+    let hoaStatementsFailed = false;
+    try { hoaStatements = await generateHoaMonthlyStatements(); hoaStatementsFailed = hoaStatements.failed > 0; } catch { hoaStatementsFailed = true; }
+    let recurringPlans: Awaited<ReturnType<typeof runRecurringPlanLifecycle>> | null = null;
+    try { recurringPlans = await runRecurringPlanLifecycle(); } catch { recurringPlans = { processed: 0, generated: 0, failed: 1 }; }
+    let recurringFinancial: Awaited<ReturnType<typeof runRecurringFinancialWorker>> | null = null;
+    try { recurringFinancial = await runRecurringFinancialWorker(); } catch { recurringFinancial = {prepared:0,reconciled:0,transferred:0,refunded:0,failed:1}; }
+    const analytics = await deliverOptionalProductAnalytics();
+    return NextResponse.json({ analytics, recurringPlans, recurringFinancial, hoaStatements, hoaStatementsFailed, qualityResolutionsFailed, ...result, remindersQueued, reconciled, credentials, stripeTest, stripeRefundsFailed });
   } catch (error) {
     console.error("[outbox] drain failed", {
       name: error instanceof Error ? error.name : "UnknownError",

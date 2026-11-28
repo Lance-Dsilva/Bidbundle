@@ -1,0 +1,21 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const m = vi.hoisted(() => ({ mutation: vi.fn(), user: vi.fn(), start: vi.fn(), refresh: vi.fn(), body: vi.fn() }));
+vi.mock("@/lib/server/hoa-api", () => ({ requireProviderMutation: m.mutation, requireProviderUser: m.user, readHoaBody: m.body,
+  hoaErrorResponse: (_scope: string, e: { message: string; status?: number }) => Response.json({ error: e.message }, { status: e.status ?? 503 }) }));
+vi.mock("@/lib/server/stripe-test-connect", () => ({ startStripeTestOnboarding: m.start, refreshStripeTestPayouts: m.refresh }));
+import { GET, POST } from "@/app/api/provider/payout-setup/route";
+function request(body: unknown, headers: Record<string, string> = {}) { return new Request("https://bundleen.test/api/provider/payout-setup", { method: "POST", headers: { origin: "https://bundleen.test", "content-type": "application/json", ...headers }, body: JSON.stringify(body) }); }
+function privateResponse(r: Response) { expect(r.headers.get("cache-control")).toBe("private, no-store"); expect(r.headers.get("referrer-policy")).toBe("no-referrer"); expect(r.headers.get("x-content-type-options")).toBe("nosniff"); }
+beforeEach(() => { vi.resetAllMocks(); vi.stubEnv("STRIPE_TEST_CONNECT", "1"); m.mutation.mockResolvedValue({ ok: true, user: { id: "session-provider" } }); m.user.mockResolvedValue({ ok: true, user: { id: "session-provider" } }); m.body.mockImplementation(async r => ({ ok: true, value: await r.json() })); m.start.mockResolvedValue({ url: "https://connect.stripe.com/setup/synthetic" }); m.refresh.mockResolvedValue({ status: "not_connected" }); });
+afterEach(() => vi.unstubAllEnvs());
+it("passes only the explicit country with the authenticated provider", async () => {
+  const r = await POST(request({ businessCountry: "US" })); expect(r.status).toBe(200); privateResponse(r);
+  expect(m.start).toHaveBeenCalledWith("session-provider", "US");
+});
+it("allows an existing account to resume without another country assertion", async () => { expect((await POST(request({}))).status).toBe(200); expect(m.start).toHaveBeenCalledWith("session-provider", undefined); });
+it.each([{ businessCountry: "CA" }, { businessCountry: "us" }, { businessCountry: "US", userId: "other" }, { businessCountry: "US", accountId: "acct_foreign" }, { countryConfirmed: true }])("rejects unsupported country or injected authority %j", async body => { const r = await POST(request(body)); expect(r.status).toBe(400); privateResponse(r); expect(m.start).not.toHaveBeenCalled(); });
+it.each([{ origin: "https://attacker.invalid" }, { origin: "" }, { "sec-fetch-site": "cross-site" }] as Record<string, string>[])("rejects cross-site requests before authentication %j", async headers => { const r = await POST(request({ businessCountry: "US" }, headers)); expect(r.status).toBe(403); privateResponse(r); expect(m.mutation).not.toHaveBeenCalled(); expect(m.start).not.toHaveBeenCalled(); });
+it.each([401, 403, 429])("retains provider authorization/rate denial %s privately", async status => { m.mutation.mockResolvedValue({ ok: false, response: Response.json({ error: "denied" }, { status }) }); const r = await POST(request({ businessCountry: "US" })); expect(r.status).toBe(status); privateResponse(r); expect(m.body).not.toHaveBeenCalled(); expect(m.start).not.toHaveBeenCalled(); });
+it("preserves the missing-country domain error without reporting setup success", async () => { m.start.mockRejectedValue({ message: "Confirm your business country.", status: 400 }); const r = await POST(request({})); expect(r.status).toBe(400); privateResponse(r); expect(await r.json()).toEqual({ error: "Confirm your business country." }); });
+it("returns a disabled capability without Stripe calls", async () => { vi.stubEnv("STRIPE_TEST_CONNECT", "0"); const r = await GET(); expect(await r.json()).toEqual({ enabled: false }); privateResponse(r); expect(m.refresh).not.toHaveBeenCalled(); vi.unstubAllEnvs(); });
+it("uses current server payout status on GET", async () => { const r = await GET(); expect(await r.json()).toEqual({ enabled: true, status: "not_connected" }); expect(m.refresh).toHaveBeenCalledWith("session-provider"); privateResponse(r); });

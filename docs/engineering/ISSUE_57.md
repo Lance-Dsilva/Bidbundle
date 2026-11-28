@@ -1,0 +1,100 @@
+# Issue 57: consent-based product analytics
+
+This branch is a **partial, disabled-by-default implementation** of [issue #57](https://github.com/Lance-Dsilva/Bidbundle/issues/57), not a completed pilot funnel.
+
+## Implemented
+
+- Account-level explicit opt-in, equal allow/decline choices, persistent preference control, revocation, and a versioned consent record. No tracking before opt-in; no retrospective replay. Signed-out visitors are not tracked in this phase.
+- No third-party browser SDK, analytics cookies, autocapture, session recording, browser URLs, IP, user-agent or form values. Only internal user IDs and allowlisted `communityId`, `requestId`, category and role are exported. Server context comes from authorized stored business records.
+- Durable events with deterministic UUIDs; concurrent drains lock rows, recheck consent, suppress revoked queues, and retry transport errors with backoff. Event time and UUID survive retries. Delivered event IDs remain to deduplicate business retries. Withdrawal stops future export; it cannot retract previously sent events.
+- Existing signed daily outbox and five-minute reminder workers drain a maximum of ten analytics events per invocation. No new scheduler or external account is provisioned.
+- Current hooks: successful provider bid submission (one per bid, not each revision), successful award, completed neighborhood resident visit, submitted visit review, and committed roster import (one milestone per manager/community). HOA visits on current main have no frozen resident identity: their completion event is deliberately omitted until #43 supplies the frozen payer; never substitute the unit’s current occupant. These nonfinancial hooks are best-effort after business commit; outages can lose these optional events. Payment hooks **must** use transactional enqueue instead.
+
+## Enable only after deployment verification
+
+1. Apply `20261116010000_product_analytics` in the approved deployment database. It was tested only in disposable local PostgreSQL; no shared database has been modified by this work.
+2. Configure `PRODUCT_ANALYTICS_ENABLED=1`, server-only `POSTHOG_PROJECT_KEY` (the project's `phc_` ingestion key), and the matching region `POSTHOG_HOST=https://us.i.posthog.com` or `https://eu.i.posthog.com`. A personal API key is rejected. Do not put keys in chat, source, browser environment, or logs.
+3. Confirm the existing signed outbox workers run, an account can decline/allow/revoke, and approved synthetic events appear in the intended PostHog project. No live PostHog delivery has yet been tested.
+4. Reconcile the consented sandbox cohort's payment event UUIDs and counts against the durable Stripe ledger. Analytics excludes nonconsenting accounts, so its payment totals deliberately cannot equal all account-wide Stripe traffic. Operational accounting remains authoritative.
+
+## Integration contract for sibling issues
+
+Use `enqueueProductEvent(tx, { userId, event, eventId, properties })` **inside the same Prisma transaction** as the durable financial transition. `tx` must be an interactive transaction. `userId` is the actual consenting resident/payer, not the operator or webhook caller. `eventId` identifies the stable business transition (for payments, verified Stripe event ID). The same event/user/eventId deduplicates across retries.
+
+For optional already-committed nonfinancial actions, `captureProductEvent(...)` swallows only analytics errors. `captureRequestProductEvent` loads stored community/category context; `captureVisitProductEvent` attributes completion to the resident. Never call any capture helper merely because a browser says a transaction succeeded. Do not accept arbitrary properties from clients.
+
+Remaining hooks and dependencies:
+
+| Events | Required source |
+| --- | --- |
+| `invite_opened`, `request_viewed`, `join_started` | #48 approved share/invite flows; logged-out consent design still required |
+| `joined`, `tier_unlocked` | #49 actual enrollment and committed price changes |
+| `card_saved`, `payment_succeeded`, `payment_failed` | #43 verified card association and webhook ledger transitions |
+| `rebooked` | #56 actual renewal success |
+| `hoa_onboarding_started`, `provider_applied`, `provider_verified` | Existing onboarding/admin paths still to instrument with authoritative actor consent |
+
+All event names are allowlisted now; the existence of a name is not evidence that a hook is implemented.
+
+## Dashboard specification (not yet provisioned)
+
+Create a private PostHog dashboard named **Bundleen pilot conversion** in the approved test project. Use an event-property filter `communityId` on each insight, and a 30-day window. Save:
+
+1. Ordered unique-user funnel: `invite_opened` → `request_viewed` → `join_started` → `card_saved` → `joined` → `payment_succeeded` → `rebooked`. Scope to opted-in cohort and hold `communityId` constant. Show both conversion rate and absolute counts.
+2. `bid_submitted` total count broken down by `requestId`. Each provider's single bid counts once; revisions do not create new bids.
+3. `payment_succeeded` and `payment_failed` counts by day for the consented test cohort. This is measurement, not an accounting ledger.
+4. Roster homes/invited denominator and average savings vs solo price: **pending** authoritative aggregate counts and #49 solo-price data. Do not label `hoa_roster_imported` event count as roster household count, or infer savings from incomplete values.
+
+Full issue acceptance remains blocked on these integrations, dashboard creation, and actual Stripe/PostHog reconciliation. Keep the PR draft and issue open.
+
+## Validation
+
+- `npm test -- tests/product-analytics.test.ts tests/product-analytics-consent.test.tsx`
+- `npm run typecheck`
+- Dedicated synthetic DB: `DATABASE_URL=postgresql://...@127.0.0.1:53957/bundleen_analytics_test npx vitest run --config vitest.analytics.config.mts`. The suite refuses all other hosts, ports and database names. Transport is mocked; it cannot send real events.
+- Independent review corrected optional worker failure isolation and documented the HOA payer integration gate.
+- Direct Next build and TypeScript passed. Five real PostgreSQL transactional/concurrency cases passed.
+- Full suite at initial implementation: 2486/2490 passed; four known baseline neighborhood enrollment reconciliation failures remain.
+
+References: [PostHog capture API](https://posthog.com/docs/api/capture), [data collection controls](https://posthog.com/docs/privacy/data-collection), [dashboard API](https://posthog.com/docs/api/dashboards).
+
+## Recovery checkpoint — 2026-11-28
+
+PR75 remains draft/open at 8fdf4f718fc6e0fb6d01e5f2928dfafbb54e20d5. The former temporary analytics clone and its unpublished source, migrations and tests are unavailable: directory skeletons remain but no Git objects or files were recovered. Historical test results describe the interrupted source and do not verify this restored checkout.
+
+Restored the exact pushed branch into `.engineering-recovery/issue-57` under the attached workspace. Fetched unchanged, open dependency branches: PR77 sharing1d73e08565eb4c02ae3b33b8d10e18670d428646 and PR79 recurring326e5b2e4a62f7dac1d70eb0e4f6d06fdfc02713. Backend specialist is the sole dependency integration writer. Anonymous specialist performed read-only recovery and confirmed its last implementation was uncommitted/unverified; signed-in page capture and nonblocking join capture were still planned. No overlapping implementation writers authorized yet.
+
+Next actions: integrate those dependencies; reconstruct consent epochs and authoritative webhook payment events, scoped operational/consented dashboard, explicit anonymous visit linkage, and contemporaneous optional signup consent. Independently re-run unit, build, PostgreSQL concurrency and browser checks before publishing implementation. Use durable workspace evidence and scoped commits to avoid dependence on temporary files.
+
+Acceptance remains community-scoped full conversion, consent/no-PII guarantees and actual Stripe test-count reconciliation. External prerequisites remain Stripe sandbox Connect access and approved PostHog project/region/configuration. No live analytics, production deployment, shared migration or issue closure occurred. Flutter42 and SMS53 remain parked.
+
+Recovery baseline verification: local dependency merge commits042239c and482ec51 preserve the pushed sharing/recurring branches. Dependency installation completed with scripts disabled. Prisma client generation and TypeScript passed; 51 focused analytics-consent, HOA-share UI and recurring-plan UI checks passed across four files. No migration or external transport ran. Full build/full suite remain pending.
+
+Current bounded ownership: backend specialist reconstructs account consent epochs/initial-grant serialization/strict transport acknowledgment in existing analytics schema/module/tests plus19000 only. Reviewer independently checks dependency merges; anonymous implementation waits for schema freeze. Next manager action: review the bounded epoch commit and verify its tests, then assign separate anonymous reconstruction and dashboard work. Remote PR75 is still8fdf4f7; local recovery is not merge-ready.
+
+Independent dependency review approved042239c/482ec51 with no findings: exact three-parent schema field/attribute union, dependency/lock consistency, default-off flags, manager capability props, private sharing headers/font tracing and financial-before-optional worker ordering verified. This approval covers dependency integration only, not the unfinished analytics reconstruction.
+
+Bounded reconstruction commit738664b08de098f4e56c941c3a203e19dd85f53b: account consent epochs/grant-time checks, stable User→Consent initial-grant serialization, exact-epoch export suppression and numeric status1 acknowledgment. 45 focused analytics checks, client generation, TypeScript and diff checks passed. Migration19000 remains unapplied; PostgreSQL concurrency, browser and independent epoch review remain pending. Legacy hooks without authoritative occurredAt intentionally suppress collection, so this is not feature-complete. Both specialists finished their bounded tasks; no active implementation writer remains. Next owner: manager assigns independent epoch review/concurrency verification, then separate anonymous/schema20000 reconstruction and authoritative business hooks. PR75 remote remains8fdf4f7; updated handoff comment7238958691. Nothing merged to main, deployed or enabled.
+
+User decision — 2026-11-28: no PostHog project exists; keep live analytics setup parked. Do not provision a project, request keys, enable live export or treat live validation as complete. Continue local implementation and verification independently. Revisit live setup only when the user resumes it.
+
+## Verified reconstruction milestone — 2026-11-28 evening
+
+Consent epochs and persisted visit/review timestamps independently reviewed. Completion attribution uses the stored resident and completedAt; reviews require the explicit author and published persisted review, using its identity and createdAt. Missing timestamps fail closed. No current-time substitution or retroactive consent.
+
+Validation: 57 focused unit/UI tests pass, TypeScript passes, and 11 real PostgreSQL integration tests pass against the dedicated synthetic analytics database with 68 migrations. Includes deduplication, rollback, pre-grant suppression, epoch rotation, strict transport acknowledgment and observed consent/export lock waits. PostHog transport was mocked. No legacy pre-19000 data upgrade fixture or full current build/suite/browser acceptance has been verified in this milestone.
+
+PR75 stays draft. Remaining implementation: authoritative bid/award/roster/onboarding/payment hooks, HOA frozen-payer attribution, anonymous linkage and consented dashboard reconstruction. Hooks without authoritative timestamps intentionally suppress events. Live PostHog remains parked by user decision; Stripe acceptance remains dependent on provider sandbox onboarding. Next owner: engineering manager, continuing local reconstruction and broader acceptance before requesting release. No shared database migration, live export, main merge or deployment performed.
+
+Production request — 2026-11-28: user authorizes this PR's production release. Current preview57b449b passed. Reconciled main789c7398 into branch, retaining shared-flow enrollment restart/callbacks and Stripe beta labels, plus both default-off environment sets. 68 focused enrollment/analytics checks and TypeScript pass. Production remains blocked by the documented community_roles_admin_portal migration checksum mismatch (see Stripe release checkpoint); original applied SQL or trustworthy change record required. No checksum override or production deployment attempted. Existing incomplete analytics acceptance remains explicit; live analytics stays disabled. Next owner: manager after migration provenance is available, plus remaining local acceptance gates.
+
+## Production compatibility review — 2026-11-28
+
+User authorized production release and separately approved read-only history/catalog audits. Shared history has34 finished known migrations;33 checksums match, with the sole historical community-role discrepancy documented below. Shared schema fingerprints exactly match an independent PostgreSQL17, UTF8, C.UTF-8 reference replaying the same34 canonical migrations: environment,6 relations,102 enum labels,82 columns,25 constraints,30 indexes,67 triggers and6 functions. Local rehearsals52 and68 independently applied18/34 pending migrations successfully. Only exact prefixes34 and68 are accepted by this release; the main52 subset is not a contiguous prefix of the combined PR75 migration set. Audit deployment DSdoinyuAZzT57r7UF69rCjGX512 stopped intentionally without publishing; no application records were read or changed.
+
+Release verifier now recognizes only the exact historical community_roles_admin_portal recorded checksum ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215e435389 against canonical144e16280d5dfbceb1eeb6b2abe7c2c9fb0f3bfe279aa67f629f4847b0ce7d6e, conditional on the exact finished restore migration, full valid history and a complete exact schema/environment reference. Reference selection hashes sorted canonical migration-name/checksum pairs; unsupported prefixes fail. History, catalog and existing data guards share one repeatable-read READ ONLY transaction. No ledger rewrite, SQL replay, unconditional exception or guard removal. This verifies current compatibility; it does not recover historical SQL or prove historical backfill effects.
+
+References can be reproduced by replaying canonical prefixes34/68 through migrationManifest, then collecting community-schema-catalog fingerprints on PostgreSQL17/C.UTF-8. The reference history digest is SHA256(JSON.stringify(sorted [name,canonicalChecksum] pairs)). Future migration prefixes or catalog changes require independently reviewed reference regeneration. Diagnostic branch vercel.json must never be merged; production retains bash scripts/vercel-build.sh and VERIFY_STRIPE_BETA_RELEASE=1.
+
+Current release candidate baseline:3392 unit tests and TypeScript passed. Compatibility extension:35 focused guard tests passed; independent real-catalog verification and current-head preview gates recorded in final handoff. Analytics remains default-off and incomplete integrations remain in issue57; this is a disabled beta release, not acceptance of live analytics or Stripe financial flows.
+
+Independent final compatibility verification: real PostgreSQL17 catalog checks pass for34 and68, intercepting only synthetic exact-prefix history records carrying the observed legacy checksum. All catalog/data queries ran against isolated references inside one read-only transaction. Altered constraint/trigger fingerprints reject and rollback.35/35 guard tests re-passed. Unsupported52 reference removed. Manager approved scoped change; shared migrations and production build remain deployment gates.

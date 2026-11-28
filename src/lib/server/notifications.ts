@@ -1,4 +1,7 @@
+import { notifyStripeTestPaymentProblem } from "@/lib/server/stripe-test-payment-notifications";
 import "server-only";
+import { STRIPE_TEST_VISIT_CHARGE } from "@/lib/stripe-test-charge-intent";
+import { chargeStripeTestVisit } from "@/lib/server/stripe-test-payments";
 
 import { createHash, randomUUID } from "node:crypto";
 
@@ -37,6 +40,8 @@ export type NotificationIntent = {
   /** Vendor invitations obey global outreach suppression at delivery. */
   vendorOutreach?: boolean;
   kind: NotificationKind;
+  /** Select the configured sandbox origin, never a caller-provided URL. */
+  emailLinkOrigin?: "stripe_test";
   title: string;
   body: string;
   linkPath?: string | null;
@@ -56,7 +61,14 @@ const MAX_OUTBOX_ATTEMPTS = 8;
 
 type BatchOp = Prisma.PrismaPromise<unknown>;
 
-function absoluteAppUrl(linkPath: string | null | undefined): string {
+function absoluteAppUrl(linkPath: string | null | undefined, origin?: "stripe_test"): string {
+  if (origin === "stripe_test") {
+    const configured = process.env.STRIPE_TEST_APP_URL;
+    if (!configured) throw new Error("Sandbox notification origin is not configured");
+    const url = new URL(configured);
+    if (url.username || url.password || url.search || url.hash || (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))) throw new Error("Invalid sandbox notification origin");
+    return new URL(linkPath?.startsWith("/") && !linkPath.startsWith("//") ? linkPath : "/", url.origin).toString();
+  }
   const path = linkPath?.startsWith("/") ? linkPath : "/";
   const configuredBase =
     process.env.APP_URL ??
@@ -100,7 +112,7 @@ export function scheduleOutboxDrain(): void {
  * Returns the `createMany` operations for a set of notification intents, ready
  * to be spread into the caller's `$transaction` batch.
  */
-export function buildNotificationOps(intents: readonly NotificationIntent[]): BatchOp[] {
+export function buildNotificationOps(intents: readonly NotificationIntent[], client: Prisma.TransactionClient = db): BatchOp[] {
   if (intents.length === 0) return [];
 
   const notificationRows = intents.map((intent) => ({
@@ -123,16 +135,16 @@ export function buildNotificationOps(intents: readonly NotificationIntent[]): Ba
         to: intent.email as string,
         ...(intent.vendorOutreach ? { vendorOutreach: true } : {}),
         subject: intent.title.slice(0, 200),
-        text: `${intent.body.slice(0, 1_000)}\n\nOpen Bundleen: ${absoluteAppUrl(intent.linkPath)}`,
+        text: `${intent.body.slice(0, 1_000)}\n\nOpen Bundleen: ${absoluteAppUrl(intent.linkPath, intent.emailLinkOrigin)}`,
       },
       updatedAt: new Date(),
     }));
 
   const ops: BatchOp[] = [
-    db.notification.createMany({ data: notificationRows, skipDuplicates: true }),
+    client.notification.createMany({ data: notificationRows, skipDuplicates: true }),
   ];
   if (outboxRows.length > 0) {
-    ops.push(db.outboxEvent.createMany({ data: outboxRows, skipDuplicates: true }));
+    ops.push(client.outboxEvent.createMany({ data: outboxRows, skipDuplicates: true }));
   }
   return ops;
 }
@@ -144,6 +156,7 @@ export function buildNotificationOps(intents: readonly NotificationIntent[]): Ba
  */
 export async function buildPreferenceAwareNotificationOps(
   intents: readonly NotificationIntent[],
+  client: Prisma.TransactionClient = db,
 ): Promise<BatchOp[]> {
   if (intents.length === 0) return [];
 
@@ -158,7 +171,7 @@ export async function buildPreferenceAwareNotificationOps(
   ];
   const optedOut = new Set<string>();
   if (preferenceControlledIds.length > 0) {
-    const profiles = await db.homeownerProfile.findMany({
+    const profiles = await client.homeownerProfile.findMany({
       where: {
         userId: { in: preferenceControlledIds },
         notifyEmail: false,
@@ -173,6 +186,7 @@ export async function buildPreferenceAwareNotificationOps(
     intents.map((intent) =>
       optedOut.has(intent.userId) ? { ...intent, email: null } : intent,
     ),
+    client,
   );
   if (intents.some((intent) => Boolean(intent.email))) scheduleOutboxDrain();
   return ops;
@@ -333,7 +347,7 @@ function backoffMinutes(attempts: number): number {
 export async function deliverPendingOutbox(limit = 25): Promise<OutboxDrainResult> {
   const now = new Date();
   const candidates = await db.outboxEvent.findMany({
-    where: { status: "pending", nextAttemptAt: { lte: now } },
+    where: { status: "pending", nextAttemptAt: { lte: now }, ...(process.env.STRIPE_TEST_PAYMENTS !== "1" ? { kind: { not: STRIPE_TEST_VISIT_CHARGE } } : {}) },
     orderBy: { nextAttemptAt: "asc" },
     take: Math.min(Math.max(limit, 1), 100),
     select: { id: true, kind: true, dedupeKey: true, payload: true, attempts: true },
@@ -356,7 +370,12 @@ export async function deliverPendingOutbox(limit = 25): Promise<OutboxDrainResul
     try {
       let providerMessageId: string | null = null;
 
-      if (event.kind === "notification_email") {
+      if (event.kind === STRIPE_TEST_VISIT_CHARGE) {
+        const payload = event.payload as { visitId?: unknown };
+        if (typeof payload.visitId !== "string" || !payload.visitId) throw new Error("Invalid sandbox payment job");
+        await chargeStripeTestVisit(payload.visitId);
+        await notifyStripeTestPaymentProblem(payload.visitId);
+      } else if (event.kind === "notification_email") {
         const payload = event.payload as { to?: string; subject?: string; text?: string; vendorOutreach?: boolean; requestId?: string; providerUserId?: string };
         if (!payload.to || !payload.subject || !payload.text) {
           throw new Error("outbox payload is incomplete");

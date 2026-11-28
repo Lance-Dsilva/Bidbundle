@@ -166,7 +166,7 @@ function notifications() { return state.committed.filter((write) => write.model 
 function audits() { return state.committed.filter((write) => write.model === "adminAuditLog"); }
 
 beforeEach(() => {
-  // The reconciliation clock and nested provider eligibility clock must agree.
+  // Match nested eligibility checks to the explicit reconciliation clock.
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   state.rows = [request()]; state.providers = [provider()]; state.committed = [];
