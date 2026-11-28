@@ -120,24 +120,38 @@ export async function deliverProductAnalytics(limit = 10): Promise<{ delivered: 
 
 /** Call only after the existing authorization/business operation succeeds.
  * Context comes from stored records, never arbitrary browser properties. */
-export async function captureRequestProductEvent(userId: string, event: ProductEvent, requestId: string, eventId: string, role: ProductProperties["role"]): Promise<void> {
+export async function captureRequestProductEvent(userId: string, event: ProductEvent, requestId: string, eventId: string, role: ProductProperties["role"], occurredAt?: Date): Promise<void> {
   if (!analyticsConfig()) return;
   try {
     const request = await db.hoaServiceRequest.findUnique({ where: { id: requestId }, select: { id: true, communityId: true, category: true } });
     if (!request) return;
     const category = productPropertiesSchema.shape.category.safeParse(request.category);
-    await captureProductEvent({ userId, event, eventId, properties: { requestId: request.id, communityId: request.communityId, ...(category.success ? { category: category.data } : {}), role } });
+    await captureProductEvent({ userId, event, eventId, occurredAt, properties: { requestId: request.id, communityId: request.communityId, ...(category.success ? { category: category.data } : {}), role } });
   } catch { console.warn("[analytics] optional context lookup failed"); }
 }
 
 export async function captureVisitProductEvent(visitId: string, event: "visit_completed" | "review_submitted", actorUserId?: string): Promise<void> {
   if (!analyticsConfig()) return;
   try {
-    const visit = await db.serviceVisit.findUnique({ where: { id: visitId }, select: { homeownerUserId: true, status: true, occurrence: { select: { agreement: { select: { requestId: true } } } } } });
+    const visit = await db.serviceVisit.findUnique({ where: { id: visitId }, select: { homeownerUserId: true, status: true, completedAt: true, occurrence: { select: { agreement: { select: { requestId: true } } } } } });
     if (!visit || visit.status !== "completed") return;
-    const userId = actorUserId ?? visit.homeownerUserId;
+    const userId = event === "review_submitted" ? actorUserId : visit.homeownerUserId;
     if (!userId) return;
-    await captureRequestProductEvent(userId, event, visit.occurrence.agreement.requestId, visitId, "homeowner");
+    // Use the persisted action time, not the retry/capture time. A later grant
+    // cannot retroactively authorize an earlier completion or review.
+    let occurredAt = visit.completedAt;
+    let eventId = visitId;
+    if (event === "review_submitted") {
+      const review = await db.review.findUnique({
+        where: { reviewerUserId_visitId: { reviewerUserId: userId, visitId } },
+        select: { id: true, createdAt: true, status: true },
+      });
+      if (!review || review.status !== "published") return;
+      occurredAt = review.createdAt;
+      eventId = review.id;
+    }
+    if (!occurredAt) return;
+    await captureRequestProductEvent(userId, event, visit.occurrence.agreement.requestId, eventId, "homeowner", occurredAt);
   } catch { console.warn("[analytics] optional visit context lookup failed"); }
 }
 
