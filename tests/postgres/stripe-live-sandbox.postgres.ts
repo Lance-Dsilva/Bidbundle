@@ -45,7 +45,7 @@ beforeAll(async()=>{
     const card=await first.stripeTestCard.findUniqueOrThrow({where:{agreementId_payerUserId_unitId:{agreementId:f.agreementId,payerUserId:payer.id,unitId:f.residents[0].unit.id}}});
     assertSandboxIdentity(evidence.setupIntentId,card.setupIntentId);assertSandboxIdentity(payer.stripeTestCustomerId,card.customerId);
     const setup=await stripe.setupIntents.retrieve(card.setupIntentId);
-    expect(setup.livemode).toBe(false);expect(setup.status).toBe("succeeded");assertSandboxIdentity(f.agreementId,setup.metadata.bundleenAgreementId);
+    expect(setup.livemode).toBe(false);expect(setup.status).toBe("succeeded");assertSandboxIdentity(f.agreementId,setup.metadata?.bundleenAgreementId);
     assertSandboxIdentity(card.customerId,typeof setup.customer==="string"?setup.customer:setup.customer?.id);
     assertSandboxIdentity(card.paymentMethodId,typeof setup.payment_method==="string"?setup.payment_method:setup.payment_method?.id);
    } else if(payer.stripeTestCustomerId) throw new Error("Unverified setup progress requires reconciliation");
@@ -54,7 +54,7 @@ beforeAll(async()=>{
     if(!evidence.onboardingCreated) throw new Error("Unrecorded onboarding requires reconciliation");
     assertSandboxIdentity(evidence.accountId,provider.stripeTestAccountId);
     const remote=await stripe.accounts.retrieve(provider.stripeTestAccountId);
-    assertSandboxIdentity(provider.stripeTestAccountId,remote.id);assertSandboxIdentity(f.provider.id,remote.metadata.bundleenProviderUserId);
+    assertSandboxIdentity(provider.stripeTestAccountId,remote.id);assertSandboxIdentity(f.provider.id,remote.metadata?.bundleenProviderUserId);
    } else if(evidence.onboardingCreated) throw new Error("Onboarding ledger missing");
    if(await first.stripeTestPayment.count({where:{agreementId:f.agreementId}})) throw new Error("Existing payment ledger requires record-only reconciliation");
   }
@@ -148,7 +148,7 @@ it("creates and verifies actual Express onboarding when account policy permits",
  if(evidence.failure?.message?.includes("Accounts v1") && process.env.STRIPE_CONNECT_POLICY_RECHECK!=="1") context.skip();
  process.env.STRIPE_TEST_CONNECT="1";
  try { const f=evidence.fixture;
-  if(!evidence.onboardingCreated){const result=await startStripeTestOnboarding(f.provider.id);evidence.onboardingUrl=result.url;evidence.onboardingCreated=true;save();}
+  if(!evidence.onboardingCreated){const result=await startStripeTestOnboarding(f.provider.id,"US");evidence.onboardingUrl=result.url;evidence.onboardingCreated=true;save();}
   const profile=await first.providerProfile.findUniqueOrThrow({where:{userId:f.provider.id}});evidence.accountId=profile.stripeTestAccountId;
   const account=await stripe.accounts.retrieve(profile.stripeTestAccountId!);evidence.connect={chargesEnabled:account.charges_enabled,payoutsEnabled:account.payouts_enabled,transfers:account.capabilities?.transfers,requirements:account.requirements?.currently_due};save();
   const status=await refreshStripeTestPayouts(f.provider.id);evidence.payoutStatus=status.status;save();

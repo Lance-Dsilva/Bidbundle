@@ -13,8 +13,29 @@ Charges, provider transfers, partial/full refunds and reversals remain untested 
 - Explicit TEST_DATABASE_URL for the exact owned loopback database and runner_cards role; no shared environment loading.
 - Private /private/tmp/bundleen-stripe-test-key containing only the sandbox key. Never commit it or paste it into chat.
 - Manager-owned CLI listener before new Stripe objects are created. The local CLI path is /private/tmp/bundleen-stripe-cli/node_modules/.bin/stripe; signing secret lives separately in the private webhook-secret file.
-- Tagged resource IDs and any future onboarding URL remain only in /private/tmp/bundleen-stripe-live-evidence.json (mode0600), excluded from repository output.
+- Current evidence is stored in `.stripe-sandbox-private/evidence.json` (directory0700/file0600, ignored). The historical temporary evidence file is unavailable; reconcile historical resources before resuming.
 - Historical artifact flags explicitly skip the corresponding tests. They do not count as fresh passes and do not prove that a reset database or changed account still owns earlier resources. Resume of partial financial work needs a reviewed reconciliation of DB/account/resource identity; do not delete evidence merely to force a fresh run.
-- STRIPE_CONNECT_POLICY_RECHECK=1 permits one deliberate retry only after the manager resolves the policy prerequisite.
+- Policy-recheck flags do not bypass the evidence guard. Missing evidence blocks mutations; a separate fresh run requires explicit reviewed acknowledgment. Existing financial progress requires record-only reconciliation.
 
 Only local fixture Blob transport and database injection are substituted; Stripe SDK/domain calls are real sandbox operations. No production/shared database, live charge, external email delivery or security-policy change occurred. Final harness typecheck/diff results are in the manager handoff.
+
+## Priority and recovery — 2026-11-28
+
+User explicitly prioritized Stripe integration. It is now the active engineering issue; analytics implementation is parked with its durable checkpoint, and live PostHog setup remains parked by user decision.
+
+Restored exact PR73 head7b8dbf9318bf63f60244666a8d3a2d792f9f67b6 into the attached workspace `.engineering-recovery/issue-43`. Existing historical tests remain evidence of earlier work, not fresh sandbox verification. The temporary sandbox secret, publishable key, webhook secret and resource evidence files are unavailable. Do not infer that historical Stripe resources were deleted, replay charges, or recreate objects without ownership reconciliation.
+
+Dashboard inspection is deferred at the user’s request. No compatibility setting changed. Next: complete and independently review Accounts v2 integration, restore scoped API test access, reconcile historical account/resources, then run actual sandbox acceptance.
+
+User steering: continue without dashboard sign-in. Browser handoff ended; do not repeatedly request login. Engineering is evaluating Accounts v2 against the existing Express/separate-charges-and-transfers contract using official Stripe documentation, without changing compatibility/security settings. A fresh restored-branch TypeScript check and 196 focused Stripe tests across14 files passed; these use synthetic transports and do not satisfy actual sandbox acceptance. Dependencies installed without lifecycle scripts, Prisma client generated; no database migrated.
+
+
+### No-dashboard implementation handoff
+
+Accounts v2 creation and onboarding links now preserve Express application fee/loss responsibility and merchant/recipient capability requests. New providers explicitly confirm US business country through the form and strict authenticated API. Existing account IDs are reused and freshly checked for provider ownership before link creation. Strict charges/payouts/transfers readiness remains unchanged. Independent source review and 38 Connect checks passed.
+
+Fresh local full suite: 2,918 tests across178 files passed before the final new form/API tests; the final focused Connect/API/component suite passed59 checks. TypeScript is checked separately. Direct Next build did not run migrations: first attempt failed font DNS; network-enabled retry failed in next/font Google Inter loader (null property1). Build remains an open gate.
+
+The evidence resume guard was committed as651f22a; subsequent metadata-null checks fail closed and the synthetic provider fixture explicitly supplies US. Historical private evidence must be reconciled; do not use a fresh-run acknowledgment to hide lost progress.
+
+Outstanding: restore only scoped sandbox API access via the already-requested private key file (currently absent); reconcile historical resources; verify actual v2 account creation, hosted onboarding and v1 snapshot event interoperability; finish real card/charge/transfer/failure/refund and browser acceptance. Durable application account-creation attempt recovery after a lost response beyond Stripe idempotency retention remains an unresolved review limitation. Keep PR73 draft and issue43 open. Root owns these next steps; the user need not sign in to the dashboard for continued code work. No live Stripe activation, security-policy change, shared migration or production deployment performed.

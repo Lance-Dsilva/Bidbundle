@@ -27,18 +27,54 @@ async function profile(userId: string) {
   if (!row || row.accountStatus !== "active") throw new HoaWorkflowError("An active provider profile is required.", 403);
   return row;
 }
-export async function startStripeTestOnboarding(userId: string) {
+async function ownedAccount(stripe: Stripe, accountId: string, userId: string) {
+  // A locally stored ID alone does not authorize opening that account's setup.
+  // v2 accounts remain readable through this documented v1 representation.
+  const account = await stripe.accounts.retrieve(accountId);
+  if (account.id !== accountId || account.metadata?.bundleenProviderUserId !== userId) {
+    throw new HoaWorkflowError("Sandbox payout account could not be verified.", 409);
+  }
+  return account;
+}
+export async function startStripeTestOnboarding(userId: string, businessCountry?: "US") {
   const stripe = stripeClient(); const returnTo = returnUrl();
   let accountId = (await profile(userId)).stripeTestAccountId;
   if (!accountId) {
-    const account = await stripe.accounts.create({ type: "express", capabilities: { transfers: { requested: true }, card_payments: { requested: true } }, metadata: { bundleenProviderUserId: userId } }, {
-      idempotencyKey: `bundleen-test-connect:${createHash("sha256").update(userId).digest("hex")}`,
+    if (businessCountry !== "US") throw new HoaWorkflowError("Confirm that your business is based in the United States before starting sandbox payout setup.", 400);
+    // Accounts v2 creation avoids the Accounts v1 creation compatibility policy.
+    // Keep Express's application-owned fees/losses and both capabilities: the
+    // existing readiness gate still requires charges, payouts AND transfers.
+    // The US-only pilot requires an explicit provider assertion, never an
+    // inferred/default country. Hosted onboarding collects remaining identity.
+    const account = await stripe.v2.core.accounts.create({
+      dashboard: "express",
+      identity: { country: "us" },
+      defaults: { responsibilities: { fees_collector: "application", losses_collector: "application" } },
+      configuration: {
+        merchant: { capabilities: { card_payments: { requested: true } } },
+        recipient: { capabilities: { stripe_balance: { stripe_transfers: { requested: true } } } },
+      },
+      metadata: { bundleenProviderUserId: userId },
+    }, {
+      idempotencyKey: `bundleen-test-connect-v2:${createHash("sha256").update(userId).digest("hex")}`,
     });
+    if (account.object !== "v2.core.account" || !/^acct_[A-Za-z0-9]+$/.test(account.id) || account.livemode !== false || account.metadata?.bundleenProviderUserId !== userId) {
+      throw new HoaWorkflowError("Sandbox payout account could not be verified.", 409);
+    }
     await db.providerProfile.updateMany({ where: { userId, accountStatus: "active", stripeTestAccountId: null }, data: { stripeTestAccountId: account.id, stripeTestPayoutStatus: "pending" } });
     accountId = (await profile(userId)).stripeTestAccountId;
   }
   if (!accountId) throw new HoaWorkflowError("Sandbox payout setup is unavailable.", 503);
-  const link = await stripe.accountLinks.create({ account: accountId, type: "account_onboarding", return_url: returnTo, refresh_url: returnTo });
+  await ownedAccount(stripe, accountId, userId);
+  if ((await profile(userId)).stripeTestAccountId !== accountId) throw new HoaWorkflowError("Provider account changed. Please retry.", 409);
+  // Existing account IDs are reused; never recreate an account to change API
+  // versions. Stripe documents v1/v2 interoperability for the same acct_ ID.
+  const link = await stripe.v2.core.accountLinks.create({ account: accountId, use_case: {
+    type: "account_onboarding", account_onboarding: { return_url: returnTo, refresh_url: returnTo },
+  } });
+  if (link.object !== "v2.core.account_link" || link.account !== accountId || link.livemode !== false) {
+    throw new HoaWorkflowError("Sandbox payout setup is unavailable.", 503);
+  }
   // Do not trust a caller-supplied redirect or expose a link after suspension/account replacement.
   if ((await profile(userId)).stripeTestAccountId !== accountId) throw new HoaWorkflowError("Provider account changed. Please retry.", 409);
   const url = new URL(link.url);
@@ -54,10 +90,7 @@ export function stripeTestPayoutStatus(account: { charges_enabled: boolean; payo
 async function verifyStripeTestPayouts(userId: string) {
   const stripe = stripeClient(); const current = await profile(userId);
   if (!current.stripeTestAccountId) return { status: "not_connected" };
-  const account = await stripe.accounts.retrieve(current.stripeTestAccountId);
-  if (account.id !== current.stripeTestAccountId || account.metadata?.bundleenProviderUserId !== userId) {
-    throw new HoaWorkflowError("Sandbox payout account could not be verified.", 409);
-  }
+  const account = await ownedAccount(stripe, current.stripeTestAccountId, userId);
   const status = stripeTestPayoutStatus(account);
   const updated = await db.providerProfile.updateMany({ where: { userId, accountStatus: "active", stripeTestAccountId: account.id }, data: { stripeTestPayoutStatus: status } });
   if (updated.count !== 1) throw new HoaWorkflowError("Provider account changed. Please retry.", 409);
