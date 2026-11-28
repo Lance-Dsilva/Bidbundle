@@ -16,7 +16,7 @@ function fixture(){
   STRIPE_SECRET_KEY:'sk_test_inherited_not_for_logs',RESEND_API_KEY:'synthetic_mail_not_for_child',NODE_OPTIONS:'synthetic_untrusted_hook',
   PATH:'/runtime/bin',STRIPE_BETA_RELEASE_MODE:'sandbox-trial',STRIPE_TEST_CHECKOUT_TRIAL:'1'};
  const verify=vi.fn().mockResolvedValueOnce({skipped:false,applied:68,pending:3,transition:'board-vendor-68-to-71'}).mockResolvedValue({skipped:false,applied:71,pending:0});
- return{env,Client,verify,state,migrate:vi.fn(async()=>{}),log:vi.fn(),loadManifest:vi.fn(()=>migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname))};
+ return{env,Client,verify,state,migrate:vi.fn(async(_options:{env:Record<string,string>})=>{}),log:vi.fn(),loadManifest:vi.fn(()=>migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname))};
 }
 it('runs only the approved migration transition, retains credentials inside child environment, and checks the final catalog',async()=>{
  const f=fixture();expect(await runApprovedBoardMigrations(f)).toEqual({applied:71,pending:0,migrated:true});
