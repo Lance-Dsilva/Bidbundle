@@ -1,4 +1,9 @@
 {
-  "buildCommand": "bash scripts/vercel-build.sh",
-  "crons": [{ "path": "/api/jobs/outbox", "schedule": "0 13 * * *" }]
+  "buildCommand": "node scripts/audit-migration-history.mjs",
+  "crons": [
+    {
+      "path": "/api/jobs/outbox",
+      "schedule": "0 13 * * *"
+    }
+  ]
 }
