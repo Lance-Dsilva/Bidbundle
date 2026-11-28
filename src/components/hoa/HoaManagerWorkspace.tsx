@@ -1,8 +1,10 @@
 "use client";
 
+import { PriceLadder } from "@/components/ui/PriceLadder";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 
+import { RequestShareControls } from "@/components/hoa/RequestShareControls";
 import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { BidPrice, LegacyBidNotice } from "@/components/ui/BidPrice";
 import { VerifiedProviderBadge } from "@/components/ui/VerifiedProviderBadge";
@@ -68,7 +70,7 @@ function dateLabel(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString() : "—";
 }
 
-export function HoaManagerWorkspace({ dashboard }: { dashboard: HoaManagerDashboard }) {
+export function HoaManagerWorkspace({ dashboard, sharingEnabled = false }: { dashboard: HoaManagerDashboard; sharingEnabled?: boolean }) {
   const community = dashboard.communities[0];
 
   if (!community) {
@@ -82,10 +84,10 @@ export function HoaManagerWorkspace({ dashboard }: { dashboard: HoaManagerDashbo
     );
   }
 
-  return <CommunityWorkspace community={community} />;
+  return <CommunityWorkspace community={community} sharingEnabled={sharingEnabled} />;
 }
 
-function CommunityWorkspace({ community }: { community: HoaManagerCommunity }) {
+function CommunityWorkspace({ community, sharingEnabled }: { community: HoaManagerCommunity; sharingEnabled: boolean }) {
   const router = useRouter();
   const [invite, setInvite] = useState(IDLE);
   const [unitState, setUnitState] = useState(IDLE);
@@ -100,7 +102,7 @@ function CommunityWorkspace({ community }: { community: HoaManagerCommunity }) {
   const validConfirmation = Boolean(confirmation && currentRequest && currentRequest.status === confirmation.status && currentRequest.title === confirmation.title &&
     (confirmation.action === "award"
       ? ["open_for_bids", "bidding_closed"].includes(currentRequest.status) &&
-        currentRequest.joinedCount === confirmation.joinedCount && currentRequest.totalOccurrences === confirmation.totalOccurrences && currentBid?.status === "submitted" && currentBid.pricingBasis === "total" &&
+        currentRequest.joinedCount === confirmation.joinedCount && currentRequest.totalOccurrences === confirmation.totalOccurrences && currentBid?.status === "submitted" && (currentBid.pricingBasis === "total" || Boolean(currentBid.priceLadder?.length)) &&
         currentBid.version === confirmation.bid?.version && currentBid.amountCents === confirmation.bid.amountCents && currentBid.currency === confirmation.bid.currency &&
         currentBid.providerUserId === confirmation.bid.providerUserId &&
         JSON.stringify(currentBid.poolQuote ?? null) === JSON.stringify(confirmation.bid.poolQuote ?? null) &&
@@ -532,6 +534,7 @@ function CommunityWorkspace({ community }: { community: HoaManagerCommunity }) {
             community.requests.map((item) => (
               <RequestCard
                 key={item.id}
+                sharingEnabled={sharingEnabled}
                 request={item}
                 bids={community.bidsByRequest[item.id] ?? []}
                 busy={requestState.busy || awardState.busy}
@@ -701,12 +704,14 @@ function CommunityWorkspace({ community }: { community: HoaManagerCommunity }) {
 }
 
 function RequestCard({
+  sharingEnabled,
   request,
   bids,
   busy,
   onTransition,
   onAward,
 }: {
+  sharingEnabled: boolean;
   request: HoaRequestSummary;
   bids: BidSummary[];
   busy: boolean;
@@ -728,6 +733,7 @@ function RequestCard({
         </Badge>
       </div>
       <p className="mt-2 line-clamp-2 text-sm text-[#64748b]">{request.description}</p>
+      {request.priceLadder ? <PriceLadder tiers={request.priceLadder.tiers} joinedHomes={request.joinedCount} guaranteedPerHomeCents={request.priceLadder.guaranteedPerHomeCents} /> : null}
       {request.poolTemplate && <p className="mt-2 text-xs text-[#64748b]">Pool template · {request.poolTemplate.serviceMonths} calendar months · {request.poolTemplate.visitsPerMonth} visits/month · {request.poolTemplate.tiers.map((tier) => `${POOL_TIER_LABELS[tier]}: ${request.tierCounts?.[tier] ?? 0} homes`).join(" · ")}</p>}
       <p className="mt-2 text-xs text-[#64748b]">
         {request.kind === "compulsory_recurring"
@@ -771,6 +777,7 @@ function RequestCard({
         ) : null}
       </div>
 
+      {sharingEnabled && request.kind === "optional_group" && request.status !== "draft" && <RequestShareControls requestId={request.id} />}
       {request.poolTemplate ? <PoolBidComparison template={request.poolTemplate} bids={bids} tierCounts={request.tierCounts} managerView busy={busy} canAward={["open_for_bids", "bidding_closed"].includes(request.status) && !accepted} onAward={(bid) => void onAward(request.id, bid.id)} /> : null}
       {!request.poolTemplate && bids.length > 0 ? (
         <div className="mt-4 rounded-xl bg-[#f6faf9] p-3">
@@ -792,7 +799,7 @@ function RequestCard({
                     {bid.proposedStartDate ? `starts ${dateLabel(bid.proposedStartDate)} · ` : ""}
                     v{bid.version}
                   </p>
-                  {bid.pricingBasis !== "total" && bid.status === "submitted" ? <LegacyBidNotice requestStatus={request.status} /> : null}
+                  {bid.pricingBasis !== "total" && !bid.priceLadder?.length && bid.status === "submitted" ? <LegacyBidNotice requestStatus={request.status} /> : null}
                   <p className="mt-1 line-clamp-2 text-xs text-[#64748b]">{bid.scope}</p>
                 </div>
                 <div>
@@ -803,7 +810,7 @@ function RequestCard({
                   ) : ["open_for_bids", "bidding_closed"].includes(request.status) && !accepted && bid.status === "submitted" ? (
                     <button
                       className="min-h-11 rounded-lg bg-[#0f8f83] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                      disabled={busy || bid.pricingBasis !== "total"}
+                      disabled={busy || (bid.pricingBasis !== "total" && !bid.priceLadder?.length)}
                       onClick={() => void onAward(request.id, bid.id)}
                       type="button"
                     >
