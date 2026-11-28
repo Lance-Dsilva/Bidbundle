@@ -56,3 +56,17 @@ Full issue acceptance remains blocked on these integrations, dashboard creation,
 - Full suite at initial implementation: 2486/2490 passed; four known baseline neighborhood enrollment reconciliation failures remain.
 
 References: [PostHog capture API](https://posthog.com/docs/api/capture), [data collection controls](https://posthog.com/docs/privacy/data-collection), [dashboard API](https://posthog.com/docs/api/dashboards).
+
+## Recovery checkpoint — 2026-11-28
+
+PR75 remains draft/open at 8fdf4f718fc6e0fb6d01e5f2928dfafbb54e20d5. The former temporary analytics clone and its unpublished source, migrations and tests are unavailable: directory skeletons remain but no Git objects or files were recovered. Historical test results describe the interrupted source and do not verify this restored checkout.
+
+Restored the exact pushed branch into `.engineering-recovery/issue-57` under the attached workspace. Fetched unchanged, open dependency branches: PR77 sharing1d73e08565eb4c02ae3b33b8d10e18670d428646 and PR79 recurring326e5b2e4a62f7dac1d70eb0e4f6d06fdfc02713. Backend specialist is the sole dependency integration writer. Anonymous specialist performed read-only recovery and confirmed its last implementation was uncommitted/unverified; signed-in page capture and nonblocking join capture were still planned. No overlapping implementation writers authorized yet.
+
+Next actions: integrate those dependencies; reconstruct consent epochs and authoritative webhook payment events, scoped operational/consented dashboard, explicit anonymous visit linkage, and contemporaneous optional signup consent. Independently re-run unit, build, PostgreSQL concurrency and browser checks before publishing implementation. Use durable workspace evidence and scoped commits to avoid dependence on temporary files.
+
+Acceptance remains community-scoped full conversion, consent/no-PII guarantees and actual Stripe test-count reconciliation. External prerequisites remain Stripe sandbox Connect access and approved PostHog project/region/configuration. No live analytics, production deployment, shared migration or issue closure occurred. Flutter42 and SMS53 remain parked.
+
+Recovery baseline verification: local dependency merge commits042239c and482ec51 preserve the pushed sharing/recurring branches. Dependency installation completed with scripts disabled. Prisma client generation and TypeScript passed; 51 focused analytics-consent, HOA-share UI and recurring-plan UI checks passed across four files. No migration or external transport ran. Full build/full suite remain pending.
+
+Current bounded ownership: backend specialist reconstructs account consent epochs/initial-grant serialization/strict transport acknowledgment in existing analytics schema/module/tests plus19000 only. Reviewer independently checks dependency merges; anonymous implementation waits for schema freeze. Next manager action: review the bounded epoch commit and verify its tests, then assign separate anonymous reconstruction and dashboard work. Remote PR75 is still8fdf4f7; local recovery is not merge-ready.
