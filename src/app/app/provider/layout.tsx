@@ -18,6 +18,11 @@ export default async function ProviderLayout({
   return (
     <ProviderShell userName={user.name ?? ""} identity={identity}>
       {process.env.RECURRING_PLANS === "1" && <div className="px-4 py-2"><Link className="underline" href="/app/recurring-plans">Recurring services</Link></div>}
+      {process.env.STRIPE_TEST_CHECKOUT_TRIAL === "1" && (
+        <aside className="mx-4 my-3 rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-950" aria-label="Payment testing">
+          <strong>Sandbox beta:</strong> Try a $1 simulated payment. No real money or service booking. <Link className="font-semibold underline" href="/app/payment-test">Test a payment</Link>
+        </aside>
+      )}
       {children}
     </ProviderShell>
   );
