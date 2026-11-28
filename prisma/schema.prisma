@@ -2546,6 +2546,8 @@ model CommunityInterest {
 
 /// Optional product measurement. Separate from operational/payment records.
 model ProductAnalyticsConsent {
+  epoch String @default(uuid())
+  grantedAt DateTime @default(now())
   userId String @id
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   allowed Boolean @default(false)
@@ -2555,6 +2557,7 @@ model ProductAnalyticsConsent {
 }
 
 model ProductAnalyticsEvent {
+  consentEpoch String
   id String @id
   userId String
   consent ProductAnalyticsConsent @relation(fields: [userId], references: [userId], onDelete: Cascade)

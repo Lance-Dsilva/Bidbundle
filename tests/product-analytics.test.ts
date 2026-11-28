@@ -8,13 +8,13 @@ vi.mock("@/lib/server/db", () => ({ db: { productAnalyticsConsent: consent, prod
 import { analyticsConfig, captureProductEvent, deliverProductAnalytics, deliverOptionalProductAnalytics, enqueueProductEvent, posthogPayload, productEventUuid, setProductAnalyticsConsent } from "@/lib/server/product-analytics";
 import { ANALYTICS_CONSENT_VERSION, productPropertiesSchema } from "@/lib/analytics/events";
 const store = { productAnalyticsConsent: consent, productAnalyticsEvent: events, $queryRaw: query } as never;
-const input = { userId: "internal_user", event: "payment_succeeded" as const, eventId: "evt_fixture", properties: { communityId: "community_1", requestId: "request_1", role: "homeowner" as const } };
-const row = { id: productEventUuid(input), userId: input.userId, event: input.event, properties: input.properties, occurredAt: new Date("2026-01-01"), deliveredAt: null, nextAttemptAt: new Date(0), attempts: 0 };
+const input = { occurredAt: new Date("2026-01-01"), userId: "internal_user", event: "payment_succeeded" as const, eventId: "evt_fixture", properties: { communityId: "community_1", requestId: "request_1", role: "homeowner" as const } };
+const row = { id: productEventUuid(input), userId: input.userId, event: input.event, properties: input.properties, occurredAt: new Date("2026-01-01"), deliveredAt: null, nextAttemptAt: new Date(0), attempts: 0, consentEpoch: "grant-1" };
 beforeEach(() => {
   vi.clearAllMocks(); vi.unstubAllEnvs(); vi.unstubAllGlobals();
   vi.stubEnv("PRODUCT_ANALYTICS_ENABLED", "1"); vi.stubEnv("POSTHOG_PROJECT_KEY", "phc_fixture"); vi.stubEnv("POSTHOG_HOST", "https://us.i.posthog.com");
   transaction.mockImplementation((callback) => callback(store));
-  consent.findUnique.mockResolvedValue({ allowed: true, version: ANALYTICS_CONSENT_VERSION });
+  consent.findUnique.mockResolvedValue({ allowed: true, version: ANALYTICS_CONSENT_VERSION, epoch: "grant-1", grantedAt: new Date("2025-01-01") });
   events.findMany.mockResolvedValue([{ id: row.id, userId: row.userId }]); events.findUnique.mockResolvedValue(row);
 });
 describe("analytics privacy and identity", () => {
@@ -57,3 +57,12 @@ it("isolates an analytics database outage from the operational worker", async ()
   await expect(deliverOptionalProductAnalytics()).resolves.toMatchObject({ unavailable: true });
   warn.mockRestore();
 });
+
+it("rejects pre-grant activity rather than replaying it after opt-in",async()=>{expect(await enqueueProductEvent(store,{...input,occurredAt:new Date("2024-12-31")})).toBe(false);expect(events.upsert).not.toHaveBeenCalled();});
+it.each([undefined,new Date("invalid"),new Date("2999-01-01")])("rejects absent, invalid or future authoritative time %#",async occurredAt=>{expect(await enqueueProductEvent(store,{...input,occurredAt})).toBe(false);expect(events.upsert).not.toHaveBeenCalled();});
+it("suppresses an old epoch after explicit regrant",async()=>{consent.findUnique.mockResolvedValue({allowed:true,version:ANALYTICS_CONSENT_VERSION,epoch:"grant-2",grantedAt:new Date("2025-01-01")});const fetch=vi.fn();vi.stubGlobal("fetch",fetch);expect((await deliverProductAnalytics()).suppressed).toBe(1);expect(fetch).not.toHaveBeenCalled();});
+it("preserves a repeated allow's epoch and grant time",async()=>{await setProductAnalyticsConsent(input.userId,true);expect(consent.upsert).not.toHaveBeenCalled();});
+it("locks the stable user before an initially absent consent row",async()=>{consent.findUnique.mockResolvedValue(null);await setProductAnalyticsConsent(input.userId,true);expect(query.mock.calls[0][0].join("?")).toContain('FROM "User"');expect(query.mock.calls[1][0].join("?")).toContain('FROM "ProductAnalyticsConsent"');expect(consent.upsert.mock.calls[0][0].create).toMatchObject({allowed:true,epoch:expect.any(String),grantedAt:expect.any(Date)});});
+it("rotates epoch on regrant without changing deterministic business identity",async()=>{consent.findUnique.mockResolvedValue({allowed:false,version:ANALYTICS_CONSENT_VERSION,epoch:"revoked",grantedAt:new Date("2025-01-01")});await setProductAnalyticsConsent(input.userId,true);expect(consent.upsert.mock.calls[0][0].update.epoch).not.toBe("revoked");expect(productEventUuid(input)).toBe(row.id);});
+it.each([{}, {status:0,error:"invalid"}, {status:false}, {status:"1"}])("retries rejected or malformed HTTP200 acknowledgement %#",async body=>{vi.stubGlobal("fetch",vi.fn().mockResolvedValue(Response.json(body)));expect((await deliverProductAnalytics()).failed).toBe(1);expect(events.update.mock.calls[0][0].data.deliveredAt).toBeUndefined();});
+it("passes the optional drain limit to the bounded worker",async()=>{events.findMany.mockResolvedValue([]);await deliverOptionalProductAnalytics(1);expect(events.findMany).toHaveBeenCalledWith(expect.objectContaining({take:1}));});

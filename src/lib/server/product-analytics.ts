@@ -1,11 +1,11 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { ANALYTICS_CONSENT_VERSION, productEventSchema, productPropertiesSchema, type ProductEvent, type ProductProperties } from "@/lib/analytics/events";
 
 type Store = Pick<Prisma.TransactionClient, "productAnalyticsConsent" | "productAnalyticsEvent" | "$queryRaw">;
-export type ProductEventInput = { userId: string; event: ProductEvent; eventId: string; properties: ProductProperties };
+export type ProductEventInput = { userId: string; event: ProductEvent; eventId: string; properties: ProductProperties; occurredAt?: Date };
 
 export function analyticsConfig() {
   const key = process.env.POSTHOG_PROJECT_KEY;
@@ -25,14 +25,18 @@ export function productEventUuid(input: Pick<ProductEventInput, "userId" | "even
  * (especially Stripe webhook transitions). No network call in this method. */
 export async function enqueueProductEvent(tx: Store, input: ProductEventInput): Promise<boolean> {
   if (!analyticsConfig()) return false;
+  // Missing historical time is not evidence of a new action. Keep the input
+  // optional for API compatibility, but fail closed until its caller supplies it.
+  const occurredAt = input.occurredAt;
+  if (!occurredAt || !Number.isFinite(occurredAt.getTime()) || occurredAt > new Date()) return false;
   const event = productEventSchema.parse(input.event);
   const properties = productPropertiesSchema.parse(input.properties);
   if (!input.eventId || input.eventId.length > 256) throw new Error("Invalid analytics event identity.");
   await tx.$queryRaw`SELECT "userId" FROM "ProductAnalyticsConsent" WHERE "userId" = ${input.userId} FOR UPDATE`;
   const consent = await tx.productAnalyticsConsent.findUnique({ where: { userId: input.userId } });
-  if (!consent?.allowed || consent.version !== ANALYTICS_CONSENT_VERSION) return false;
+  if (!consent?.allowed || consent.version !== ANALYTICS_CONSENT_VERSION || occurredAt < consent.grantedAt) return false;
   const id = productEventUuid(input);
-  await tx.productAnalyticsEvent.upsert({ where: { id }, create: { id, userId: input.userId, event, properties }, update: {} });
+  await tx.productAnalyticsEvent.upsert({ where: { id }, create: { id, userId: input.userId, event, properties, occurredAt, consentEpoch: consent.epoch }, update: {} });
   return true;
 }
 
@@ -46,7 +50,14 @@ export async function captureProductEvent(input: ProductEventInput): Promise<voi
 
 export async function setProductAnalyticsConsent(userId: string, allowed: boolean): Promise<void> {
   await db.$transaction(async (tx) => {
-    await tx.productAnalyticsConsent.upsert({ where: { userId }, create: { userId, allowed, version: ANALYTICS_CONSENT_VERSION }, update: { allowed, version: ANALYTICS_CONSENT_VERSION } });
+    // The consent row might not exist yet. A stable parent lock serializes
+    // first allow/decline as well as later revocation and regrant.
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${userId} FOR UPDATE`;
+    await tx.$queryRaw`SELECT "userId" FROM "ProductAnalyticsConsent" WHERE "userId"=${userId} FOR UPDATE`;
+    const prior = await tx.productAnalyticsConsent.findUnique({ where: { userId } });
+    if (prior?.allowed === allowed && prior.version === ANALYTICS_CONSENT_VERSION) return;
+    const grant = { allowed, version: ANALYTICS_CONSENT_VERSION, epoch: randomUUID(), grantedAt: new Date() };
+    await tx.productAnalyticsConsent.upsert({ where: { userId }, create: { userId, ...grant }, update: grant });
     // Revocation removes queued data so opting in again cannot replay it.
     if (!allowed) await tx.productAnalyticsEvent.deleteMany({ where: { userId, deliveredAt: null } });
   });
@@ -75,7 +86,7 @@ export async function deliverProductAnalytics(limit = 10): Promise<{ delivered: 
   const result = { delivered: 0, suppressed: 0, failed: 0 };
   const config = analyticsConfig();
   if (!config) return result;
-  const rows = await db.productAnalyticsEvent.findMany({ where: { deliveredAt: null, nextAttemptAt: { lte: new Date() } }, orderBy: { occurredAt: "asc" }, take: Math.min(Math.max(limit, 1), 10), select: { id: true, userId: true } });
+  const rows = await db.productAnalyticsEvent.findMany({ where: { deliveredAt: null, nextAttemptAt: { lte: new Date() } }, orderBy: { occurredAt: "asc" }, take: Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 10) : 1, select: { id: true, userId: true } });
   for (const candidate of rows) {
     await db.$transaction(async (tx) => {
       // Same lock order as consent update/delete prevents deadlocks.
@@ -84,7 +95,7 @@ export async function deliverProductAnalytics(limit = 10): Promise<{ delivered: 
       const row = await tx.productAnalyticsEvent.findUnique({ where: { id: candidate.id } });
       if (!row || row.deliveredAt || row.nextAttemptAt > new Date()) return;
       const consent = await tx.productAnalyticsConsent.findUnique({ where: { userId: row.userId } });
-      if (!consent?.allowed || consent.version !== ANALYTICS_CONSENT_VERSION) {
+      if (!consent?.allowed || consent.version !== ANALYTICS_CONSENT_VERSION || consent.epoch !== row.consentEpoch || row.occurredAt < consent.grantedAt) {
         await tx.productAnalyticsEvent.delete({ where: { id: row.id } }); result.suppressed++; return;
       }
       try {
@@ -95,7 +106,7 @@ export async function deliverProductAnalytics(limit = 10): Promise<{ delivered: 
         });
         if (!response.ok) throw new Error("Analytics transport rejected event.");
         const body: unknown = await response.json();
-        if (!body || typeof body !== "object" || ("quota_limited" in body && (Array.isArray(body.quota_limited) ? body.quota_limited.length > 0 : Boolean(body.quota_limited)))) throw new Error("Analytics quota unavailable.");
+        if (!body || typeof body !== "object" || !("status" in body) || body.status !== 1 || ("quota_limited" in body && (Array.isArray(body.quota_limited) ? body.quota_limited.length > 0 : Boolean(body.quota_limited)))) throw new Error("Analytics quota unavailable.");
         await tx.productAnalyticsEvent.update({ where: { id: row.id }, data: { deliveredAt: new Date(), attempts: { increment: 1 } } });
         result.delivered++;
       } catch {
@@ -131,8 +142,8 @@ export async function captureVisitProductEvent(visitId: string, event: "visit_co
 }
 
 /** Optional measurement must not invalidate a successful operational drain. */
-export async function deliverOptionalProductAnalytics() {
-  try { return { ...await deliverProductAnalytics(), unavailable: false }; }
+export async function deliverOptionalProductAnalytics(limit = 10) {
+  try { return { ...await deliverProductAnalytics(limit), unavailable: false }; }
   catch {
     console.warn("[analytics] optional delivery unavailable");
     return { delivered: 0, suppressed: 0, failed: 0, unavailable: true };
