@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import Stripe from "stripe";
 import { PrismaPg } from "@prisma/adapter-pg";
@@ -19,16 +19,47 @@ import { chargeStripeTestVisit } from "@/lib/server/stripe-test-payments";
 import { getResidentTestReceipt } from "@/lib/server/stripe-test-payment-history";
 import { transferStripeTestPayment } from "@/lib/server/stripe-test-transfers";
 import { requestStripeTestRefund,processStripeTestRefund } from "@/lib/server/stripe-test-refunds";
-const artifactPath="/private/tmp/bundleen-stripe-live-evidence.json";
+import { resolve } from "node:path";
+import { requireSandboxEvidence, assertSandboxIdentity } from "./stripe-live-resume-guard";
+const privateDirectory=resolve(import.meta.dirname,"../../.stripe-sandbox-private");
+const artifactPath=resolve(privateDirectory,"evidence.json");
 let first:PrismaClient; let stripe:Stripe;
-const evidence:Record<string,any>=existsSync(artifactPath)?JSON.parse(readFileSync(artifactPath,"utf8")):{};
-function save(){writeFileSync(artifactPath,JSON.stringify(evidence,null,2),{mode:0o600});}
+const evidence=requireSandboxEvidence(existsSync(artifactPath)?JSON.parse(readFileSync(artifactPath,"utf8")):null,process.env.STRIPE_FRESH_RUN_ACK);
+function save(){mkdirSync(privateDirectory,{recursive:true,mode:0o700});chmodSync(privateDirectory,0o700);writeFileSync(artifactPath,JSON.stringify(evidence,null,2),{mode:0o600});chmodSync(artifactPath,0o600);}
 async function run<T>(_db:PrismaClient,work:()=>Promise<T>){return work();}
 beforeAll(async()=>{
  first=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.TEST_DATABASE_URL!})});injection.db=first;
  const [{name}]=await first.$queryRaw<Array<{name:string}>>`SELECT current_database() AS name`;expect(name).toBe("bundleen_issue43_test_live");
  stripe=new Stripe(process.env.STRIPE_SECRET_KEY!,{timeout:10000,maxNetworkRetries:0});
- try { const balance=await stripe.balance.retrieve();expect(balance.livemode).toBe(false);evidence.sandboxConfirmed=true;save(); } catch { throw new Error("Sandbox account preflight unavailable; no processor details logged"); }
+ try {
+  const balance=await stripe.balance.retrieve();expect(balance.livemode).toBe(false);
+  const account=await stripe.accounts.retrieveCurrent();
+  if(evidence.platformAccountId) assertSandboxIdentity(evidence.platformAccountId,account.id);
+  else evidence.platformAccountId=account.id;
+  if(evidence.fixture){
+   const f=evidence.fixture;
+   const visit=await first.serviceVisit.findUniqueOrThrow({where:{id:f.ownVisit.id},include:{occurrence:true}});
+   assertSandboxIdentity(f.agreementId,visit.occurrence.agreementId);assertSandboxIdentity(f.residents[0].unit.id,visit.unitId);
+   const payer=await first.user.findUniqueOrThrow({where:{id:f.residents[0].user.id}});
+   if(evidence.cardVerified){
+    const card=await first.stripeTestCard.findUniqueOrThrow({where:{agreementId_payerUserId_unitId:{agreementId:f.agreementId,payerUserId:payer.id,unitId:f.residents[0].unit.id}}});
+    assertSandboxIdentity(evidence.setupIntentId,card.setupIntentId);assertSandboxIdentity(payer.stripeTestCustomerId,card.customerId);
+    const setup=await stripe.setupIntents.retrieve(card.setupIntentId);
+    expect(setup.livemode).toBe(false);expect(setup.status).toBe("succeeded");assertSandboxIdentity(f.agreementId,setup.metadata.bundleenAgreementId);
+    assertSandboxIdentity(card.customerId,typeof setup.customer==="string"?setup.customer:setup.customer?.id);
+    assertSandboxIdentity(card.paymentMethodId,typeof setup.payment_method==="string"?setup.payment_method:setup.payment_method?.id);
+   } else if(payer.stripeTestCustomerId) throw new Error("Unverified setup progress requires reconciliation");
+   const provider=await first.providerProfile.findUniqueOrThrow({where:{userId:f.provider.id}});
+   if(provider.stripeTestAccountId){
+    if(!evidence.onboardingCreated) throw new Error("Unrecorded onboarding requires reconciliation");
+    assertSandboxIdentity(evidence.accountId,provider.stripeTestAccountId);
+    const remote=await stripe.accounts.retrieve(provider.stripeTestAccountId);
+    assertSandboxIdentity(provider.stripeTestAccountId,remote.id);assertSandboxIdentity(f.provider.id,remote.metadata.bundleenProviderUserId);
+   } else if(evidence.onboardingCreated) throw new Error("Onboarding ledger missing");
+   if(await first.stripeTestPayment.count({where:{agreementId:f.agreementId}})) throw new Error("Existing payment ledger requires record-only reconciliation");
+  }
+  evidence.sandboxConfirmed=true;save();
+ } catch { throw new Error("Sandbox account preflight unavailable; no processor details logged"); }
 });
 afterAll(async()=>{await first?.$disconnect();});
 async function seed(category = "pool_care", options: { notifyEmail?: boolean; totalOccurrences?: number; paid?: boolean } = {}) {
@@ -133,7 +164,7 @@ it("charges and transfers exactly once then refunds through domain methods when 
  try{
   const f=evidence.fixture;process.env.STRIPE_TEST_PAYMENTS="1";process.env.STRIPE_TEST_TRANSFERS="1";process.env.STRIPE_TEST_REFUNDS="1";
   await first.adminAccessGrant.update({where:{userId:f.admin.id},data:{level:"owner"}});
-  const visit=await first.serviceVisit.findUniqueOrThrow({where:{id:f.ownVisit.id}});
+  const visit=await first.serviceVisit.findUniqueOrThrow({where:{id:f.ownVisit.id},include:{occurrence:true}});
   if(visit.status!=="completed")await updateVisitStatus(f.provider.id,visit.id,{status:"completed",completionNote:null});
   if(!evidence.charged){await chargeStripeTestVisit(visit.id);const payment=await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:visit.id}});expect(payment.status).toBe("succeeded");expect(payment.amountCents).toBe(1000);evidence.paymentIntentId=payment.stripePaymentIntentId;await chargeStripeTestVisit(visit.id);expect((await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:visit.id}})).stripePaymentIntentId).toBe(evidence.paymentIntentId);const intent=await stripe.paymentIntents.retrieve(payment.stripePaymentIntentId!);expect(intent.livemode).toBe(false);expect(intent.receipt_email).toBe(f.residents[0].user.email.toLowerCase());
    const receipt=await getResidentTestReceipt(f.residents[0].user.id,visit.id);expect(new URL(receipt).hostname).toBe("pay.stripe.com");evidence.hostedReceiptVerified=true;evidence.charged=true;save();}
