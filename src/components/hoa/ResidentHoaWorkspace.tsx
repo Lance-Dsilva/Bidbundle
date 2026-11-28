@@ -1,5 +1,7 @@
 "use client";
 
+import { VendorReferralForm } from "@/components/vendors/VendorReferralForm";
+
 import { PriceLadder } from "@/components/ui/PriceLadder";
 import { ServiceQualityReport } from "@/components/hoa/ServiceQualityReport";
 import { useRouter } from "next/navigation";
@@ -207,6 +209,7 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
                       </div>
                     )}
 
+                    {["collecting_interest", "open_for_bids"].includes(request.status) && <VendorReferralForm requestId={request.id} />}
                     {request.poolTemplate ? <PoolBidComparison template={request.poolTemplate} tierCounts={request.tierCounts} viewerPoolTier={request.viewerPoolTier} bids={bids} /> : bids.length > 0 ? <BidList bids={bids} winner={winner} /> : null}
                   </article>
                 );

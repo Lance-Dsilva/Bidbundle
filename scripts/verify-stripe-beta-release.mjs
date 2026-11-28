@@ -10,6 +10,18 @@ const LEGACY_RECORDED='ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215
 const RESTORE_NAME='20261110000000_restore_community_baseline_guards';
 const RESTORE_CHECKSUM='32ffadd28dc6a0fae2d84c42ed8fa3cb641fb4ffadafdacf5f3a689ce76f5d26';
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
+const hashPairs=pairs=>createHash('sha256').update(JSON.stringify(pairs)).digest('hex');
+// One reviewed out-of-order transition, not a general migration-gap exemption.
+// The final repair makes sorted fresh installs and existing-main upgrades converge.
+const BOARD_VENDOR_TRANSITION={
+  from:'7a092b65bbf77ce6a17023144c4ca7ccf167721bb35332e77360326a83ee8d87',
+  to:'ce08106e1458374c5a53dda19cbf73abbf56d489f3b8460696167af264a34235',
+  pending:[
+    ['20261110190000_vendor_sourcing','53c42298d011a62760f0a96fd3576c502b4fc6b92b1fb5009eb58fe6f5bf1c02'],
+    ['20261111040000_board_review','bf91e65b01b53c6d967bc6bb31236281efc83db8610eecba67681a2d500bd005'],
+    ['20261128000000_restore_vendor_ladder_bid_guards','99e56926e1c8c2b68f1bfd578aeb8235874a6ee0380899162a813eb61c8e80a0'],
+  ],
+};
 const flags = ['STRIPE_TEST_CONNECT', 'STRIPE_TEST_CARD_SETUP', 'STRIPE_TEST_PAYMENTS', 'STRIPE_TEST_TRANSFERS', 'STRIPE_TEST_REFUNDS', 'STRIPE_TEST_WEBHOOK_INTAKE'];
 const requiredTables = ['User','ProviderProfile','Community','CommunityUnit','HoaServiceRequest','HoaRequestParticipation','ServiceBid','ServiceAgreement','ServiceOccurrence','ServiceVisit','SupportTicket','OutboxEvent'];
 export async function migrationManifest(root) {
@@ -71,17 +83,44 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
     const ordered=[...manifest.keys()].sort();
     const baseline=ordered.filter(name=>name.slice(0,14)<='20261110150000');
     if(!baseline.length || baseline.some(name=>!seen.has(name))) throw new Error('Approved baseline migration history is missing');
-    let gap=false;
+    const pairs=history.map(row=>[row.migration_name,manifest.get(row.migration_name)]).sort(([a],[b])=>a<b?-1:a>b?1:0);
+    const historySha256=hashPairs(pairs);
+    const manifestSha256=hashPairs(ordered.map(name=>[name,manifest.get(name)]));
+    const boardVendorRepaired=historySha256===BOARD_VENDOR_TRANSITION.to && manifestSha256===BOARD_VENDOR_TRANSITION.to;
+    let approved;
+    const loadReferences=async()=>approved ??= references ?? JSON.parse(await readFile(new URL('./community-schema-references.json',import.meta.url),'utf8'));
+    let gap=false, appliedAfterGap=false;
     for(const name of ordered){
       if(!seen.has(name)) gap=true;
-      else if(gap) throw new Error('Applied migration history has a missing predecessor');
+      else if(gap) appliedAfterGap=true;
     }
-    if(legacyCompatibility){
+    let boardVendorTransition=false;
+    if(appliedAfterGap){
+      const pending=ordered.filter(name=>!seen.has(name)).map(name=>[name,manifest.get(name)]);
+      if(historySha256!==BOARD_VENDOR_TRANSITION.from ||
+        manifestSha256!==BOARD_VENDOR_TRANSITION.to ||
+        JSON.stringify(pending)!==JSON.stringify(BOARD_VENDOR_TRANSITION.pending)) {
+        throw new Error('Applied migration history has a missing predecessor');
+      }
+      const refs=await loadReferences();
+      const targets=Array.isArray(refs)?refs.filter(row=>row.historySha256===BOARD_VENDOR_TRANSITION.to):[];
+      const sources=Array.isArray(refs)?refs.filter(row=>row.historySha256===BOARD_VENDOR_TRANSITION.from):[];
+      const target=targets[0]?.schema;
+      const categories=['environment','relations','enums','columns','constraints','indexes','triggers','functions'].sort();
+      if(targets.length!==1 || sources.length!==1 || target?.format!=='community-schema-v1' ||
+        target?.scopeSha256!==sources[0]?.schema?.scopeSha256 ||
+        !/^[a-f0-9]{64}$/.test(target?.scopeSha256??'') || !/^[a-f0-9]{64}$/.test(target?.sha256??'') ||
+        JSON.stringify(Object.keys(target?.categories??{}).sort())!==JSON.stringify(categories) ||
+        categories.some(name=>!Number.isSafeInteger(target.categories[name]?.count) || target.categories[name].count<1 ||
+          !/^[a-f0-9]{64}$/.test(target.categories[name]?.sha256??'') || !Array.isArray(target.categories[name]?.objects))) {
+        throw new Error('Board vendor transition requires an approved repaired schema reference');
+      }
+      boardVendorTransition=true;
+    }
+    if(legacyCompatibility || boardVendorTransition || boardVendorRepaired){
       if(manifest.get(RESTORE_NAME)!==RESTORE_CHECKSUM || !history.some(row=>row.migration_name===RESTORE_NAME && row.checksum===RESTORE_CHECKSUM && row.finished_at)) throw new Error('Legacy compatibility requires the exact restore migration');
-      const pairs=history.map(row=>[row.migration_name,manifest.get(row.migration_name)]).sort(([a],[b])=>a<b?-1:a>b?1:0);
-      const historySha256=createHash('sha256').update(JSON.stringify(pairs)).digest('hex');
-      const approved=references ?? JSON.parse(await readFile(new URL('./community-schema-references.json',import.meta.url),'utf8'));
-      const matches=Array.isArray(approved)?approved.filter(row=>row.historySha256===historySha256):[];
+      const refs=await loadReferences();
+      const matches=Array.isArray(refs)?refs.filter(row=>row.historySha256===historySha256):[];
       if(matches.length!==1)throw new Error('No unique approved schema reference for legacy history');
       const collector=collectCommunitySchema ?? (await import('./community-schema-catalog.mjs')).collectCommunitySchema;
       const actual=await collector(client);const expected=matches[0].schema;
@@ -103,7 +142,8 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
       if(!['transferAttemptedAt','stripeTransferId','amountCents','providerAmountCents','providerReversedCents'].every(c=>has('StripeTestPayment',c)))throw new Error('Partial Stripe payment schema requires review');
       await zero('SELECT count(*) AS count FROM "StripeTestPayment" WHERE ("transferAttemptedAt" IS NOT NULL OR "stripeTransferId" IS NOT NULL) AND ("amountCents"<=0 OR "providerAmountCents"<=0 OR "providerReversedCents">"providerAmountCents")');
     }
-    return {skipped:false,applied:history.length,pending:manifest.size-history.length};
+    return {skipped:false,applied:history.length,pending:manifest.size-history.length,
+      ...(boardVendorTransition?{transition:'board-vendor-68-to-71'}:{})};
   } finally { if(begun)await client.query('ROLLBACK'); }
 }
 async function main(){
@@ -122,6 +162,7 @@ if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.
     'Unrelated beta programs must remain disabled', 'Migration manifest is empty', 'Disabled beta requires all Stripe test flags off',
     'Disabled beta requires Stripe credentials unset', 'Migration history is incompatible with this release',
     'Approved baseline migration history is missing', 'Applied migration history has a missing predecessor',
+    'Board vendor transition requires an approved repaired schema reference',
     'Required production tables are missing', 'Production rows are incompatible with disabled beta rollout',
     'Partial Stripe payment schema requires review', 'Production database connection is unavailable',
     'Legacy compatibility requires the exact restore migration', 'No unique approved schema reference for legacy history', 'Legacy community schema does not match approved reference',

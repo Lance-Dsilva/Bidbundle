@@ -34,6 +34,7 @@ import {
 import { HoaManagerInvitationPanel } from "@/components/admin/HoaManagerInvitationPanel";
 import { HoaOnboardingPanel } from "@/components/admin/HoaOnboardingPanel";
 import { ProviderPolicyEditor } from "@/components/hoa/ProviderPolicyEditor";
+import { VendorSourcingPanel } from "@/components/admin/VendorSourcingPanel";
 import { PriceLadderPilotPanel } from "@/components/admin/PriceLadderPilotPanel";
 import { ProviderBidInvitationPanel } from "@/components/admin/ProviderBidInvitationPanel";
 import { HoaRevenueSharePanel } from "@/components/hoa/HoaRevenueSharePanel";
@@ -172,6 +173,7 @@ export function CommunityDetailWorkspace({ initialDetail, revenueShareEnabled = 
       )}
 
       {community.type === "hoa" && <ProviderPolicyEditor key={community.id} communityId={community.id} />}
+      {community.type === "hoa" && <VendorSourcingPanel key={`vendors-${community.id}`} communityId={community.id} />}
       <PriceLadderPilotPanel communityId={community.id} />
       {revenueShareEnabled && community.type === "hoa" && <HoaRevenueSharePanel communityId={community.id} admin />}
       {community.type === "hoa" && <ProviderBidInvitationPanel key={`bids-${community.id}`} communityId={community.id} />}
