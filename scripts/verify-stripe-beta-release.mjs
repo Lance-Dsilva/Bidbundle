@@ -29,7 +29,19 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
     const {rows:history}=await client.query('SELECT migration_name, checksum, finished_at FROM "_prisma_migrations" WHERE rolled_back_at IS NULL');
     const seen=new Set();
     for(const row of history){
-      if(seen.has(row.migration_name) || !manifest.has(row.migration_name) || !row.finished_at || manifest.get(row.migration_name)!==row.checksum) throw new Error('Migration history is incompatible with this release');
+      if(seen.has(row.migration_name) || !manifest.has(row.migration_name) || !row.finished_at || manifest.get(row.migration_name)!==row.checksum) {
+        // Only repository-owned migration names and constrained digests are diagnostic data.
+        const known = manifest.has(row.migration_name);
+        const reason = seen.has(row.migration_name) ? 'duplicate' : !known ? 'unknown' : !row.finished_at ? 'unfinished' : 'checksum';
+        const error = new Error('Migration history is incompatible with this release');
+        error.releaseDiagnostic = {
+          reason,
+          migration: known && /^\d{14}_[a-z0-9_]+$/.test(row.migration_name) ? row.migration_name : 'not_disclosed',
+          expected: known ? manifest.get(row.migration_name) : 'not_disclosed',
+          recorded: /^[a-f0-9]{64}$/.test(row.checksum ?? '') ? row.checksum : 'not_disclosed',
+        };
+        throw error;
+      }
       seen.add(row.migration_name);
     }
     const ordered=[...manifest.keys()].sort();
@@ -76,6 +88,7 @@ if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.
   ]);
   const reason = safeMessages.has(error?.message) ? error.message : 'Database connection or query failed';
   const code = /^[A-Z0-9_]{2,30}$/.test(String(error?.code ?? '')) ? String(error.code) : 'not_available';
+  if (error?.releaseDiagnostic) console.error('Migration diagnostic: ' + JSON.stringify(error.releaseDiagnostic));
   console.error(`Stripe disabled-beta preflight failed: ${reason}; code=${code}. Credentials and database details suppressed.`);
   process.exitCode=1;
 });
