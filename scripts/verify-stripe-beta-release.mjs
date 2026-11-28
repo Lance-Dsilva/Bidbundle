@@ -4,6 +4,12 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import pg from 'pg';
 
+const LEGACY_NAME='20260812120000_community_roles_admin_portal';
+const LEGACY_CANONICAL='144e16280d5dfbceb1eeb6b2abe7c2c9fb0f3bfe279aa67f629f4847b0ce7d6e';
+const LEGACY_RECORDED='ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215e435389';
+const RESTORE_NAME='20261110000000_restore_community_baseline_guards';
+const RESTORE_CHECKSUM='32ffadd28dc6a0fae2d84c42ed8fa3cb641fb4ffadafdacf5f3a689ce76f5d26';
+const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
 const flags = ['STRIPE_TEST_CONNECT', 'STRIPE_TEST_CARD_SETUP', 'STRIPE_TEST_PAYMENTS', 'STRIPE_TEST_TRANSFERS', 'STRIPE_TEST_REFUNDS', 'STRIPE_TEST_WEBHOOK_INTAKE'];
 const requiredTables = ['User','ProviderProfile','Community','CommunityUnit','HoaServiceRequest','HoaRequestParticipation','ServiceBid','ServiceAgreement','ServiceOccurrence','ServiceVisit','SupportTicket','OutboxEvent'];
 export async function migrationManifest(root) {
@@ -16,20 +22,22 @@ export async function migrationManifest(root) {
   if (!manifest.size) throw new Error('Migration manifest is empty');
   return manifest;
 }
-export async function verifyStripeBetaRelease({ env=process.env, client, manifest }) {
+export async function verifyStripeBetaRelease({ env=process.env, client, manifest, collectCommunitySchema, references }) {
   if (env.VERIFY_STRIPE_BETA_RELEASE !== '1') return { skipped:true };
   if (flags.some(name=>env[name] === '1') || Object.keys(env).some(name=>name.startsWith('STRIPE_TEST_') && env[name]==='1')) throw new Error('Disabled beta requires all Stripe test flags off');
   if (['STRIPE_SECRET_KEY','NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY','STRIPE_WEBHOOK_SECRET','STRIPE_CONNECT_WEBHOOK_SECRET'].some(name=>Boolean(env[name]?.trim()))) throw new Error('Disabled beta requires Stripe credentials unset');
   if (!manifest?.size) throw new Error('Migration manifest is empty');
   let begun=false;
   try {
-    await client.query('BEGIN READ ONLY'); begun=true;
+    await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY'); begun=true;
     await client.query("SET LOCAL lock_timeout='3s'");
     await client.query("SET LOCAL statement_timeout='30s'");
-    const {rows:history}=await client.query('SELECT migration_name, checksum, finished_at FROM "_prisma_migrations" WHERE rolled_back_at IS NULL');
+    const {rows:history}=await client.query('SELECT migration_name, checksum, finished_at FROM public."_prisma_migrations" WHERE rolled_back_at IS NULL');
     const seen=new Set();
+    let legacyCompatibility=false;
     for(const row of history){
-      if(seen.has(row.migration_name) || !manifest.has(row.migration_name) || !row.finished_at || manifest.get(row.migration_name)!==row.checksum) {
+      const legacyMatch=row.migration_name===LEGACY_NAME && row.checksum===LEGACY_RECORDED && manifest.get(LEGACY_NAME)===LEGACY_CANONICAL;
+      if(seen.has(row.migration_name) || !manifest.has(row.migration_name) || !row.finished_at || (manifest.get(row.migration_name)!==row.checksum && !legacyMatch)) {
         // Only repository-owned migration names and constrained digests are diagnostic data.
         const known = manifest.has(row.migration_name);
         const reason = seen.has(row.migration_name) ? 'duplicate' : !known ? 'unknown' : !row.finished_at ? 'unfinished' : 'checksum';
@@ -43,6 +51,7 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
         throw error;
       }
       seen.add(row.migration_name);
+      if(legacyMatch)legacyCompatibility=true;
     }
     const ordered=[...manifest.keys()].sort();
     const baseline=ordered.filter(name=>name.slice(0,14)<='20261110150000');
@@ -51,6 +60,18 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
     for(const name of ordered){
       if(!seen.has(name)) gap=true;
       else if(gap) throw new Error('Applied migration history has a missing predecessor');
+    }
+    if(legacyCompatibility){
+      if(manifest.get(RESTORE_NAME)!==RESTORE_CHECKSUM || !history.some(row=>row.migration_name===RESTORE_NAME && row.checksum===RESTORE_CHECKSUM && row.finished_at)) throw new Error('Legacy compatibility requires the exact restore migration');
+      const pairs=history.map(row=>[row.migration_name,manifest.get(row.migration_name)]).sort(([a],[b])=>a<b?-1:a>b?1:0);
+      const historySha256=createHash('sha256').update(JSON.stringify(pairs)).digest('hex');
+      const approved=references ?? JSON.parse(await readFile(new URL('./community-schema-references.json',import.meta.url),'utf8'));
+      const matches=Array.isArray(approved)?approved.filter(row=>row.historySha256===historySha256):[];
+      if(matches.length!==1)throw new Error('No unique approved schema reference for legacy history');
+      const collector=collectCommunitySchema ?? (await import('./community-schema-catalog.mjs')).collectCommunitySchema;
+      const actual=await collector(client);const expected=matches[0].schema;
+      const categoryNames=['environment','relations','enums','columns','constraints','indexes','triggers','functions'].sort();
+      if(!actual || !expected || JSON.stringify(Object.keys(expected.categories??{}).sort())!==JSON.stringify(categoryNames) || actual.format!=='community-schema-v1' || actual.format!==expected.format || !actual.scopeSha256 || !expected.categories?.environment || JSON.stringify(canonical(actual))!==JSON.stringify(canonical(expected))) throw new Error('Legacy community schema does not match approved reference');
     }
     const {rows:tables}=await client.query("SELECT table_name FROM information_schema.tables WHERE table_schema='public'");
     const present=new Set(tables.map(row=>row.table_name));
@@ -85,6 +106,7 @@ if(process.argv[1] && path.resolve(process.argv[1])===fileURLToPath(import.meta.
     'Approved baseline migration history is missing', 'Applied migration history has a missing predecessor',
     'Required production tables are missing', 'Production rows are incompatible with disabled beta rollout',
     'Partial Stripe payment schema requires review', 'Production database connection is unavailable',
+    'Legacy compatibility requires the exact restore migration', 'No unique approved schema reference for legacy history', 'Legacy community schema does not match approved reference',
   ]);
   const reason = safeMessages.has(error?.message) ? error.message : 'Database connection or query failed';
   const code = /^[A-Z0-9_]{2,30}$/.test(String(error?.code ?? '')) ? String(error.code) : 'not_available';
