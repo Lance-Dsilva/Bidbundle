@@ -225,3 +225,32 @@ it("rejects attempted transfer state on fresh ledger inserts while allowing an u
  }
  expect((await first.stripeTestPayment.create({data})).transferAmountCents).toBeNull();
 });
+
+it("permits only the audited no-charge finite104→redo105 and preserves replay/completion identity",async()=>{
+ const f=await seed("landscaping",{totalOccurrences:104});
+ await first.adminAccessGrant.update({where:{userId:f.admin.id},data:{level:"owner"}});
+ expect((await first.serviceOccurrence.aggregate({where:{agreementId:f.agreementId},_max:{sequence:true}}))._max.sequence).toBe(104);
+ await expect(first.serviceOccurrence.create({data:{agreementId:f.agreementId,sequence:105,serviceDate:new Date(Date.now()+86400000)}})).rejects.toThrow(/ServiceOccurrence_sequence/);
+ await updateVisitStatus(f.provider.id,f.ownVisit.id,{status:"completed",completionNote:null});
+ const claim=await reportServiceQuality(f.residents[0].user.id,f.ownVisit.id,{reason:"incomplete",description:"Incomplete finite service needing its promised redo."});
+ await requestQualityResolution(f.admin.id,claim.id,{action:"request_redo",note:"Approved finite service return visit."});
+ await expect(first.serviceOccurrence.create({data:{agreementId:f.agreementId,sequence:105,serviceDate:new Date(Date.now()+86400000),recurringRedoOfVisitId:f.otherVisit.id}})).rejects.toThrow(/requires original completed service/);
+ const redo=await scheduleQualityRedo(f.admin.id,claim.id,new Date(Date.now()+86400000),"Approved finite return date.");
+ const again=await scheduleQualityRedo(f.admin.id,claim.id,new Date(Date.now()+172800000),"Retry must retain the original visit.");expect(again.redoVisitId).toBe(redo.redoVisitId);
+ const visit=await first.serviceVisit.findUniqueOrThrow({where:{id:redo.redoVisitId!},include:{occurrence:true}});
+ expect(visit.occurrence).toMatchObject({sequence:105,recurringRedoOfVisitId:f.ownVisit.id,recurringPlanId:null,recurringLocalDate:null});
+ // This boundary fixture is unpaid; preserve its original nullable billing
+ // payer and homeowner rather than fabricating paid authorization.
+ expect(visit).toMatchObject({redoOfVisitId:f.ownVisit.id,allocatedVisitCents:0,recurringSubscriptionId:null,recurringMonth:null,billingPayerUserId:f.ownVisit.billingPayerUserId,homeownerUserId:f.ownVisit.homeownerUserId});
+ expect(await first.serviceOccurrence.count({where:{recurringRedoOfVisitId:f.ownVisit.id}})).toBe(1);
+ await expect(first.outboxEvent.create({data:{kind:"stripe_test_visit_charge",dedupeKey:`finite-redo-${visit.id}`,payload:{visitId:visit.id}}})).rejects.toThrow();
+ await expect(first.serviceVisit.update({where:{id:visit.id},data:{allocatedVisitCents:1}})).rejects.toThrow();
+ await expect(reconcileQualityResolution(claim.id)).resolves.toMatchObject({executed:false});
+ await updateVisitStatus(f.provider.id,visit.id,{status:"completed",completionNote:null});
+ await expect(reconcileQualityResolution(claim.id)).resolves.toEqual({executed:true,resolution:"redo_complete"});
+ expect(await first.stripeTestPayment.count({where:{visitId:visit.id}})).toBe(0);
+ expect(await first.recurringChargeLine.count({where:{visitId:visit.id}})).toBe(0);
+ expect(await first.outboxEvent.count({where:{dedupeKey:`stripe-test-charge:${visit.id}`}})).toBe(0);
+ await expect(first.serviceQualityClaim.update({where:{id:claim.id},data:{redoVisitId:null}})).rejects.toThrow();
+ await expect(first.serviceOccurrence.update({where:{id:visit.occurrenceId},data:{recurringRedoOfVisitId:null}})).rejects.toThrow(/immutable/);
+});

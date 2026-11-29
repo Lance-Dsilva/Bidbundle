@@ -36,7 +36,23 @@ it("creates a distinct zero-price redo retaining original target and payer", asy
  m.claim.findUniqueOrThrow.mockResolvedValue({ ...claim, resolution: "redo_pending" });
  m.visit.mockResolvedValue({ id: "visit", status: "completed", occurrence: { agreementId: "agreement", agreement: { status: "active" } }, unitId: "unit", billingPayerUserId: "original", requiresAfterPhoto: true }); m.max.mockResolvedValue({ _max: { sequence: 2 } }); m.occurrence.mockResolvedValue({ id: "redo-occurrence" }); m.createVisit.mockResolvedValue({ id: "redo" });
  await scheduleQualityRedo("owner", "claim", new Date(Date.now()+86400000), "Redo approved by support");
+ expect(m.occurrence).toHaveBeenCalledWith({ data: expect.objectContaining({ recurringRedoOfVisitId: "visit" }) });
  expect(m.createVisit).toHaveBeenCalledWith({ data: expect.objectContaining({ occurrenceId: "redo-occurrence", redoOfVisitId: "visit", allocatedVisitCents: 0, billingPayerUserId: "original", unitId: "unit", requiresAfterPhoto: true }) }); expect(m.reserve).not.toHaveBeenCalled();
 });
 it.each(["scheduled", "blocked", "cancelled"])("does not resolve an unfinished redo %s", async status => { m.claim.findUniqueOrThrow.mockResolvedValue({ ...claim, resolution: "redo_pending", redoVisitId: "redo" }); m.visit.mockResolvedValue({ redoOfVisitId: "visit", status }); await expect(reconcileQualityResolution("claim")).resolves.toMatchObject({ executed: false }); });
 it("resolves only the actually completed linked redo", async () => { m.claim.findUniqueOrThrow.mockResolvedValue({ ...claim, resolution: "redo_pending", redoVisitId: "redo" }); m.visit.mockResolvedValue({ redoOfVisitId: "visit", status: "completed", completedAt: new Date() }); await expect(reconcileQualityResolution("claim")).resolves.toEqual({ resolution: "redo_complete", executed: true }); });
+
+it.each([null, "recurring-subscription"])("reserves audited redo sequence105 after104 for finite/recurring source %s", async recurringSubscriptionId => {
+ m.claim.findUniqueOrThrow.mockResolvedValue({...claim,resolution:"redo_pending"});
+ m.visit.mockResolvedValue({id:"visit",status:"completed",recurringSubscriptionId,occurrence:{agreementId:"agreement",agreement:{status:"active"}},unitId:"unit",billingPayerUserId:"original",requiresAfterPhoto:false});
+ m.max.mockResolvedValue({_max:{sequence:104}});m.occurrence.mockResolvedValue({id:"redo-occurrence"});m.createVisit.mockResolvedValue({id:"redo"});
+ await scheduleQualityRedo("owner","claim",new Date(Date.now()+86400000),"Approved redo date");
+ expect(m.occurrence).toHaveBeenCalledWith({data:expect.objectContaining({sequence:105,recurringRedoOfVisitId:"visit"})});
+ expect(m.createVisit.mock.calls[0][0].data).toMatchObject({allocatedVisitCents:0,redoOfVisitId:"visit",billingPayerUserId:"original"});
+ expect(m.reserve).not.toHaveBeenCalled();
+});
+it("replays the recorded redo without minting another occurrence",async()=>{
+ m.claim.findUniqueOrThrow.mockResolvedValue({...claim,resolution:"redo_pending",redoVisitId:"existing-redo"});
+ expect(await scheduleQualityRedo("owner","claim",new Date(Date.now()+86400000),"Retry date")).toEqual({redoVisitId:"existing-redo",resolution:"redo_pending"});
+ expect(m.occurrence).not.toHaveBeenCalled();expect(m.createVisit).not.toHaveBeenCalled();
+});
