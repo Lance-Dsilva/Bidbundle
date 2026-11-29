@@ -65,7 +65,8 @@ const main68Hash='7a092b65bbf77ce6a17023144c4ca7ccf167721bb35332e77360326a83ee8d
 const board71Hash='ce08106e1458374c5a53dda19cbf73abbf56d489f3b8460696167af264a34235';
 async function boardTransitionFixture(legacy=true){
  const f=fixture();
- f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
+ // Preserve the exact historical68→71 transition fixture as new migrations land.
+ f.manifest=new Map([...await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname)].filter(([name])=>name<='20261128000000_restore_vendor_ladder_bid_guards'));
  const refs=JSON.parse(await readFile(new URL('../scripts/community-schema-references.json',import.meta.url),'utf8'));
  f.data.history=[...f.manifest].filter(([name])=>!boardAdditions.includes(name)).map(([migration_name,checksum])=>({migration_name,checksum:legacy&&migration_name==='20260812120000_community_roles_admin_portal'?'ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215e435389':checksum,finished_at:new Date()}));
  const schema=refs.find((r:{historySha256:string})=>r.historySha256===main68Hash)?.schema;
@@ -126,4 +127,45 @@ it('rejects the pre-repair catalog after migration history claims full repaired7
  const f=await boardTransitionFixture(false);
  f.data.history=[...f.manifest].map(([migration_name,checksum])=>({migration_name,checksum,finished_at:new Date()}));
  await expect(verifyStripeBetaRelease(f)).rejects.toThrow('does not match');
+});
+
+const finite72Hash='e77114048c67c0d6ec3eb89d4de153c92f04b4bf29b96b14b85df8d0bc73c11b';
+const finiteRedoMigration='20261128010000_finite_quality_redo_sequence';
+async function finiteRedoReleaseFixture(applied:71|72){
+ const f=await boardTransitionFixture();
+ f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
+ const digest=createHash('sha256').update(JSON.stringify([...f.manifest].sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
+ expect(digest).toBe(finite72Hash);
+ f.data.history=[...f.manifest].filter(([name])=>applied===72||name!==finiteRedoMigration).map(([migration_name,checksum])=>({migration_name,checksum:migration_name==='20260812120000_community_roles_admin_portal'?'ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215e435389':checksum,finished_at:new Date()}));
+ const schema=f.references.find((r:{historySha256:string})=>r.historySha256===(applied===71?board71Hash:finite72Hash))?.schema;
+ expect(schema).toBeDefined();
+ f.collectCommunitySchema.mockResolvedValue(structuredClone(schema));
+ return f;
+}
+it.each([71,72] as const)('accepts exact legacy%d catalog for append-only finite redo release without a gap exception',async applied=>{
+ const f=await finiteRedoReleaseFixture(applied);
+ expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied,pending:72-applied});
+ expect(f.collectCommunitySchema).toHaveBeenCalledExactlyOnceWith(f.client);
+ expect(f.query.mock.calls[0][0]).toBe('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+ expect(f.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+});
+it('rejects fully applied legacy72 without its exact reviewed catalog reference',async()=>{
+ const f=await finiteRedoReleaseFixture(72);
+ f.references=f.references.filter((r:{historySha256:string})=>r.historySha256!==finite72Hash);
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('No unique approved schema reference');
+ expect(f.collectCommunitySchema).not.toHaveBeenCalled();
+ expect(f.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+});
+it.each([71,72] as const)('rejects scoped schema drift before/after finite redo migration:legacy%d',async applied=>{
+ const f=await finiteRedoReleaseFixture(applied);
+ const schema=structuredClone(f.references.find((r:{historySha256:string})=>r.historySha256===(applied===71?board71Hash:finite72Hash)).schema);
+ schema.categories.functions.sha256='0'.repeat(64);
+ f.collectCommunitySchema.mockResolvedValue(schema);
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('Legacy community schema does not match approved reference');
+ expect(f.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+});
+it('rejects checksum drift in the additive finite redo migration before catalog access',async()=>{
+ const f=await finiteRedoReleaseFixture(72);
+ f.data.history.find(row=>row.migration_name===finiteRedoMigration)!.checksum='0'.repeat(64);
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('history');expect(f.collectCommunitySchema).not.toHaveBeenCalled();
 });

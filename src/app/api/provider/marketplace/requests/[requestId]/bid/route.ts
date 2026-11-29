@@ -1,4 +1,4 @@
-import { captureRequestProductEvent } from "@/lib/server/product-analytics";
+import { captureBidSubmitted } from "@/lib/server/product-analytics-bidding";
 import { NextResponse } from "next/server";
 
 import {
@@ -27,7 +27,7 @@ export async function PUT(request: Request, context: RouteContext): Promise<Next
 
   try {
     const bid = await submitBid(gate.user.id, requestId, parsed.data);
-    await captureRequestProductEvent(gate.user.id, "bid_submitted", requestId, bid.id, "provider");
+    await captureBidSubmitted(gate.user.id, requestId, bid.id);
     return NextResponse.json({ bid }, { status: 201 });
   } catch (error) {
     return hoaErrorResponse("bid submission", error);

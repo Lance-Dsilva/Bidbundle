@@ -17,7 +17,11 @@ case "${VERCEL_ENV:-}" in
     if [ "${VERIFY_PRIVATE_VISIT_STORAGE:-}" = "1" ]; then
       node --conditions=react-server scripts/verify-visit-photo-storage.mjs
     fi
-    exec npm run build
+    npm run build
+    # Recheck the applied history/catalog before publishing the built app.
+    if [ "${VERIFY_STRIPE_BETA_RELEASE:-}" = "1" ]; then
+      node scripts/verify-stripe-beta-release.mjs
+    fi
     ;;
   *)
     printf '%s\n' 'Build refused: VERCEL_ENV must be preview, development, or production.' >&2

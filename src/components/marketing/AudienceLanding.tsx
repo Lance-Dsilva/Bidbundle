@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 
+import { ServiceGuarantee, serviceGuaranteeEnabled } from "@/components/sharing/ServiceGuarantee";
+
 import { BundleenCompanyIcon } from "@/components/brand/BundleenCompanyIcon";
 import { LandingInteractions } from "./LandingInteractions";
 import { PricingExample } from "./PricingExample";
@@ -131,6 +133,8 @@ export function AudienceLanding(props: AudienceLandingProps) {
             <div className="pilot-terms"><h3>Planned pilot terms</h3><p>{props.story.plannedTerms}</p></div>
           </div>
         </section>
+
+        {props.audience !== "providers" && serviceGuaranteeEnabled() ? <div className="shell"><ServiceGuarantee /></div> : null}
 
         <section className="process-section" id="how-it-works" aria-labelledby="process-title">
           <div className="shell">

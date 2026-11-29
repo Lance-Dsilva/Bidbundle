@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 
+import { serviceGuaranteeEnabled } from "@/components/sharing/ServiceGuarantee";
+
 import { AudienceLanding } from "@/components/marketing/AudienceLanding";
 
 export const metadata: Metadata = {
@@ -32,7 +34,9 @@ export default function ResidentsPage() {
           "Your HOA opens optional service requests for the community. You decide which ones suit your home and join alongside your neighbors.",
           "More work in one place lets local providers plan nearby visits together and compete for the group’s business.",
         ],
-        plannedTerms: "For the paid pilot, card-on-file payments after completed visits and a redo-or-refund policy are planned. Full payment and guarantee terms will be published before paid service begins.",
+        plannedTerms: serviceGuaranteeEnabled()
+          ? "For the paid pilot, card-on-file payments after completed visits are planned. Full payment terms will be published before paid service begins."
+          : "For the paid pilot, card-on-file payments after completed visits and a redo-or-refund policy are planned. Full payment and guarantee terms will be published before paid service begins.",
       }}
       steps={[
         { title: "Follow your HOA invitation.", body: "Open the invitation in your HOA’s email and sign in or create your account to join the right community." },

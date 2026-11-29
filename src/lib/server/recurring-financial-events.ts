@@ -4,6 +4,7 @@ import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { lockRecurringCharge, recurringTestClient, recordRecurringIntent } from "@/lib/server/recurring-payments";
 import { recordRecurringRefundSnapshot } from "@/lib/server/recurring-refunds";
+import { enqueueVerifiedPaymentOutcome } from "@/lib/server/product-analytics-payments";
 const objectId=(v:string|{id:string}|null)=>typeof v==="string"?v:v?.id??null;
 /** Returns false only for an event with no recurring owner; never creates money from an event. */
 export async function reconcileRecurringFinancialEvent(eventId:string){
@@ -49,6 +50,7 @@ export async function reconcileRecurringFinancialEvent(eventId:string){
   }
   const observed=await tx.recurringCharge.findUniqueOrThrow({where:{id:c.id}});
   await tx.recurringFinancialObservation.create({data:{eventId,chargeId:c.id,eventType:event.eventType,objectId:event.objectId,processorChargeId:observed.stripeChargeId,processorTransferId:observed.stripeTransferId,refundedCents:observed.observedRefundedCents,reversedCents:observed.observedReversedCents,disputed:observed.status==="disputed",disputeId:dispute?.id??null,disputeStatus:dispute?.status??null,holdReason:observed.reconciliationHoldReason}});
+  await enqueueVerifiedPaymentOutcome(tx,currentEvent,{kind:"recurring",payment:observed},intent);
   await tx.stripeTestEvent.update({where:{id:eventId},data:{processedAt:new Date()}});
  },{timeout:25000});
  return true;

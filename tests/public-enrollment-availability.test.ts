@@ -1,0 +1,88 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const m = vi.hoisted(() => ({ request: vi.fn(), community: vi.fn(), counts: vi.fn() }));
+vi.mock("@/lib/server/db", () => ({ db: { requestPublicShare: { findFirst: m.request }, communityPublicShare: { findFirst: m.community }, hoaRequestParticipation: { groupBy: m.counts } } }));
+import { getPublicRequest, getPublicCommunity } from "@/lib/server/public-request-sharing";
+const communityToken = "C".repeat(32), requestToken = "R".repeat(32), now = new Date("2026-11-28T12:00:00Z");
+function row() { return { id: "private_request_id", stripeTestEnrollmentRequired: true, category: "lawn", status: "collecting_interest", participantsLockedAt: null as Date | null, enrollmentClosesAt: null as Date | null,
+  maxHomes: 10, minHomes: 1, totalOccurrences: 2, poolTemplate: null as unknown, _count: { participations: 2 },
+  priceCommitment: { acceptedAt: new Date("2026-11-27"), guaranteedPerHomeCents: 12000, tiers: [{ minHomes: 1, perHomeCents: 12000 }, { minHomes: 10, perHomeCents: 10000 }] } };
+}
+beforeEach(() => {
+  vi.resetAllMocks(); vi.useFakeTimers(); vi.setSystemTime(now);
+  for (const [key, value] of Object.entries({ PUBLIC_REQUEST_SHARING: "1", STRIPE_TEST_PAYMENTS: "1", STRIPE_SECRET_KEY: "sk_test_fixture", NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_fixture" })) vi.stubEnv(key, value);
+  m.request.mockResolvedValue({ request: row() });
+  m.counts.mockResolvedValue([]);
+});
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+it("announces open enrollment only from a supported accepted request snapshot", async () => {
+  const summary = await getPublicRequest(communityToken, requestToken); expect(summary?.enrollmentAvailability).toBe("open");
+  expect(Object.keys(summary!).sort()).toEqual(["enrollmentAvailability", "enrollmentClosesAt", "joinedHomes", "minimumHomes", "path", "priceLadder", "providerName", "service", "status", "verifiedBidders"].sort());
+  expect(JSON.stringify(summary)).not.toMatch(/participantsLockedAt|maxHomes|totalOccurrences|poolTemplate|acceptedAt|sk_test_|pk_test_|private_request_id|stripeTestEnrollmentRequired/);
+});
+it.each(["open_for_bids", "bidding_closed", "awarded", "scheduled", "in_progress"])("keeps published %s summaries visible but closes enrollment", async status => {
+  m.request.mockResolvedValue({ request: { ...row(), status } }); expect((await getPublicRequest(communityToken, requestToken))?.enrollmentAvailability).toBe("closed");
+});
+it("does not invite enrollment after participants are locked", async () => {
+  m.request.mockResolvedValue({ request: { ...row(), participantsLockedAt: new Date("2026-11-27T17:43:21Z") } });
+  const result = await getPublicRequest(communityToken, requestToken); expect(result?.enrollmentAvailability).toBe("closed"); expect(JSON.stringify(result)).not.toContain("17:43:21");
+});
+it.each([now, new Date(now.getTime() - 1)])("closes enrollment exactly at and after its deadline %s", async enrollmentClosesAt => {
+  m.request.mockResolvedValue({ request: { ...row(), enrollmentClosesAt } }); expect((await getPublicRequest(communityToken, requestToken))?.enrollmentAvailability).toBe("closed");
+});
+it("allows a future deadline without inventing one for an undated request", async () => {
+  expect((await getPublicRequest(communityToken, requestToken))?.enrollmentAvailability).toBe("open");
+  m.request.mockResolvedValue({ request: { ...row(), enrollmentClosesAt: new Date(now.getTime() + 1) } }); expect((await getPublicRequest(communityToken, requestToken))?.enrollmentAvailability).toBe("open");
+});
+it("does not promise card enrollment before provider price acceptance", async () => {
+  const request = row(); request.priceCommitment.acceptedAt = null as never; m.request.mockResolvedValue({ request });
+  const result = await getPublicRequest(communityToken, requestToken); expect(result?.enrollmentAvailability).toBe("not_ready"); expect(result?.priceLadder).toBeNull();
+});
+it.each([0, -1, 11000, 12000.5])("withholds arbitrary/invalid cap %s rather than publishing an invented price", async cap => {
+  const request = row(); request.priceCommitment.guaranteedPerHomeCents = cap; m.request.mockResolvedValue({ request });
+  const result = await getPublicRequest(communityToken, requestToken); expect(result?.enrollmentAvailability).toBe("not_ready"); expect(result?.priceLadder).toBeNull();
+});
+it("preserves a legitimately retained lower tier after homes withdraw", async () => {
+  const request = row(); request.priceCommitment.guaranteedPerHomeCents = 10000; m.request.mockResolvedValue({ request });
+  const result = await getPublicRequest(communityToken, requestToken); expect(result?.enrollmentAvailability).toBe("open"); expect(result?.priceLadder?.guaranteedPerHomeCents).toBe(10000); expect(result?.joinedHomes).toBe(2);
+});
+it("withholds the capped-card CTA for structured pool requests", async () => {
+  m.request.mockResolvedValue({ request: { ...row(), poolTemplate: { version: 1 } } }); const result = await getPublicRequest(communityToken, requestToken);
+  expect(result?.enrollmentAvailability).toBe("not_ready"); expect(result).not.toHaveProperty("poolTemplate");
+});
+it("does not promise a charge below the supported per-visit minimum", async () => {
+  const request = row(); request.totalOccurrences = 3; request.priceCommitment.guaranteedPerHomeCents = 100; request.priceCommitment.tiers = [{ minHomes: 1, perHomeCents: 100 }];
+  m.request.mockResolvedValue({ request }); expect((await getPublicRequest(communityToken, requestToken))?.enrollmentAvailability).toBe("not_ready");
+});
+it.each([2, 1])("marks the group full at or beyond maxHomes=%s", async maxHomes => {
+  m.request.mockResolvedValue({ request: { ...row(), maxHomes } }); expect((await getPublicRequest(communityToken, requestToken))?.enrollmentAvailability).toBe("full");
+});
+it.each([
+  ["STRIPE_TEST_PAYMENTS", "0"], ["STRIPE_SECRET_KEY", ""], ["STRIPE_SECRET_KEY", "sk_live_fixture"],
+  ["NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", ""], ["NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "pk_live_fixture"],
+])("withholds enrollment when sandbox configuration is unavailable without disclosing which setting %s", async (key, value) => {
+  vi.stubEnv(key, value); const result = await getPublicRequest(communityToken, requestToken); expect(result?.enrollmentAvailability).toBe("unavailable"); expect(result?.priceLadder).not.toBeNull(); expect(JSON.stringify(result)).not.toContain(key);
+});
+it("uses the same availability projection for community cards", async () => {
+  m.community.mockResolvedValue({ community: { name: "Shared community", hoaRequests: [{ ...row(), status: "awarded", publicShare: { token: requestToken } }] } });
+  const result = await getPublicCommunity(communityToken); expect(result?.requests[0].enrollmentAvailability).toBe("closed"); expect(JSON.stringify(result)).not.toContain("participantsLockedAt");
+});
+it("withholds a legacy false-policy request when even declined participation needs billing review", async () => {
+  m.request.mockResolvedValue({ request: { ...row(), stripeTestEnrollmentRequired: false, _count: { participations: 0 } } });
+  m.counts.mockResolvedValue([{ requestId: "private_request_id", _count: { _all: 1 } }]);
+  const result = await getPublicRequest(communityToken, requestToken); expect(result?.enrollmentAvailability).toBe("not_ready"); expect(result?.joinedHomes).toBe(0);
+  expect(m.counts).toHaveBeenCalledWith({ by: ["requestId"], where: { requestId: { in: ["private_request_id"] } }, _count: { _all: true } });
+  expect(JSON.stringify(result)).not.toMatch(/private_request_id|stripeTestEnrollmentRequired|_all/);
+});
+it("preserves an empty false-policy request that can activate safely on first consent", async () => {
+  m.request.mockResolvedValue({ request: { ...row(), stripeTestEnrollmentRequired: false, _count: { participations: 0 } } });
+  expect((await getPublicRequest(communityToken, requestToken))?.enrollmentAvailability).toBe("open");
+});
+it("batches legacy readiness counts across the community listing rather than querying each request", async () => {
+  m.community.mockResolvedValue({ community: { name: "Shared community", hoaRequests: [
+    { ...row(), id: "legacy_a", stripeTestEnrollmentRequired: false, publicShare: { token: requestToken } },
+    { ...row(), id: "legacy_b", stripeTestEnrollmentRequired: false, publicShare: { token: "B".repeat(32) } },
+  ] } });
+  m.counts.mockResolvedValue([{ requestId: "legacy_a", _count: { _all: 1 } }]);
+  const result = await getPublicCommunity(communityToken); expect(m.counts).toHaveBeenCalledOnce();
+  expect(result?.requests.map(r => r.enrollmentAvailability)).toEqual(["not_ready", "open"]);
+});

@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { normalizeServiceCategory, CATEGORY_LABELS } from "@/lib/service-categories";
+import type { PublicEnrollmentAvailability } from "@/lib/public-enrollment";
 
 export const validShareToken = (value: string) => /^[A-Za-z0-9_-]{32}$/.test(value);
 export const publicSharingEnabled = () => process.env.PUBLIC_REQUEST_SHARING === "1";
@@ -38,39 +39,67 @@ export async function setRequestSharing(userId: string, requestId: string, actio
 // Every field sent to an anonymous visitor is selected explicitly. User-authored
 // request titles/descriptions can contain home addresses and are never selected.
 const publicSelect = {
-  category: true, status: true, enrollmentClosesAt: true, minHomes: true,
+  id: true, category: true, status: true, enrollmentClosesAt: true, minHomes: true,
+  stripeTestEnrollmentRequired: true,
+  participantsLockedAt: true, maxHomes: true, totalOccurrences: true, poolTemplate: true,
   priceCommitment: { select: { acceptedAt: true, guaranteedPerHomeCents: true, tiers: { select: { minHomes: true, perHomeCents: true }, orderBy: { minHomes: "asc" as const } } } },
   agreement: { select: { provider: { select: { providerProfile: { select: { companyName: true } } } } } },
   bids: { where: { status: "submitted" as const }, select: { validUntil: true, provider: { select: { role: true, providerProfile: { select: { ...providerVerificationSelect, accountStatus: true } } } } } },
   _count: { select: { participations: { where: { response: "joined" as const, unitId: { not: null } } } } },
 } as const;
-export type PublicRequestSummary = { service: string; status: string; joinedHomes: number; minimumHomes: number | null; enrollmentClosesAt: string | null; path: string; priceLadder: { tiers: PriceLadderTier[]; guaranteedPerHomeCents: number } | null; providerName: string | null; verifiedBidders: number };
-function serialize(row: Prisma.HoaServiceRequestGetPayload<{ select: typeof publicSelect }>, path: string): PublicRequestSummary {
+export type PublicRequestSummary = { enrollmentAvailability: PublicEnrollmentAvailability; service: string; status: string; joinedHomes: number; minimumHomes: number | null; enrollmentClosesAt: string | null; path: string; priceLadder: { tiers: PriceLadderTier[]; guaranteedPerHomeCents: number } | null; providerName: string | null; verifiedBidders: number };
+type PublicRow = Prisma.HoaServiceRequestGetPayload<{ select: typeof publicSelect }>;
+async function legacyBillingReviewRequests(rows: readonly PublicRow[]) {
+  const candidates = rows.filter(row => row.stripeTestEnrollmentRequired === false).map(row => row.id);
+  if (!candidates.length) return new Set<string>();
+  // One aggregate query for the whole page/listing, not a roster projection or
+  // a per-request query. Even a declined participation blocks legacy upgrade.
+  const counts = await db.hoaRequestParticipation.groupBy({ by: ["requestId"],
+    where: { requestId: { in: candidates } }, _count: { _all: true } });
+  return new Set(counts.filter(row => row._count._all > 0).map(row => row.requestId));
+}
+function enrollmentAvailability(row: PublicRow, price: PublicRequestSummary["priceLadder"], now: Date, legacyReview: boolean): PublicEnrollmentAvailability {
+  // Advisory public snapshot only. Authorized enrollment still locks/rereads
+  // the request, membership, consent, capacity and card at every mutation.
+  if (row.status !== "collecting_interest" || row.participantsLockedAt || (row.enrollmentClosesAt && row.enrollmentClosesAt <= now)) return "closed";
+  if (legacyReview || !price || row.poolTemplate || !Number.isSafeInteger(row.totalOccurrences) || row.totalOccurrences < 1 ||
+    price.guaranteedPerHomeCents < row.totalOccurrences * 50) return "not_ready";
+  if (row.maxHomes != null && row._count.participations >= row.maxHomes) return "full";
+  // Keep configuration and secret values on the server. The public response
+  // reveals only that enrollment is unavailable, never why configuration failed.
+  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(process.env.STRIPE_SECRET_KEY ?? "") ||
+    !/^pk_test_[A-Za-z0-9]+$/.test(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "")) return "unavailable";
+  return "open";
+}
+function serialize(row: PublicRow, path: string, legacyReview = false): PublicRequestSummary {
   const category = normalizeServiceCategory(row.category);
   let priceLadder: PublicRequestSummary["priceLadder"] = null;
   if (row.priceCommitment?.acceptedAt) {
     try {
       const tiers = validatePriceLadder(row.priceCommitment.tiers);
       const cap = row.priceCommitment.guaranteedPerHomeCents;
-      if (Number.isSafeInteger(cap) && cap >= 0 && cap <= tiers[0].perHomeCents) priceLadder = { tiers, guaranteedPerHomeCents: cap };
+      if (Number.isSafeInteger(cap) && cap > 0 && tiers.some(tier => tier.perHomeCents === cap)) priceLadder = { tiers, guaranteedPerHomeCents: cap };
     } catch { /* Malformed commitments fail closed; never invent prices. */ }
   }
   const now = new Date();
   const verifiedBidders = (row.bids ?? []).filter(bid => (!bid.validUntil || bid.validUntil > now) && bid.provider.role === "provider" && bid.provider.providerProfile?.accountStatus === "active" && providerVerificationState(bid.provider.providerProfile, now).verified).length;
-  return { priceLadder, verifiedBidders, providerName: row.agreement ? (row.agreement.provider.providerProfile?.companyName?.trim() || "Community service provider") : null, service: category ? CATEGORY_LABELS[category] : "Community service", status: row.status, joinedHomes: row._count.participations, minimumHomes: row.minHomes, enrollmentClosesAt: row.enrollmentClosesAt?.toISOString() ?? null, path };
+  return { enrollmentAvailability: enrollmentAvailability(row, priceLadder, now, legacyReview), priceLadder, verifiedBidders, providerName: row.agreement ? (row.agreement.provider.providerProfile?.companyName?.trim() || "Community service provider") : null, service: category ? CATEGORY_LABELS[category] : "Community service", status: row.status, joinedHomes: row._count.participations, minimumHomes: row.minHomes, enrollmentClosesAt: row.enrollmentClosesAt?.toISOString() ?? null, path };
 }
 
 export async function getPublicCommunity(communityToken: string): Promise<{ name: string; requests: PublicRequestSummary[] } | null> {
   if (!publicSharingEnabled() || !validShareToken(communityToken)) return null;
   const share = await db.communityPublicShare.findFirst({ where: { token: communityToken, community: { status: "active", type: "hoa" } }, select: { community: { select: { name: true, hoaRequests: { where: { kind: "optional_group", status: { in: [...PUBLIC_REQUEST_STATUSES] }, publicShare: { enabled: true } }, select: { ...publicSelect, publicShare: { select: { token: true } } }, orderBy: { createdAt: "desc" }, take: 100 } } } } });
   if (!share) return null;
-  return { name: share.community.name, requests: share.community.hoaRequests.map(row => serialize(row, `/c/${communityToken}/r/${row.publicShare!.token}`)) };
+  const legacyReview = await legacyBillingReviewRequests(share.community.hoaRequests);
+  return { name: share.community.name, requests: share.community.hoaRequests.map(row => serialize(row, `/c/${communityToken}/r/${row.publicShare!.token}`, legacyReview.has(row.id))) };
 }
 
 export async function getPublicRequest(communityToken: string, requestToken: string): Promise<PublicRequestSummary | null> {
   if (!publicSharingEnabled() || !validShareToken(communityToken) || !validShareToken(requestToken)) return null;
   const share = await db.requestPublicShare.findFirst({ where: { token: requestToken, enabled: true, request: { kind: "optional_group", status: { in: [...PUBLIC_REQUEST_STATUSES] }, community: { status: "active", type: "hoa", publicShare: { token: communityToken } } } }, select: { request: { select: publicSelect } } });
-  return share ? serialize(share.request, `/c/${communityToken}/r/${requestToken}`) : null;
+  if (!share) return null;
+  const legacyReview = await legacyBillingReviewRequests([share.request]);
+  return serialize(share.request, `/c/${communityToken}/r/${requestToken}`, legacyReview.has(share.request.id));
 }
 
 export async function getManagedRequestShare(userId: string, requestId: string) {

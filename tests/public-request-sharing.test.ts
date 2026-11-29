@@ -20,7 +20,7 @@ describe("share capability controls", () => {
 describe("anonymous privacy projection", () => {
   it("returns only generic service/count/deadline/path fields", async () => {
     mocks.share.findFirst.mockResolvedValue({request:{category:"lawn",status:"collecting_interest",minHomes:5,enrollmentClosesAt:null,_count:{participations:2},title:"123 Private Street",description:"Jane Doe, gate 1234",participants:[{name:"Private"}]}});
-    expect(await getPublicRequest(ct,rt)).toEqual({priceLadder:null,providerName:null,verifiedBidders:0,service:"Lawn care",status:"collecting_interest",joinedHomes:2,minimumHomes:5,enrollmentClosesAt:null,path:`/c/${ct}/r/${rt}`});
+    expect(await getPublicRequest(ct,rt)).toEqual({enrollmentAvailability:"not_ready",priceLadder:null,providerName:null,verifiedBidders:0,service:"Lawn care",status:"collecting_interest",joinedHomes:2,minimumHomes:5,enrollmentClosesAt:null,path:`/c/${ct}/r/${rt}`});
     const query=mocks.share.findFirst.mock.calls[0][0]; expect(query.where.enabled).toBe(true); expect(query.where.request.community.publicShare.token).toBe(ct); expect(query.select.request.select.title).toBeUndefined(); expect(query.select.request.select.description).toBeUndefined();
   });
   it("never exposes unknown category text", async () => { mocks.share.findFirst.mockResolvedValue({request:{category:"123 Private Street",status:"collecting_interest",minHomes:null,enrollmentClosesAt:null,_count:{participations:0}}}); expect((await getPublicRequest(ct,rt))?.service).toBe("Community service"); });

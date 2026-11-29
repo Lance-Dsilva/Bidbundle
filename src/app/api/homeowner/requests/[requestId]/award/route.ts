@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { captureRequestAwarded } from "@/lib/server/product-analytics-bidding";
 
 import { awardBid } from "@/lib/server/hoa-market";
 import {
@@ -42,6 +43,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
 
   try {
     const agreementId = await awardBid(gate.user.id, requestId, parsed.data);
+    await captureRequestAwarded(gate.user.id, requestId, agreementId);
     return NextResponse.json({
       agreementId,
       request: await getNeighborhoodRequest(gate.user.id, requestId),

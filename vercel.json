@@ -10,7 +10,8 @@
     "deploymentEnabled": {
       "codex/issue-59-vendor-sourcing": false,
       "codex/issue-60-board-approval": false,
-      "codex/board-review-recovery": false
+      "codex/board-review-recovery": false,
+      "codex/finite-guarantee-redo": false
     }
   }
 }
