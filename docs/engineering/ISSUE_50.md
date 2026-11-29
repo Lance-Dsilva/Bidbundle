@@ -34,3 +34,9 @@ No shared database migration, external delivery or production deployment is perf
 Run npm run typecheck, npx vitest run tests/service-quality.test.ts tests/service-quality-ui.test.tsx tests/service-quality-photos.test.ts and direct npx next build (npm run build runs migrations).
 
 For PostgreSQL, create a disposable owned loopback database named quality_test with role quality_test and pass TEST_DATABASE_URL explicitly. Apply all repository migrations to that empty database, then run npx vitest run --config tests/postgres/service-quality.config.mts. It validates real workflow-created completed visits, concurrent claim retries, ticket/notification atomicity, provider replies, pending-only resolution and removed/re-added membership and concurrent private photo limits. Tests never use application environment files or deliver email/Blob requests.
+
+## Public placement follow-up
+
+The homepage and residents page now include the existing server-rendered guarantee when both SERVICE_QUALITY_GUARANTEE=1 and SERVICE_QUALITY_INTAKE=1 are configured. Shared request placement uses the same release gate. Neither flag is enabled by this change; intake or sandbox payments alone never publish the promise. Provider marketing remains unchanged. Resident planned-policy copy must not contradict an enabled guarantee.
+
+This fulfills the local placement gap only. The old intake-only remaining-work list is historical: payment linkage, private evidence, sandbox refund/reversal, holds and redo scheduling are now implemented, with PR87 separately correcting refund retries. The finite104-occurrence redo limit and signed-in/private-evidence/actual sandbox remedy acceptance remain open. Keep public enablement parked until operational acceptance and release review pass.
