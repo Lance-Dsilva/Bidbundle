@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ notify: vi.fn(), events: vi.fn(), mark: vi.fn(), payment: vi.fn(), pending: vi.fn(), profile: vi.fn(), charge: vi.fn(), refresh: vi.fn() }));
+const m = vi.hoisted(() => ({ notify: vi.fn(), events: vi.fn(), mark: vi.fn(), payment: vi.fn(), pending: vi.fn(), profile: vi.fn(), charge: vi.fn(), refresh: vi.fn(), finalize: vi.fn() }));
+vi.mock("@/lib/server/product-analytics-payments", () => ({ finalizeFinitePaymentAnalytics: m.finalize, enqueueVerifiedPaymentOutcome: vi.fn() }));
 vi.mock("@/lib/server/db", () => ({ db: { stripeTestEvent: { findMany: m.events, updateMany: m.mark }, stripeTestPayment: { findUnique: m.payment, findMany: m.pending }, providerProfile: { findUnique: m.profile } } }));
 vi.mock("@/lib/server/stripe-test-payments", () => ({ chargeStripeTestVisit: m.charge }));
 vi.mock("@/lib/server/stripe-test-connect", () => ({ refreshStripeTestPayouts: m.refresh }));
 vi.mock("@/lib/server/stripe-test-payment-notifications", () => ({ notifyStripeTestPaymentProblem: m.notify }));
 import { reconcileStripeTestPayments } from "@/lib/server/stripe-test-reconciliation";
-beforeEach(() => { vi.resetAllMocks(); vi.stubEnv("STRIPE_TEST_PAYMENTS", "1"); vi.stubEnv("STRIPE_TEST_CONNECT", "1"); m.events.mockResolvedValue([]); m.pending.mockResolvedValue([]); m.mark.mockResolvedValue({ count: 1 }); });
+beforeEach(() => { vi.resetAllMocks(); vi.stubEnv("STRIPE_TEST_PAYMENTS", "1"); vi.stubEnv("STRIPE_TEST_CONNECT", "1"); m.events.mockResolvedValue([]); m.pending.mockResolvedValue([]); m.mark.mockResolvedValue({ count: 1 }); m.finalize.mockResolvedValue(null); });
 afterEach(() => vi.unstubAllEnvs());
 it("does no work when both test features are disabled", async () => {
   vi.stubEnv("STRIPE_TEST_PAYMENTS", "0"); vi.stubEnv("STRIPE_TEST_CONNECT", "0");
@@ -40,4 +41,20 @@ it("leaves failed notification delivery retryable without losing the payment eve
   m.payment.mockResolvedValue({ visitId: "visit" }); m.notify.mockRejectedValueOnce(new Error("queue unavailable"));
   expect((await reconcileStripeTestPayments()).failed).toBe(1); expect(m.mark).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ attempts: { increment: 1 } }) }));
   expect((await reconcileStripeTestPayments()).processed).toBe(1);
+});
+it("uses the atomic analytics finalizer after financial reconciliation without marking a second time", async () => {
+  m.events.mockResolvedValue([{ id: "evt_1", eventType: "payment_intent.succeeded", objectId: "pi_owned", accountId: null }]);
+  m.payment.mockResolvedValue({ visitId: "visit" }); m.finalize.mockResolvedValue(1);
+  expect((await reconcileStripeTestPayments()).processed).toBe(1);
+  expect(m.finalize).toHaveBeenCalledWith("evt_1", "visit");
+  expect(m.charge.mock.invocationCallOrder[0]).toBeLessThan(m.finalize.mock.invocationCallOrder[0]);
+  expect(m.notify.mock.invocationCallOrder[0]).toBeLessThan(m.finalize.mock.invocationCallOrder[0]);
+  expect(m.mark).not.toHaveBeenCalled();
+});
+it("leaves enqueue failure retryable without separately committing a processed marker", async () => {
+  m.events.mockResolvedValue([{ id: "evt_1", eventType: "payment_intent.succeeded", objectId: "pi_owned", accountId: null }]);
+  m.payment.mockResolvedValue({ visitId: "visit" }); m.finalize.mockRejectedValue(new Error("analytics unavailable"));
+  expect((await reconcileStripeTestPayments()).failed).toBe(1);
+  expect(m.mark).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ attempts: { increment: 1 } }) }));
+  expect(m.mark.mock.calls.some(([arg]) => "processedAt" in arg.data)).toBe(false);
 });
