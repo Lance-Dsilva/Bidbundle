@@ -1,0 +1,12 @@
+import {beforeEach,expect,it,vi} from "vitest";
+const m=vi.hoisted(()=>({request:vi.fn(),existing:vi.fn(),notify:vi.fn(),capture:vi.fn(),fail:false,order:[] as string[]}));
+vi.mock("@/lib/server/market-auth",()=>({requireActiveNeighborhoodMember:vi.fn(),findNeighborhoodManager:async()=>null}));
+vi.mock("@/lib/server/price-ladder",()=>({notifyPriceLadderUnlock:m.notify}));
+vi.mock("@/lib/server/product-analytics-tiers",()=>({captureTierUnlocks:m.capture}));
+vi.mock("@/lib/server/db",()=>{const tx={hoaServiceRequest:{findUnique:m.request,update:m.request},hoaRequestParticipation:{findFirst:m.existing,create:vi.fn(),update:vi.fn(),count:async()=>2},user:{findUnique:async()=>({address:"Fixture",latitude:40,longitude:-90})}};return{db:{...tx,$transaction:async(fn:(x:typeof tx)=>unknown)=>{const result=await fn(tx);if(m.fail)throw Error("rollback");m.order.push("commit");return result;}}};});
+import {respondToNeighborhoodRequest} from "@/lib/server/neighborhood-market";
+const evidence=[{userId:"resident",requestId:"request",communityId:"community",commitmentId:"c",minHomes:2,createdAt:new Date("2026-01-03")}];
+beforeEach(()=>{vi.clearAllMocks();m.fail=false;m.order=[];m.existing.mockResolvedValue(null);m.request.mockResolvedValue({id:"request",communityId:"community",community:{type:"neighborhood"},status:"collecting_interest",createdByUserId:"resident",updatedAt:new Date("2026-01-01"),enrollmentClosesAt:null,participantsLockedAt:null,participations:[],maxHomes:10,requiresPriceCommitment:true,priceCommitment:{acceptedAt:new Date(),guaranteedPerHomeCents:10000}});m.notify.mockResolvedValue(evidence);m.capture.mockImplementation(()=>{m.order.push("capture");});});
+it("passes tier evidence after neighborhood transaction commit",async()=>{await respondToNeighborhoodRequest("resident","request","joined");expect(m.capture).toHaveBeenCalledWith(evidence);expect(m.order).toEqual(["commit","capture"]);});
+it("omits tier capture after rollback",async()=>{m.fail=true;await expect(respondToNeighborhoodRequest("resident","request","joined")).rejects.toThrow("rollback");expect(m.capture).not.toHaveBeenCalled();});
+it("omits same-state retries",async()=>{m.existing.mockResolvedValue({id:"p",response:"joined"});await respondToNeighborhoodRequest("resident","request","joined");expect(m.capture).not.toHaveBeenCalled();});

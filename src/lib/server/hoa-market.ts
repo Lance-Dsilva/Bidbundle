@@ -1,3 +1,4 @@
+import { captureTierUnlocks } from "@/lib/server/product-analytics-tiers";
 import { requireStripeTestAwardPayouts } from "@/lib/server/stripe-test-connect";
 import { buildStripeTestChargeIntent } from "@/lib/stripe-test-charge-intent";
 import { allocateVisitCents } from "@/lib/visit-billing";
@@ -1084,12 +1085,13 @@ export async function respondToOptionalRequest(
       const participation = existing
         ? await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data })
         : await tx.hoaRequestParticipation.create({ data: { id: randomUUID(), requestId, unitId: membership.unitId, ...data } });
-      if (request.priceCommitment) await notifyPriceLadderUnlock(tx, requestId, ladderBefore?.guaranteedPerHomeCents ?? null);
+      const tierEvidence = request.priceCommitment ? await notifyPriceLadderUnlock(tx, requestId, ladderBefore?.guaranteedPerHomeCents ?? null) : undefined;
       // Database authority and tier guards recheck membership, locking and
       // wall-clock deadlines after any resident/authority lock waits.
-      return input.response === "joined" && existing?.response !== "joined" ? participation : null;
+      return { participation: input.response === "joined" && existing?.response !== "joined" ? participation : null, tierEvidence };
     });
-    await captureJoinedProductEvent(userId, requestId, request.communityId, joinedEvidence);
+    await captureTierUnlocks(joinedEvidence.tierEvidence);
+    await captureJoinedProductEvent(userId, requestId, request.communityId, joinedEvidence.participation);
   } catch (error) {
     const conflict = preparedWorkflowConflict(error);
     if (conflict) throw conflict;

@@ -1,3 +1,4 @@
+import { captureTierUnlocks } from "@/lib/server/product-analytics-tiers";
 import { captureJoinedProductEvent } from "@/lib/server/product-analytics-enrollment";
 import "server-only";
 import { createHash } from "node:crypto";
@@ -146,8 +147,8 @@ export async function confirmEnrollmentBilling(payerId: string, requestId: strin
     const participation = existing
       ? await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data })
       : await tx.hoaRequestParticipation.create({ data: { requestId, unitId: consent.unitId, ...data } });
-    await notifyPriceLadderUnlock(tx, requestId, s.commitment.guaranteedPerHomeCents);
-    return { card: createdCard, participation, communityId: s.request.communityId };
+    const tierEvidence = await notifyPriceLadderUnlock(tx, requestId, s.commitment.guaranteedPerHomeCents);
+    return { card: createdCard, participation, tierEvidence, communityId: s.request.communityId };
   });
   // Measure only a newly committed enrollment-card binding, not a setup intent
   // request or an unbound webhook. Identical confirmations do not refresh time.
@@ -158,6 +159,7 @@ export async function confirmEnrollmentBilling(payerId: string, requestId: strin
       properties: { requestId, communityId: saved.communityId, role: "homeowner" },
     });
   }
+  await captureTierUnlocks(saved?.tierEvidence);
   if (saved) await captureJoinedProductEvent(payerId, requestId, saved.communityId, saved.participation);
   return { joined: true };
 }
