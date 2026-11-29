@@ -98,3 +98,9 @@ References can be reproduced by replaying canonical prefixes34/68 through migrat
 Current release candidate baseline:3392 unit tests and TypeScript passed. Compatibility extension:35 focused guard tests passed; independent real-catalog verification and current-head preview gates recorded in final handoff. Analytics remains default-off and incomplete integrations remain in issue57; this is a disabled beta release, not acceptance of live analytics or Stripe financial flows.
 
 Independent final compatibility verification: real PostgreSQL17 catalog checks pass for34 and68, intercepting only synthetic exact-prefix history records carrying the observed legacy checksum. All catalog/data queries ran against isolated references inside one read-only transaction. Altered constraint/trigger fingerprints reject and rollback.35/35 guard tests re-passed. Unsupported52 reference removed. Manager approved scoped change; shared migrations and production build remain deployment gates.
+
+## Roster import milestone follow-up
+
+The roster import route supplied no occurrence timestamp, so the consent-aware analytics queue correctly suppressed every `hoa_roster_imported` event. The follow-up captures only an actual committed row creation, using the persisted import audit identity/time and its original administrator/community context. Preview, duplicate-only/no-op and failed transactions produce no event. Capture precedes optional geocoding and remains best effort; optional analytics cannot turn a committed import into a reported import failure. No CSV content, address, unit label or resident information enters event properties.
+
+This is independent of PR85's payment/bid/award hooks. It does not enable live analytics or complete the full funnel/dashboard/anonymous-linkage and live reconciliation gates. PostHog setup remains parked by the user's decision.

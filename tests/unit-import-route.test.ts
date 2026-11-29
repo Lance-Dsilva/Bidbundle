@@ -1,0 +1,13 @@
+import { beforeEach, expect, it, vi } from "vitest";
+const m=vi.hoisted(()=>({gate:vi.fn(),body:vi.fn(),importUnits:vi.fn(),capture:vi.fn()}));
+vi.mock("@/lib/server/admin-api",()=>({requireAdminMutation:m.gate,readAdminBody:m.body,validationErrorResponse:()=>Response.json({error:"invalid"},{status:400}),adminErrorResponse:()=>Response.json({error:"import failed"},{status:503})}));
+vi.mock("@/lib/server/hoa-units",()=>({importUnits:m.importUnits}));
+vi.mock("@/lib/server/product-analytics",()=>({captureProductEvent:m.capture}));
+import { POST } from "@/app/api/admin/communities/[communityId]/units/import/route";
+const context={params:Promise.resolve({communityId:"community"})};
+const req=()=>new Request("https://bundleen.com/api/admin/communities/community/units/import",{method:"POST"});
+beforeEach(()=>{vi.resetAllMocks();m.gate.mockResolvedValue({ok:true,user:{id:"admin-original",role:"admin"}});m.body.mockResolvedValue({ok:true,value:{csv:"label\nHome 1",commit:true}});m.importUnits.mockResolvedValue({committed:true,createCount:1});});
+it("retains authorization before parsing or importing",async()=>{m.gate.mockResolvedValue({ok:false,response:Response.json({error:"denied"},{status:403})});expect((await POST(req(),context)).status).toBe(403);expect(m.body).not.toHaveBeenCalled();expect(m.importUnits).not.toHaveBeenCalled();expect(m.capture).not.toHaveBeenCalled();});
+it("delegates committed analytics exclusively to the domain, without a second timeless capture",async()=>{const response=await POST(req(),context);expect(response.status).toBe(200);expect(m.importUnits).toHaveBeenCalledWith("admin-original","community",{csv:"label\nHome 1",commit:true});expect(m.capture).not.toHaveBeenCalled();});
+it("keeps dry-run parsing and domain import behavior",async()=>{m.body.mockResolvedValue({ok:true,value:{csv:"label\nHome 1",commit:false}});await POST(req(),context);expect(m.importUnits).toHaveBeenCalledWith("admin-original","community",expect.objectContaining({commit:false}));expect(m.capture).not.toHaveBeenCalled();});
+it("rejects malformed input without domain or capture",async()=>{m.body.mockResolvedValue({ok:true,value:{csv:3,commit:true}});expect((await POST(req(),context)).status).toBe(400);expect(m.importUnits).not.toHaveBeenCalled();expect(m.capture).not.toHaveBeenCalled();});
