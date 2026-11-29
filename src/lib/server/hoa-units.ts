@@ -1,5 +1,7 @@
 import "server-only";
 
+import { captureProductEvent } from "@/lib/server/product-analytics";
+
 import { randomUUID } from "node:crypto";
 
 import type {
@@ -847,7 +849,7 @@ export async function importUnits(
   // file the admin has to reconcile by hand.
   const rowsWithIds = toCreate.map((row) => ({ ...row, id: randomUUID() }));
 
-  await db.$transaction([
+  const [inserted, importAudit] = await db.$transaction([
     db.communityUnit.createMany({
       data: rowsWithIds.map((row) => ({
         id: row.id,
@@ -865,6 +867,7 @@ export async function importUnits(
       skipDuplicates: true,
     }),
     db.adminAuditLog.create({
+      select: { id: true, actorUserId: true, communityId: true, createdAt: true },
       data: buildAuditEntry({
         actorUserId,
         action: "hoa_units_imported",
@@ -878,6 +881,21 @@ export async function importUnits(
       }),
     }),
   ]);
+
+  // An import milestone is the committed write, not a preview, requested row
+  // count or a later geocoding outcome. Duplicate races can insert zero rows.
+  // Persisted audit identity/time also prevent retry time from bypassing consent.
+  if (inserted.count > 0 && importAudit.actorUserId === actorUserId && importAudit.communityId === community.id) {
+    try {
+      await captureProductEvent({
+        userId: importAudit.actorUserId, event: "hoa_roster_imported", eventId: importAudit.id,
+        occurredAt: importAudit.createdAt, properties: { communityId: importAudit.communityId, role: "admin" },
+      });
+    } catch {
+      // Optional instrumentation must not interrupt the committed roster or its
+      // address verification, even if a future analytics adapter rejects.
+    }
+  }
 
   const geocoded = await geocodeImportedUnits(
     community,
