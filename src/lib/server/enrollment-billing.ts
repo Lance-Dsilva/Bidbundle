@@ -117,7 +117,7 @@ export async function startEnrollmentBilling(payerId: string, requestId: string,
   });
   return { clientSecret: setup.client_secret, ...(savedMethodId ? { usingSavedCard: true } : {}) };
 }
-export async function confirmEnrollmentBilling(payerId: string, requestId: string, consentId: string, setupIntentId: string, authorize?: EnrollmentAuthorization) {
+export async function confirmEnrollmentBilling(payerId: string, requestId: string, consentId: string, setupIntentId: string, authorize?: EnrollmentAuthorization, afterFirstJoin?: EnrollmentAuthorization) {
   const stripe = stripeClient();
   const prepared = await db.enrollmentBillingConsent.findUnique({ where: { id: consentId } });
   if (!prepared || prepared.requestId !== requestId || prepared.payerUserId !== payerId || prepared.revokedAt) throw new HoaWorkflowError("Enrollment not found.", 404);
@@ -147,6 +147,8 @@ export async function confirmEnrollmentBilling(payerId: string, requestId: strin
     const participation = existing
       ? await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data })
       : await tx.hoaRequestParticipation.create({ data: { requestId, unitId: consent.unitId, ...data } });
+    // Referral attribution belongs to the same committed join, before optional analytics.
+    await afterFirstJoin?.(tx);
     const tierEvidence = await notifyPriceLadderUnlock(tx, requestId, s.commitment.guaranteedPerHomeCents);
     return { card: createdCard, participation, tierEvidence, communityId: s.request.communityId };
   });

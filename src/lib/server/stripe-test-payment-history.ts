@@ -1,5 +1,6 @@
 import "server-only";
 import Stripe from "stripe";
+import { paymentCashCents, paymentRefundedCashCents } from "@/lib/referral-credit-amounts";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
@@ -9,7 +10,7 @@ function enabled() {
 }
 const historySelect = {
   observedChargeRefundedCents: true, observedProviderReversedCents: true, reconciliationHoldReason: true,
-  visitId: true, requestId: true, status: true, amountCents: true, amountRefundedCents: true,
+  visitId: true, requestId: true, status: true, amountCents: true, cashAmountCents:true, referralCreditCents:true, amountRefundedCents: true,
   providerAmountCents: true, providerReversedCents: true, platformFeeCents: true, currency: true,
   stripeChargeId: true, stripeTransferId: true, transferAmountCents: true, createdAt: true,
   visit: { select: { occurrence: { select: { sequence: true, agreement: { select: {
@@ -19,7 +20,7 @@ const historySelect = {
 type HistoryRow = Prisma.StripeTestPaymentGetPayload<{ select: typeof historySelect }>;
 function serialize(row: HistoryRow) {
   return {
-    visitId: row.visitId, requestId: row.requestId, status: row.status, amountCents: row.amountCents,
+    visitId: row.visitId, requestId: row.requestId, status: row.status, amountCents: row.amountCents, cashAmountCents:paymentCashCents(row),referralCreditCents:row.referralCreditCents,refundedCashCents:paymentRefundedCashCents(row),
     refundedCents: Math.max(row.amountRefundedCents, row.observedChargeRefundedCents ?? 0),
     requiresReview: Boolean(row.reconciliationHoldReason), providerCents: row.providerAmountCents,
     transferredCents: row.stripeTransferId ? (row.transferAmountCents ?? row.providerAmountCents) : 0, reversedCents: Math.max(row.providerReversedCents, row.observedProviderReversedCents ?? 0),
@@ -68,8 +69,8 @@ export async function getProviderTestPaymentTotals(providerUserId: string): Prom
   const [row] = await db.$queryRaw<Array<Record<Exclude<keyof ProviderTestPaymentTotals, "currency">, bigint>>>`
     SELECT COUNT(*)::bigint AS "paymentCount",
       COUNT(*) FILTER (WHERE "reconciliationHoldReason" IS NOT NULL)::bigint AS "reviewPaymentCount",
-      COALESCE(SUM(CASE WHEN "status" IN ('succeeded','partially_refunded','refunded','disputed') THEN "amountCents" ELSE 0 END),0)::bigint AS "chargedCents",
-      COALESCE(SUM(GREATEST("amountRefundedCents", "observedChargeRefundedCents")),0)::bigint AS "refundedCents",
+      COALESCE(SUM(CASE WHEN "status" IN ('succeeded','partially_refunded','refunded','disputed') THEN COALESCE("cashAmountCents","amountCents") ELSE 0 END),0)::bigint AS "chargedCents",
+      COALESCE(SUM(GREATEST("amountRefundedCents"-FLOOR("referralCreditCents"::numeric*"amountRefundedCents"/"amountCents"), "observedChargeRefundedCents")),0)::bigint AS "refundedCents",
       COALESCE(SUM(CASE WHEN "stripeTransferId" IS NOT NULL THEN COALESCE("transferAmountCents", "providerAmountCents") ELSE 0 END),0)::bigint AS "transferredCents",
       COALESCE(SUM(GREATEST("providerReversedCents", "observedProviderReversedCents")),0)::bigint AS "reversedCents",
       COALESCE(SUM(CASE WHEN "status" IN ('succeeded','partially_refunded') AND "stripeTransferId" IS NULL AND "reconciliationHoldReason" IS NULL
@@ -97,7 +98,7 @@ export async function getResidentTestReceipt(payerUserId: string, visitId: strin
   const charge = await stripe.charges.retrieve(payment.stripeChargeId);
   if (charge.id !== payment.stripeChargeId || charge.livemode !== false || !charge.paid ||
       charge.payment_intent !== payment.stripePaymentIntentId || charge.customer !== payment.customerId ||
-      charge.amount !== payment.amountCents || charge.currency !== payment.currency || !charge.receipt_url) {
+      charge.amount !== paymentCashCents(payment) || charge.currency !== payment.currency || !charge.receipt_url) {
     throw new HoaWorkflowError("Receipt requires billing review.", 409);
   }
   let url: URL;

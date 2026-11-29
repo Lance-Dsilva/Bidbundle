@@ -5,6 +5,8 @@ export type RecurringPaymentSummary = {
   localMonth: string;
   status: string;
   amountCents: number;
+  cashAmountCents?: number;
+  referralCreditCents?: number;
   currency: string;
   refundedCents: number;
   providerNetCents: number | null;
@@ -40,6 +42,7 @@ export function RecurringPaymentHistory({payments}: {payments: RecurringPaymentS
       <p>{payment.holdReason ? 'Billing review needed' : labels[payment.status] ?? 'Payment status unavailable'}</p>
       <dl className="grid grid-cols-2 gap-2">
         <dt>Service total</dt><dd>{money(payment.amountCents, payment.currency)}</dd>
+        {(payment.referralCreditCents??0)>0&&<><dt>Neighbor credit</dt><dd>{money(payment.referralCreditCents!,payment.currency)}</dd><dt>Card amount</dt><dd>{money(payment.cashAmountCents??payment.amountCents,payment.currency)}</dd></>}
         {payment.refundedCents > 0 && <><dt>Refunded</dt><dd>{money(payment.refundedCents, payment.currency)}</dd></>}
         {payment.providerNetCents !== null && <><dt>Provider share after refunds</dt><dd>{money(payment.providerNetCents, payment.currency)}</dd></>}
       </dl>

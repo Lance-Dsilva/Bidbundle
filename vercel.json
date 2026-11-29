@@ -12,7 +12,9 @@
       "codex/issue-60-board-approval": false,
       "codex/board-review-recovery": false,
       "codex/finite-guarantee-redo": false,
-      "codex/analytics-anonymous-consent": false
+      "codex/analytics-anonymous-consent": false,
+      "codex/neighbor-referral-credit": false,
+      "codex/six-issue-integration": false
     }
   }
 }

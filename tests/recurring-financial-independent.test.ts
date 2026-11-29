@@ -67,12 +67,13 @@ vi.mock('@/lib/server/db',()=>({db:dispatchMocks.db}));
 vi.mock('@/lib/server/stripe-test-refunds',()=>({requireStripeRefundOwner:dispatchMocks.owner}));
 vi.mock('stripe',()=>({default:class{static errors={StripeCardError:class extends Error{}};setupIntents={create:dispatchMocks.setupCreate,retrieve:dispatchMocks.setupRetrieve,list:dispatchMocks.setupList};refunds={create:dispatchMocks.refundCreate,retrieve:dispatchMocks.refundRetrieve,list:dispatchMocks.refundList};charges={retrieve:dispatchMocks.chargeRetrieve};accounts={retrieve:dispatchMocks.accountRetrieve};transfers={create:dispatchMocks.transferCreate,retrieve:dispatchMocks.transferRetrieve,list:dispatchMocks.transferList,createReversal:dispatchMocks.reversalCreate,retrieveReversal:dispatchMocks.reversalRetrieve,listReversals:dispatchMocks.reversalList};paymentIntents={create:dispatchMocks.create,retrieve:dispatchMocks.retrieve,confirm:dispatchMocks.confirm};}}));
 import { beforeEach, vi } from 'vitest';
+vi.mock('@/lib/server/referral-credits',()=>({reserveReferralCredit:vi.fn().mockResolvedValue(null),recordReferralPaymentSuccess:vi.fn(),recordReferralPaymentRefund:vi.fn()}));
 import { chargeRecurringSource, prepareRecurringCharge, getRecurringReceipt } from '@/lib/server/recurring-payments';
 let durable:any;
 const remote=(status='requires_confirmation',extra={})=>({id:'pi_owned',status,livemode:false,amount:1001,currency:'usd',customer:'cus_original',payment_method:'pm_original',receipt_email:'original@example.invalid',metadata:{bundleenRecurringChargeId:'charge'},latest_charge:null,...extra});
 beforeEach(()=>{
  vi.clearAllMocks();vi.stubEnv('RECURRING_PLANS','1');vi.stubEnv('RECURRING_TEST_PAYMENTS','1');vi.stubEnv('STRIPE_TEST_PAYMENTS','1');vi.stubEnv('STRIPE_SECRET_KEY','sk_test_fake');
- durable={id:'charge',amountCents:1001,currency:'usd',customerId:'cus_original',paymentMethodId:'pm_original',receiptEmail:'original@example.invalid',stripePaymentIntentId:null,createAttemptedAt:null,confirmAttemptedAt:null,reconciliationHoldReason:null,paidAt:null};
+ durable={id:'charge',amountCents:1001,referralCreditCents:0,currency:'usd',customerId:'cus_original',paymentMethodId:'pm_original',receiptEmail:'original@example.invalid',stripePaymentIntentId:null,createAttemptedAt:null,confirmAttemptedAt:null,reconciliationHoldReason:null,paidAt:null};
  dispatchMocks.db.$transaction.mockImplementation((fn:any)=>fn(dispatchMocks.tx));
  dispatchMocks.tx.recurringMonthlyBill.findUnique.mockResolvedValue({id:'bill',subscriptionId:'sub'});
  dispatchMocks.tx.recurringSubscription.findUniqueOrThrow.mockResolvedValue({id:'sub',planId:'plan'});
@@ -137,7 +138,7 @@ describe('independent new recurring reservation',()=>{
  it('freezes original receipt/card/account and line cents rather than current email',async()=>{
   reservation();const charge=await prepareRecurringCharge({monthlyBillId:'bill'});
   expect(charge).toMatchObject({payerUserId:'original',receiptEmail:'frozen@example.invalid',paymentMethodId:'pm_original',providerAccountId:'acct_original',amountCents:1001,platformFeeCents:100,providerAmountCents:901,hoaShareCents:50,monthlyBillId:'bill',sourceVisitId:null});
-  expect(dispatchMocks.tx.recurringChargeLine.createMany).toHaveBeenCalledWith({data:[{chargeId:'new-charge',visitId:'visit',localDate:'2026-01-10',grossCents:1001,feeCents:100,providerCents:901,hoaCents:50}]});expect(dispatchMocks.create).not.toHaveBeenCalled();
+  expect(dispatchMocks.tx.recurringChargeLine.createMany).toHaveBeenCalledWith({data:[{chargeId:charge.id,visitId:'visit',localDate:'2026-01-10',grossCents:1001,feeCents:100,providerCents:901,hoaCents:50}]});expect(dispatchMocks.create).not.toHaveBeenCalled();
  });
  it('holds a lawful subminimum monthly remainder without rounding it up',async()=>{reservation(49);expect(await prepareRecurringCharge({monthlyBillId:'bill'})).toMatchObject({amountCents:49,reconciliationHoldReason:'below_minimum'});expect(dispatchMocks.create).not.toHaveBeenCalled();});
  it.each([{billingPayerUserId:'new-occupant'},{recurringSubscriptionId:'other'},{unitId:'other'},{redoOfVisitId:'original-visit'},{status:'skipped'},{completedAt:new Date('2025-12-31')}])('rejects mismatched or pre-consent constituent %j',async change=>{

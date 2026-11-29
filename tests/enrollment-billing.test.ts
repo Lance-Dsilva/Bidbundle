@@ -206,6 +206,30 @@ describe("consented enrollment card milestone", () => {
     m.createCard.mockResolvedValue({ consentId: "consent", setupIntentId: "seti_owned", verifiedAt });
     m.analyticsConsent.mockImplementation(async () => { m.order.push("consent"); return { allowed: true, version: "product-analytics-v1", epoch: "analytics-grant", grantedAt: new Date("2026-01-01") }; });
   });
+  it("keeps referral attribution in the join transaction while preserving postcommit analytics evidence", async () => {
+    const participation = {id:"joined-row",requestId:"request",userId:"payer",response:"joined",updatedAt:verifiedAt};
+    m.createParticipation.mockResolvedValue(participation);
+    const attribute = vi.fn(async () => { m.order.push("referral"); });
+    await confirmEnrollmentBilling("payer","request","consent","seti_owned",undefined,attribute);
+    expect(attribute).toHaveBeenCalledOnce();
+    expect(m.createParticipation.mock.invocationCallOrder[0]).toBeLessThan(attribute.mock.invocationCallOrder[0]);
+    expect(attribute.mock.invocationCallOrder[0]).toBeLessThan(m.notify.mock.invocationCallOrder[0]);
+    expect(m.order).toEqual(["referral","commit","consent","commit"]);
+    expect(m.analyticsEvent.mock.calls[0][0].create.event).toBe("card_saved");
+    expect(m.captureJoined).toHaveBeenCalledWith("payer","request","community",participation);
+  });
+  it("does not emit analytics for a referral callback that rolls the join back", async () => {
+    const attribute = vi.fn().mockRejectedValue(new Error("attribution rollback"));
+    await expect(confirmEnrollmentBilling("payer","request","consent","seti_owned",undefined,attribute)).rejects.toThrow("attribution rollback");
+    expect(m.notify).not.toHaveBeenCalled();expect(m.analyticsEvent).not.toHaveBeenCalled();expect(m.captureJoined).not.toHaveBeenCalled();
+  });
+  it("does not reattribute or remeasure an already-joined confirmation", async () => {
+    m.requiredConsent.mockResolvedValue({...accepted,card:{setupIntentId:"seti_owned",verifiedAt}});
+    m.readParticipation.mockResolvedValue({response:"joined",userId:"payer",enrollmentConsentId:"consent"});
+    const attribute=vi.fn();
+    await confirmEnrollmentBilling("payer","request","consent","seti_owned",undefined,attribute);
+    expect(attribute).not.toHaveBeenCalled();expect(m.analyticsEvent).not.toHaveBeenCalled();expect(m.captureJoined).not.toHaveBeenCalled();
+  });
   it("captures only after committed card/join with original time and payer consent", async () => {
     await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned");
     expect(m.order).toEqual(["commit", "consent", "commit"]);

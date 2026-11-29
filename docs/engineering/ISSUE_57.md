@@ -193,3 +193,9 @@ Branch `codex/analytics-anonymous-consent` is stacked on PR100. Its Git deployme
 Live PostHog remains explicitly parked. This does not complete #57: provider application submission, rebooking and authoritative solo-price definitions remain pending, as does live ingestion acceptance. Local synthetic processor mocks are not evidence of a real PostHog delivery.
 
 Release composition: preserve PR100's enrollment evidence alongside PR99's referral transaction callback. The anonymous migration adds separate models and source provenance; composing it with PR99 requires a fresh combined migration/catalog audit and upgrade rehearsal rather than reusing either branch's migration count/hash. No migration approval, shared database change, merge or production deployment is implied by this draft.
+
+## Combined local candidate with referral credits and sharing previews
+
+`codex/six-issue-integration` combines PR94 (social preview), PR99 (referral credits), PR100 (analytics integration) and PR101 (anonymous linkage), preserving the original PR branches. The capped-enrollment conflict retains the referral `afterFirstJoin` callback inside the same business transaction and returns persisted card, participation and tier-notification evidence for analytics only after commit. A failed callback emits no analytics; an already-joined retry does not reattribute or remeasure. Combined tests cover these boundaries.
+
+All79 migrations were rehearsed both from an empty owned database and as a populated72→79 upgrade. Normalized resulting schemas match; existing finite/recurring payment, refund, invoice-line and HOA snapshots remain unchanged. Published migration bytes are preserved, including inherited whitespace. This local rehearsal does not authorize a shared-database release. Git deployment is disabled for the integration branch. Original PRs remain open until a resolving merge is confirmed; live PostHog and other external acceptance remain parked.

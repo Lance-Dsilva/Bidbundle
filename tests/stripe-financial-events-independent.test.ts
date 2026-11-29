@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 afterEach(() => vi.unstubAllEnvs());
+vi.mock("@/lib/server/referral-credits",()=>({recordReferralSourceReview:vi.fn()}));
 const m = vi.hoisted(() => ({ event: {} as Record<string, any>, payment: {} as Record<string, any>, charge: {} as Record<string, any>,
   refundRows: [] as any[], reversalRows: [] as any[], op: null as any, dispute: null as any, transfer: null as any,
   observations: [] as any[], processed: vi.fn(), recordRefund: vi.fn(), recordReversal: vi.fn(), retrieveCharge: vi.fn(), retrieveDispute: vi.fn(), retrieveTransfer: vi.fn(), setup: vi.fn(), createMoney: vi.fn(), more: false, knownCard: null as any }));

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 afterEach(() => vi.unstubAllEnvs());
+vi.mock("@/lib/server/referral-credits",()=>({recordReferralSourceReview:vi.fn()}));
 const m = vi.hoisted(() => ({ event: {} as Record<string, any>, payment: {} as Record<string, any>, charge: {} as Record<string, any>,
   refundRows: [] as any[], reversalRows: [] as any[], op: null as any, dispute: null as any, transfer: null as any,
   observations: [] as any[], processed: vi.fn(), recordRefund: vi.fn(), recordReversal: vi.fn(), retrieveCharge: vi.fn(), retrieveDispute: vi.fn(), retrieveTransfer: vi.fn(), setup: vi.fn(), createMoney: vi.fn(), more: false, knownCard: null as any }));
@@ -12,6 +13,7 @@ vi.mock("@/lib/server/db", () => ({ db: { ...tx, $transaction: async (fn: (clien
 } } }));
 vi.mock("@/lib/server/stripe-test-refunds", () => ({ recordStripeTestRefundSnapshot: m.recordRefund, recordStripeTestReversalSnapshot: m.recordReversal }));
 vi.mock("stripe", () => ({ default: class { charges = { retrieve: m.retrieveCharge }; disputes = { retrieve: m.retrieveDispute }; refunds = { list: async () => ({ data: m.refundRows, has_more: m.more }), create: m.createMoney }; transfers = { retrieve: m.retrieveTransfer, listReversals: async () => ({ data: m.reversalRows, has_more: m.more }), create: m.createMoney, createReversal: m.createMoney }; setupIntents = { retrieve: m.setup }; } }));
+import { recordReferralSourceReview } from "@/lib/server/referral-credits";
 import { reconcileStripeFinancialEvent } from "@/lib/server/stripe-financial-events";
 beforeEach(() => {
   vi.resetAllMocks(); vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_fixture"); vi.stubEnv("STRIPE_TEST_PAYMENTS", "0"); vi.stubEnv("STRIPE_TEST_REFUNDS", "0");
@@ -88,4 +90,13 @@ it.each([100, 541])("checks reversals against the actual residual transfer, not 
   m.reversalRows = [{ id: "trr_external", created: 1, metadata: {} }];
   if (reversed > 540) { await expect(reconcileStripeFinancialEvent("evt")).rejects.toThrow(); expect(m.event.processedAt).toBeNull(); }
   else { await reconcileStripeFinancialEvent("evt"); expect(m.payment.observedProviderReversedCents).toBe(100); expect(m.event.processedAt).toBeTruthy(); }
+});
+
+it("invalidates credit-funded source rewards after an external transfer reversal without inventing a charge",async()=>{
+ Object.assign(m.event,{objectId:"tr_credit",eventType:"transfer.reversed"});
+ Object.assign(m.payment,{cashAmountCents:0,referralCreditCents:1000,stripeChargeId:null,stripePaymentIntentId:null,stripeTransferId:"tr_credit",creditSettledAt:new Date(),transferAmountCents:900});
+ m.transfer={id:"tr_credit",livemode:false,amount:900,currency:"usd",destination:"acct_owned",source_transaction:null,amount_reversed:90,metadata:{bundleenVisitId:"visit"}};
+ m.reversalRows=[{id:"trr_external",amount:90,created:1,metadata:{}}];
+ await reconcileStripeFinancialEvent("evt");
+ expect(m.payment.reconciliationHoldReason).toBe("external_transfer_reversal");expect(recordReferralSourceReview).toHaveBeenCalledWith(tx,{kind:"visit",id:"visit"});expect(m.retrieveCharge).not.toHaveBeenCalled();expect(m.createMoney).not.toHaveBeenCalled();
 });

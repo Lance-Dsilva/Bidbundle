@@ -1,10 +1,11 @@
+import { sharedPreviewMetadata } from "@/lib/shared-preview-metadata";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getPublicCommunity } from "@/lib/server/public-request-sharing";
 import { publicEnrollmentCopy } from "@/lib/public-enrollment";
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Community services | Bundleen", robots: { index: false, follow: false }, referrer: "no-referrer" };
+export const metadata: Metadata = { ...sharedPreviewMetadata, title: "Community services | Bundleen", robots: { index: false, follow: false }, referrer: "no-referrer" };
 export default async function CommunitySharePage({ params }: { params: Promise<{ communitySlug: string }> }) {
   const { communitySlug } = await params;
   const community = await getPublicCommunity(communitySlug);
