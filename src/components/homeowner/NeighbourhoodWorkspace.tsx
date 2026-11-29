@@ -326,7 +326,7 @@ function RequestCard({
       </dl>
 
       {request.priceLadderPending ? <p role="status">Enrollment opens after a provider commits to a maximum price.</p> : null}
-      {request.priceLadder ? <PriceLadder tiers={request.priceLadder.tiers} joinedHomes={request.joinedCount} guaranteedPerHomeCents={request.priceLadder.guaranteedPerHomeCents} /> : null}
+      {request.priceLadder ? <PriceLadder tiers={request.priceLadder.tiers} joinedHomes={request.joinedCount} guaranteedPerHomeCents={request.priceLadder.guaranteedPerHomeCents} enrollment={{ status: request.status, participantsLockedAt: request.participantsLockedAt, enrollmentClosesAt: request.enrollmentClosesAt }} /> : null}
       {ownerSuccess ? (
         <p role="status" className="mt-3 text-sm font-medium" style={{ color: "var(--sage-700)" }}>
           {ownerSuccess === "edit" ? "Your request changes are saved." : "Your request is cancelled."}
