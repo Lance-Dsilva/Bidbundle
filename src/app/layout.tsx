@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import { ClerkProvider } from "@clerk/nextjs";
 import type { ReactNode } from "react";
 
@@ -13,11 +13,10 @@ import { ToastProvider } from "@/components/ui/Toast";
 import "./globals.css";
 import "leaflet/dist/leaflet.css";
 
-const inter = Inter({
-  subsets: ["latin"],
+const inter = localFont({
+  src: [{ path: "../assets/fonts/inter/InterVariable.woff2", weight: "400 800", style: "normal" }],
   variable: "--font-body",
   display: "swap",
-  weight: ["400", "500", "600", "700", "800"],
 });
 
 export const metadata: Metadata = {
