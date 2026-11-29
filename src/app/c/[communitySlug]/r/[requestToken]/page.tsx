@@ -1,3 +1,4 @@
+import { sharedPreviewMetadata } from "@/lib/shared-preview-metadata";
 import { ServiceGuarantee } from "@/components/sharing/ServiceGuarantee";
 import { StartSharedEnrollment } from "@/components/sharing/StartSharedEnrollment";
 import type { Metadata } from "next";
@@ -11,7 +12,7 @@ type Props = { params: Promise<{ communitySlug: string; requestToken: string }> 
 export const metadata: Metadata = {
   title: "Join your neighbors | Bundleen", description: "Explore a shared community service on Bundleen.",
   robots: { index: false, follow: false }, referrer: "no-referrer",
-  openGraph: { title: "A service for your community", description: "See how many homes have joined. Resident names and addresses stay private.", images: ["/icons/icon-512.png"] },
+  ...sharedPreviewMetadata,
 };
 export default async function RequestSharePage({ params }: Props) {
   const { communitySlug, requestToken } = await params;
