@@ -122,3 +122,11 @@ Validation: manager passed 3,843 full regression tests before the final payment 
 The roster import route supplied no occurrence timestamp, so the consent-aware analytics queue correctly suppressed every `hoa_roster_imported` event. The follow-up captures only an actual committed row creation, using the persisted import audit identity/time and its original administrator/community context. Preview, duplicate-only/no-op and failed transactions produce no event. Capture precedes optional geocoding and remains best effort; optional analytics cannot turn a committed import into a reported import failure. No CSV content, address, unit label or resident information enters event properties.
 
 This is independent of PR85's payment/bid/award hooks. It does not enable live analytics or complete the full funnel/dashboard/anonymous-linkage and live reconciliation gates. PostHog setup remains parked by the user's decision.
+
+## HOA onboarding milestone
+
+The first committed administrator-created HOA profile emits `hoa_onboarding_started` using the saved profile ID and `createdAt`. This measures operational onboarding start, not invited-manager activation. The returned upsert ID must match this call's creation UUID; existing-profile edits and concurrent creation losers do not emit. Properties contain only community ID and administrator role; the acting administrator's current analytics consent applies, never consent inferred for a manager or resident.
+
+Capture remains optional and postcommit: analytics failures cannot fail the profile write, but a process crash can omit the milestone. Disabled configuration, missing/revoked/outdated/later consent and invalid or future persisted timestamps suppress capture. No names, addresses or coordinates are included.
+
+Verification: 104 focused analytics/roster/address/onboarding checks pass, including 14 new tests with the real enqueue/consent helper and mocked database transport. Independent manager source review and 28 onboarding/roster checks pass. These tests do not prove actual PostgreSQL upsert races or live PostHog delivery. No schema or configuration changes; live PostHog remains parked. This is partial #57 progress, not full funnel acceptance.
