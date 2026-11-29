@@ -1,0 +1,20 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireRole } from "@/lib/server/auth";
+import { getCommunityAnalytics } from "@/lib/server/community-analytics";
+export const dynamic = "force-dynamic";
+export default async function CommunityAnalyticsPage({ params }: { params: Promise<{ communityId: string }> }) {
+  await requireRole(["admin"], "/app/admin/communities");
+  const { communityId } = await params;
+  const data = await getCommunityAnalytics(communityId);
+  if (!data) notFound();
+  return <main className="mx-auto w-full max-w-4xl space-y-6 px-4 py-8">
+    <Link className="text-teal-700 underline" href={`/app/admin/communities/${encodeURIComponent(communityId)}`}>Back to community</Link>
+    <h1 className="text-3xl font-semibold">{data.name}: analytics</h1>
+    <p>Roster: <strong>{data.rosterHomes} homes</strong> currently recorded. This operational total is separate from the consented people below.</p>
+    {!data.enabled && <p role="status" className="rounded-xl bg-amber-50 p-4">Product analytics is not configured. Counts are unavailable; this does not mean no activity occurred.</p>}
+    <p>Last 30 days, through {data.until.slice(0, 10)} (UTC). Counts include only people with current analytics consent and events from their current consent period. People are counted separately for each stage; these are not cohort conversion rates or payment totals.</p>
+    <div className="overflow-x-auto"><table className="w-full text-left"><caption className="pb-3 text-left font-semibold">Recorded milestones</caption><thead><tr><th scope="col" className="p-3">Stage</th><th scope="col" className="p-3">People</th><th scope="col" className="p-3">Events</th></tr></thead><tbody>{data.metrics.map(metric=><tr key={metric.event} className="border-t"><th scope="row" className="p-3 font-normal">{metric.label}</th><td className="p-3">{metric.available ? metric.people : "Unavailable"}</td><td className="p-3">{metric.available ? metric.events : "Unavailable"}</td></tr>)}</tbody></table></div>
+    <p className="text-sm text-slate-600">Some stages are not instrumented yet. Missing consent, disabled collection or interrupted capture can omit activity. Repeated bids and payments follow their milestone deduplication rules. Savings and per-request comparisons are not available in this view.</p>
+  </main>;
+}
