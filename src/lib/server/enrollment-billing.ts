@@ -4,6 +4,7 @@ import Stripe from "stripe";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
+import { captureJoinedProductEvent } from "@/lib/server/product-analytics-enrollment";
 import { notifyPriceLadderUnlock } from "@/lib/server/price-ladder";
 export type EnrollmentAuthorization = (tx: Prisma.TransactionClient) => Promise<void>;
 const VERSION = "capped-completed-visit-v1";
@@ -119,7 +120,7 @@ export async function confirmEnrollmentBilling(payerId: string, requestId: strin
   const card = setup.payment_method;
   if (setup.livemode !== false || setup.status !== "succeeded" || setup.metadata?.bundleenEnrollmentConsentId !== consentId || setup.metadata.bundleenTermsToken !== prepared.termsToken ||
       !card || typeof card === "string" || card.livemode !== false || !card.card || setup.customer !== card.customer) throw new HoaWorkflowError("A verified sandbox card is required.", 409);
-  await db.$transaction(async tx => {
+  const joinedEvidence = await db.$transaction(async tx => {
     const s = await lockSnapshot(tx, payerId, requestId, false);
     await authorize?.(tx);
     await tx.$queryRaw`SELECT "id" FROM "EnrollmentBillingConsent" WHERE "id"=${consentId} FOR UPDATE`;
@@ -138,9 +139,12 @@ export async function confirmEnrollmentBilling(payerId: string, requestId: strin
     if (consent.card && consent.card.setupIntentId !== setupIntentId) throw new HoaWorkflowError("A different card is already bound to this consent.", 409);
     if (!consent.card) await tx.enrollmentBillingCard.create({ data: { consentId, customerId: card.customer as string, paymentMethodId: card.id, setupIntentId, brand: card.card!.brand, last4: card.card!.last4 } });
     const data = { response: "joined" as const, userId: payerId, enrollmentConsentId: consentId };
-    if (existing) await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data });
-    else await tx.hoaRequestParticipation.create({ data: { requestId, unitId: consent.unitId, ...data } });
+    const participation = existing
+      ? await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data })
+      : await tx.hoaRequestParticipation.create({ data: { requestId, unitId: consent.unitId, ...data } });
     await notifyPriceLadderUnlock(tx, requestId, s.commitment.guaranteedPerHomeCents);
+    return { participation, communityId: s.request.communityId };
   });
+  if (joinedEvidence) await captureJoinedProductEvent(payerId, requestId, joinedEvidence.communityId, joinedEvidence.participation);
   return { joined: true };
 }

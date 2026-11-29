@@ -3,6 +3,7 @@ import { buildStripeTestChargeIntent } from "@/lib/stripe-test-charge-intent";
 import { allocateVisitCents } from "@/lib/visit-billing";
 import "server-only";
 import { assertBoardAwardReady, boardWorkflowError } from "@/lib/server/board-review";
+import { captureJoinedProductEvent } from "@/lib/server/product-analytics-enrollment";
 import { notifyPriceLadderUnlock } from "@/lib/server/price-ladder";
 
 import { providerVerificationSelect, providerVerificationState, type VerificationProfile } from "@/lib/provider-verification";
@@ -1057,7 +1058,7 @@ export async function respondToOptionalRequest(
   }
   if (!poolTemplate && input.poolTier != null) throw new HoaWorkflowError("This request does not use pool tiers.", 400);
   try {
-    await db.$transaction(async (tx) => {
+    const joinedEvidence = await db.$transaction(async (tx) => {
       // PostgreSQL's audience uniqueness is a partial index (unitId IS NOT
       // NULL), so Prisma's native ON CONFLICT composite upsert cannot infer
       // it. Serialize on the parent first, then write by primary identity.
@@ -1080,15 +1081,15 @@ export async function respondToOptionalRequest(
         if (joinedCount >= live.maxHomes) throw new HoaWorkflowError("This service has reached its maximum number of homes.");
       }
       const data = { response: input.response, userId, ...(poolTemplate ? { poolTier } : {}) };
-      if (existing) {
-        await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data });
-      } else {
-        await tx.hoaRequestParticipation.create({ data: { id: randomUUID(), requestId, unitId: membership.unitId, ...data } });
-      }
+      const participation = existing
+        ? await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data })
+        : await tx.hoaRequestParticipation.create({ data: { id: randomUUID(), requestId, unitId: membership.unitId, ...data } });
       if (request.priceCommitment) await notifyPriceLadderUnlock(tx, requestId, ladderBefore?.guaranteedPerHomeCents ?? null);
       // Database authority and tier guards recheck membership, locking and
       // wall-clock deadlines after any resident/authority lock waits.
+      return input.response === "joined" && existing?.response !== "joined" ? participation : null;
     });
+    await captureJoinedProductEvent(userId, requestId, request.communityId, joinedEvidence);
   } catch (error) {
     const conflict = preparedWorkflowConflict(error);
     if (conflict) throw conflict;
