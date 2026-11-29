@@ -39,7 +39,7 @@ it("never leaks the resident guarantee onto provider marketing even with both fl
  gates("1","1");render(<ProvidersPage/>);expect(screen.queryByRole("region",{name:"Bundleen guarantee"})).toBeNull();expect(screen.queryByText(/report it within 72 hours/)).toBeNull();expect(screen.getByRole("heading",{level:1})).toBeTruthy();
 });
 it.each([["1","1",true],["0","1",false],["1","0",false]])("preserves shared-request placement and dual-gate behavior (%s/%s)",async(guarantee,intake,visible)=>{
- gates(guarantee,intake);m.request.mockResolvedValue({service:"Pool cleaning",joinedHomes:2,minimumHomes:3,enrollmentClosesAt:null,priceLadder:null,providerName:null,verifiedBidders:1});
+ gates(guarantee,intake);m.request.mockResolvedValue({enrollmentAvailability:"open",service:"Pool cleaning",joinedHomes:2,minimumHomes:3,enrollmentClosesAt:null,priceLadder:null,providerName:null,verifiedBidders:1});
  render(await RequestSharePage({params:Promise.resolve({communitySlug:"public-community",requestToken:"public-request"})}));
  expect(!!screen.queryByRole("region",{name:"Bundleen guarantee"})).toBe(visible);
  expect(screen.getByRole("heading",{level:1})).toHaveTextContent("Pool cleaning for your community");
