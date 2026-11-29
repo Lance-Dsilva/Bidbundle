@@ -112,6 +112,11 @@ enum AdminAuditAction {
   review_moderated
   provider_service_area_changed
   provider_bid_invited
+  vendor_lead_updated
+  vendor_leads_imported
+  vendor_referral_added
+  vendor_invites_queued
+  vendor_invitation_claimed
   support_ticket_assigned
   support_ticket_status_changed
   support_ticket_priority_changed
@@ -138,6 +143,8 @@ enum AdminAuditAction {
 }
 
 enum AdminAuditTargetType {
+  vendor_lead
+  vendor_invitation
   community
   membership
   staff_assignment
@@ -163,6 +170,7 @@ enum AdminAuditTargetType {
 }
 
 enum CommunityInvitationRole {
+  hoa_board
   hoa_manager
   hoa_team
   homeowner
@@ -440,9 +448,21 @@ model User {
   amenityReviewsModerated  AmenityReview[]         @relation("AmenityReviewModerator")
   amenityReviewResponses   AmenityReviewResponse[] @relation("AmenityReviewResponder")
   mediaUploaded            MediaAsset[]            @relation("MediaUploader")
+  vendorLeadsCreated       VendorLead[] @relation("VendorLeadCreator")
+  vendorLeadsConverted     VendorLead[] @relation("VendorLeadProvider")
+  vendorReferrals          VendorLeadReferral[]
+  vendorInvitationsSent    VendorRequestInvitation[] @relation("VendorInviteSender")
+  vendorInvitationsClaimed VendorRequestInvitation[] @relation("VendorInviteProvider")
   visitPhotosConsented     MediaAsset[]            @relation("VisitPhotoConsenter")
   visitPhotoConsentsChanged MediaAsset[]           @relation("VisitPhotoConsentActor")
   visitPhotoPoliciesUpdated CategoryVisitPolicy[]
+  boardMemberships CommunityBoardMember[] @relation("BoardMemberUser")
+  boardInvitations CommunityBoardMember[] @relation("BoardMemberInviter")
+  boardPolicies CommunityBoardPolicy[]
+  boardRounds BoardReviewRound[]
+  boardVotes BoardProposalVote[]
+  boardComments BoardDiscussionMessage[]
+  boardAuditEvents BoardAuditEvent[]
 }
 
 /// Email allow-list for the private Bundleen operations portal.
@@ -547,6 +567,10 @@ model Community {
 
   @@index([type, status])
   @@index([status, name])
+  boardMembers CommunityBoardMember[]
+  boardPolicy CommunityBoardPolicy?
+  boardRounds BoardReviewRound[]
+  boardAuditEvents BoardAuditEvent[]
 }
 
 /// Legal and onboarding detail for one official HOA. Exactly one row per
@@ -830,6 +854,8 @@ model HoaServiceRequest {
   agreement      ServiceAgreement?
   conversations  ServiceConversation[]
   providerInvitations ProviderBidInvitation[]
+  vendorInvitations VendorRequestInvitation[]
+  vendorReferrals VendorLeadReferral[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -839,6 +865,7 @@ model HoaServiceRequest {
   @@index([createdByUserId, createdAt])
   @@index([status, biddingClosesAt])
   @@index([status, enrollmentClosesAt])
+  boardRounds BoardReviewRound[]
 }
 
 /// One unit's relationship to one request: a resident's explicit join/decline
@@ -920,6 +947,9 @@ model ServiceBid {
 
   providerUserId String
   provider       User   @relation("BidProvider", fields: [providerUserId], references: [id], onDelete: Cascade)
+  /// A separately claimed, exact-request lead proposal grant. Never an award approval.
+  vendorInvitationId String?
+  vendorInvitation VendorRequestInvitation? @relation(fields: [vendorInvitationId], references: [id], onDelete: Restrict)
 
   status ServiceBidStatus @default(submitted)
 
@@ -984,6 +1014,132 @@ model ProviderBidInvitation {
   createdAt DateTime @default(now())
 
   @@unique([requestId, providerUserId])
+}
+
+model VendorLead {
+  id String @id @default(cuid())
+  businessName String
+  nameKey String
+  categories String[] @default([])
+  licenseNumber String?
+  licenseJurisdiction String @default("CA")
+  licenseClasses String[] @default([])
+  licenseStatus String @default("unknown")
+  licenseExpiresAt DateTime? @db.Date
+  workersCompOnFile Boolean?
+  bondOnFile Boolean?
+  phone String?
+  phoneNormalized String?
+  email String?
+  emailDigest String?
+  emailDomain String?
+  contactConfirmed Boolean @default(false)
+  website String?
+  city String?
+  region String?
+  postalCode String?
+  county String?
+  latitude Float?
+  longitude Float?
+  source String
+  status String @default("new")
+  convertedProviderUserId String?
+  convertedProvider User? @relation("VendorLeadProvider", fields: [convertedProviderUserId], references: [id], onDelete: SetNull)
+  createdByUserId String?
+  createdBy User? @relation("VendorLeadCreator", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  lastInvitedAt DateTime?
+  notes String?
+  invitations VendorRequestInvitation[]
+  referrals VendorLeadReferral[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([licenseJurisdiction, licenseNumber])
+  @@index([emailDigest])
+  @@index([phoneNormalized, nameKey])
+  @@index([status, updatedAt])
+}
+
+model VendorLeadReferral {
+  id String @id @default(cuid())
+  leadId String
+  lead VendorLead @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  requestId String
+  request HoaServiceRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  createdByUserId String
+  createdBy User @relation(fields: [createdByUserId], references: [id], onDelete: Restrict)
+  source String
+  createdAt DateTime @default(now())
+  @@unique([leadId, requestId, createdByUserId])
+}
+
+model VendorRequestInvitation {
+  id String @id @default(cuid())
+  leadId String
+  lead VendorLead @relation(fields: [leadId], references: [id], onDelete: Restrict)
+  requestId String
+  request HoaServiceRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  invitedByUserId String
+  invitedBy User @relation("VendorInviteSender", fields: [invitedByUserId], references: [id], onDelete: Restrict)
+  recipientEmail String
+  emailDigest String
+  tokenNonce String
+  expiresAt DateTime
+  revokedAt DateTime?
+  claimedProviderUserId String?
+  claimedProvider User? @relation("VendorInviteProvider", fields: [claimedProviderUserId], references: [id], onDelete: Restrict)
+  claimedAt DateTime?
+  openedAt DateTime?
+  clickedAt DateTime?
+  proposalStartedAt DateTime?
+  submittedAt DateTime?
+  bids ServiceBid[]
+  messages VendorOutreachMessage[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([leadId, requestId])
+  @@index([emailDigest])
+  @@index([requestId, createdAt])
+}
+
+model VendorEmailSuppression {
+  emailDigest String @id
+  reason String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model VendorOutreachMessage {
+  id String @id @default(cuid())
+  invitationId String
+  invitation VendorRequestInvitation @relation(fields: [invitationId], references: [id], onDelete: Restrict)
+  slot Int
+  status String @default("pending")
+  dueAt DateTime
+  firstAttemptAt DateTime?
+  reservationDay String?
+  payload Json?
+  sentAt DateTime?
+  deliveredAt DateTime?
+  providerMessageId String? @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([invitationId, slot])
+}
+
+model VendorOutreachBudget {
+  key String @id
+  used Int @default(0)
+  updatedAt DateTime @default(now()) @updatedAt
+}
+
+model VendorWebhookEvent {
+  id String @id
+  providerMessageId String
+  eventType String
+  occurredAt DateTime
+  processedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([providerMessageId, processedAt])
 }
 
 /// The accepted commercial terms, snapshotted at award time so later bid or
@@ -2542,6 +2698,91 @@ model CommunityInterest {
 
   @@unique([email, communityKey], map: "CommunityInterest_email_communityKey_key")
   @@index([createdAt, id])
+}
+
+
+/// Read/vote authority only; neither global role nor residency is changed.
+model CommunityBoardMember {
+ id String @id @default(cuid())
+ communityId String
+ community Community @relation(fields:[communityId],references:[id],onDelete:Restrict)
+ userId String
+ user User @relation("BoardMemberUser",fields:[userId],references:[id],onDelete:Restrict)
+ status String @default("active")
+ invitedByUserId String?
+ invitedBy User? @relation("BoardMemberInviter",fields:[invitedByUserId],references:[id],onDelete:Restrict)
+ joinedAt DateTime @default(now())
+ revokedAt DateTime?
+ @@unique([communityId,userId])
+ @@index([userId,status])
+}
+model CommunityBoardPolicy {
+ communityId String @id
+ community Community @relation(fields:[communityId],references:[id],onDelete:Restrict)
+ rule String @default("manager_only")
+ quorumN Int?
+ version Int @default(1)
+ updatedByUserId String
+ updatedBy User @relation(fields:[updatedByUserId],references:[id],onDelete:Restrict)
+ updatedAt DateTime @default(now()) @updatedAt
+}
+model BoardReviewRound {
+ id String @id @default(cuid())
+ communityId String
+ community Community @relation(fields:[communityId],references:[id],onDelete:Restrict)
+ requestId String
+ request HoaServiceRequest @relation(fields:[requestId],references:[id],onDelete:Restrict)
+ openedByUserId String
+ openedBy User @relation(fields:[openedByUserId],references:[id],onDelete:Restrict)
+ policyVersion Int
+ rule String
+ quorumN Int?
+ threshold Int
+ electorate Json
+ proposals Json
+ deadline DateTime
+ status String @default("open")
+ awardedBidId String?
+ closedAt DateTime?
+ createdAt DateTime @default(now())
+ votes BoardProposalVote[]
+ comments BoardDiscussionMessage[]
+ @@index([requestId,createdAt])
+}
+model BoardProposalVote {
+ id String @id @default(cuid())
+ roundId String
+ round BoardReviewRound @relation(fields:[roundId],references:[id],onDelete:Restrict)
+ bidId String
+ voterUserId String
+ voter User @relation(fields:[voterUserId],references:[id],onDelete:Restrict)
+ decision String
+ comment String?
+ createdAt DateTime @default(now())
+ @@unique([roundId,bidId,voterUserId])
+}
+model BoardDiscussionMessage {
+ id String @id @default(cuid())
+ roundId String
+ round BoardReviewRound @relation(fields:[roundId],references:[id],onDelete:Restrict)
+ authorUserId String
+ author User @relation(fields:[authorUserId],references:[id],onDelete:Restrict)
+ body String
+ createdAt DateTime @default(now())
+ @@index([roundId,createdAt])
+}
+model BoardAuditEvent {
+ id String @id @default(cuid())
+ communityId String
+ community Community @relation(fields:[communityId],references:[id],onDelete:Restrict)
+ actorUserId String
+ actor User @relation(fields:[actorUserId],references:[id],onDelete:Restrict)
+ kind String
+ requestId String?
+ roundId String?
+ data Json
+ createdAt DateTime @default(now())
+ @@index([communityId,createdAt])
 }
 
 /// Optional product measurement. Separate from operational/payment records.

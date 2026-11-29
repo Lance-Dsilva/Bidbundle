@@ -3,6 +3,8 @@ import Link from "next/link";
 import { RecurringPlanProposal } from "@/components/recurring-plans/RecurringPlanProposal";
 import { HoaRevenueSharePanel } from "@/components/hoa/HoaRevenueSharePanel";
 
+import { VendorReferralForm } from "@/components/vendors/VendorReferralForm";
+
 import { PriceLadder } from "@/components/ui/PriceLadder";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -311,6 +313,7 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
             one bid, and track the provider&apos;s schedule through completion.
           </p>
         </div>
+        <a href="/app/board" className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-teal-900">Board review & approvals</a>
       </header>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -783,6 +786,7 @@ function RequestCard({
         ) : null}
       </div>
 
+      {["collecting_interest", "open_for_bids"].includes(request.status) && <VendorReferralForm requestId={request.id} />}
       {sharingEnabled && request.kind === "optional_group" && request.status !== "draft" && <RequestShareControls requestId={request.id} />}
       {request.poolTemplate ? <PoolBidComparison template={request.poolTemplate} bids={bids} tierCounts={request.tierCounts} managerView busy={busy} canAward={["open_for_bids", "bidding_closed"].includes(request.status) && !accepted} onAward={(bid) => void onAward(request.id, bid.id)} /> : null}
       {!request.poolTemplate && bids.length > 0 ? (
