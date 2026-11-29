@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ request: vi.fn(), membership: vi.fn(), payer: vi.fn(), readConsent: vi.fn(), requiredConsent: vi.fn(), createConsent: vi.fn(), count: vi.fn(), readParticipation: vi.fn(), createParticipation: vi.fn(), updateParticipation: vi.fn(), createCard: vi.fn(), updateRequest: vi.fn(), raw: vi.fn(), createCustomer: vi.fn(), createSetup: vi.fn(), retrieveSetup: vi.fn(), notify: vi.fn(), cards: vi.fn(), exactCards: vi.fn(), retrieveMethod: vi.fn() }));
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+const m = vi.hoisted(() => ({ request: vi.fn(), membership: vi.fn(), payer: vi.fn(), readConsent: vi.fn(), requiredConsent: vi.fn(), createConsent: vi.fn(), count: vi.fn(), readParticipation: vi.fn(), createParticipation: vi.fn(), updateParticipation: vi.fn(), createCard: vi.fn(), updateRequest: vi.fn(), raw: vi.fn(), createCustomer: vi.fn(), createSetup: vi.fn(), retrieveSetup: vi.fn(), notify: vi.fn(), cards: vi.fn(), exactCards: vi.fn(), retrieveMethod: vi.fn(), analyticsConsent: vi.fn(), analyticsEvent: vi.fn(), order: [] as string[] }));
 vi.mock("stripe", () => ({ default: class {
   customers = { create: m.createCustomer };
   paymentMethods = { retrieve: m.retrieveMethod };
@@ -9,6 +9,8 @@ vi.mock("@/lib/server/price-ladder", () => ({ notifyPriceLadderUnlock: m.notify 
 vi.mock("@/lib/server/db", () => {
   const tx = {
     $queryRaw: m.raw,
+    productAnalyticsConsent: { findUnique: m.analyticsConsent },
+    productAnalyticsEvent: { upsert: m.analyticsEvent },
     hoaServiceRequest: { findUnique: m.request, update: m.updateRequest },
     communityMembership: { findFirst: m.membership },
     user: { findUnique: m.payer, findUniqueOrThrow: m.payer, updateMany: vi.fn() },
@@ -17,7 +19,7 @@ vi.mock("@/lib/server/db", () => {
     enrollmentBillingCard: { create: m.createCard, findMany: m.cards },
     stripeTestCard: { findMany: m.exactCards },
   };
-  return { db: { ...tx, $transaction: async (fn: (client: typeof tx) => unknown) => fn(tx) } };
+  return { db: { ...tx, $transaction: async (fn: (client: typeof tx) => unknown) => { const result = await fn(tx); m.order.push("commit"); return result; } } };
 });
 import { getEnrollmentBillingOffer, startEnrollmentBilling, confirmEnrollmentBilling } from "@/lib/server/enrollment-billing";
 
@@ -29,7 +31,7 @@ const method = { id: "pm_owned", livemode: false, customer: "cus_owned", card: {
 let accepted: { id: string; requestId: string; payerUserId: string; unitId: string; membershipId: string; commitmentId: string; providerUserId: string; maximumCents: number; currency: string; termsToken: string; termsVersion: string; revokedAt: Date | null; acceptedAt: Date; card: null | { setupIntentId: string } };
 let setup: { id: string; livemode: boolean; status: string; customer: string; client_secret: string; payment_method: typeof method; metadata: { bundleenEnrollmentConsentId: string; bundleenTermsToken: string } };
 beforeEach(async () => {
-  vi.resetAllMocks(); vi.stubEnv("STRIPE_TEST_PAYMENTS", "1"); vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_fixture");
+  vi.resetAllMocks(); m.order = []; vi.stubEnv("STRIPE_TEST_PAYMENTS", "1"); vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_fixture");
   m.cards.mockResolvedValue([]); m.exactCards.mockResolvedValue([]);
   m.request.mockResolvedValue(request); m.membership.mockResolvedValue(membership); m.payer.mockResolvedValue(payer); m.count.mockResolvedValue(0); m.readParticipation.mockResolvedValue(null);
   const offer = await getEnrollmentBillingOffer("payer", "request");
@@ -38,7 +40,7 @@ beforeEach(async () => {
   m.readConsent.mockResolvedValue(accepted); m.requiredConsent.mockResolvedValue(accepted); m.createConsent.mockResolvedValue(accepted);
   m.createSetup.mockResolvedValue(setup); m.retrieveSetup.mockResolvedValue(setup);
 });
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 it("binds setup to the precise accepted capped consent and original customer", async () => {
   await expect(startEnrollmentBilling("payer", "request", "consent", accepted.termsToken)).resolves.toEqual({ clientSecret: setup.client_secret });
@@ -194,4 +196,58 @@ it("rejects revoked shared capability before any enrollment write during confirm
   const authorize = vi.fn().mockRejectedValue(new Error("Shared capability revoked"));
   await expect(confirmEnrollmentBilling("payer", "request", "consent", setup.id, authorize)).rejects.toThrow("Shared capability revoked");
   expect(m.createCard).not.toHaveBeenCalled(); expect(m.createParticipation).not.toHaveBeenCalled();
+});
+
+describe("consented enrollment card milestone", () => {
+  const verifiedAt = new Date("2026-01-03");
+  beforeEach(() => {
+    vi.stubEnv("PRODUCT_ANALYTICS_ENABLED", "1"); vi.stubEnv("POSTHOG_PROJECT_KEY", "phc_fixture"); vi.stubEnv("POSTHOG_HOST", "https://us.i.posthog.com");
+    m.createCard.mockResolvedValue({ consentId: "consent", setupIntentId: "seti_owned", verifiedAt });
+    m.analyticsConsent.mockImplementation(async () => { m.order.push("consent"); return { allowed: true, version: "product-analytics-v1", epoch: "analytics-grant", grantedAt: new Date("2026-01-01") }; });
+  });
+  it("captures only after committed card/join with original time and payer consent", async () => {
+    await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned");
+    expect(m.order).toEqual(["commit", "consent", "commit"]);
+    expect(m.analyticsConsent).toHaveBeenCalledWith({ where: { userId: "payer" } });
+    expect(m.analyticsEvent).toHaveBeenCalledWith({ where: { id: expect.any(String) }, create: expect.objectContaining({ event: "card_saved", userId: "payer", occurredAt: verifiedAt, consentEpoch: "analytics-grant", properties: { requestId: "request", communityId: "community", role: "homeowner" } }), update: {} });
+    expect(JSON.stringify(m.analyticsEvent.mock.calls)).not.toMatch(/seti_owned|pm_owned|cus_owned|4242|visa|Two visits|"unit"/);
+    expect(m.notify.mock.invocationCallOrder[0]).toBeLessThan(m.analyticsEvent.mock.invocationCallOrder[0]);
+  });
+  it("does not capture a card or join rolled back by a later transaction failure", async () => {
+    m.notify.mockRejectedValueOnce(new Error("rollback"));
+    await expect(confirmEnrollmentBilling("payer", "request", "consent", "seti_owned")).rejects.toThrow("rollback");
+    expect(m.analyticsConsent).not.toHaveBeenCalled(); expect(m.analyticsEvent).not.toHaveBeenCalled();
+  });
+  it("does not recapture or refresh time on an identical successful confirmation", async () => {
+    await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned");
+    m.requiredConsent.mockResolvedValue({ ...accepted, card: { setupIntentId: "seti_owned", verifiedAt } });
+    m.readParticipation.mockResolvedValue({ response: "joined", userId: "payer", enrollmentConsentId: "consent" });
+    await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned");
+    expect(m.analyticsEvent).toHaveBeenCalledOnce(); expect(m.createCard).toHaveBeenCalledOnce();
+  });
+  it.each(["absent", "revoked", "old-version", "later-grant"])("suppresses %s analytics consent independently of billing consent", async kind => {
+    m.analyticsConsent.mockResolvedValue(kind === "absent" ? null : { allowed: kind !== "revoked", version: kind === "old-version" ? "old" : "product-analytics-v1", epoch: "new", grantedAt: new Date(kind === "later-grant" ? "2026-01-04" : "2026-01-01") });
+    await expect(confirmEnrollmentBilling("payer", "request", "consent", "seti_owned")).resolves.toEqual({ joined: true }); expect(m.analyticsEvent).not.toHaveBeenCalled();
+  });
+  it.each([undefined, new Date("invalid"), new Date("2100-01-01")])("suppresses missing/invalid/future saved time", async time => {
+    m.createCard.mockResolvedValue({ consentId: "consent", setupIntentId: "seti_owned", verifiedAt: time });
+    await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned"); expect(m.analyticsEvent).not.toHaveBeenCalled();
+  });
+  it.each([{ consentId: "other" }, { setupIntentId: "other" }])("suppresses mismatched persisted card %j", async delta => {
+    m.createCard.mockResolvedValue({ consentId: "consent", setupIntentId: "seti_owned", verifiedAt, ...delta });
+    await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned"); expect(m.analyticsEvent).not.toHaveBeenCalled();
+  });
+  it("uses a stable event identity for the same stored billing-consent/card binding", async () => {
+    await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned");
+    await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned");
+    expect(m.analyticsEvent.mock.calls[0][0].where.id).toBe(m.analyticsEvent.mock.calls[1][0].where.id);
+    expect(m.analyticsEvent.mock.calls[0][0].create.occurredAt).toEqual(verifiedAt);
+  });
+  it("does not fail successful enrollment when optional analytics is unavailable", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {}); m.analyticsEvent.mockRejectedValueOnce(new Error("offline"));
+    await expect(confirmEnrollmentBilling("payer", "request", "consent", "seti_owned")).resolves.toEqual({ joined: true });
+  });
+  it("does not query analytics consent when collection is disabled", async () => {
+    vi.stubEnv("PRODUCT_ANALYTICS_ENABLED", "0"); await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned"); expect(m.analyticsConsent).not.toHaveBeenCalled();
+  });
 });
