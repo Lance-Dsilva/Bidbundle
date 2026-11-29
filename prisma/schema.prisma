@@ -1192,6 +1192,7 @@ model ServiceAgreement {
 
 /// One recurring cycle (or the single date of a one-off service).
 model ServiceOccurrence {
+  /// Historical name: unique audited no-charge quality redo source for finite or recurring visits.
   recurringRedoOfVisitId String? @unique
   recurringPlanId String?
   recurringLocalDate String?

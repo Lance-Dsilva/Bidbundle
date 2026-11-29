@@ -34,3 +34,9 @@ No shared database migration, external delivery or production deployment is perf
 Run npm run typecheck, npx vitest run tests/service-quality.test.ts tests/service-quality-ui.test.tsx tests/service-quality-photos.test.ts and direct npx next build (npm run build runs migrations).
 
 For PostgreSQL, create a disposable owned loopback database named quality_test with role quality_test and pass TEST_DATABASE_URL explicitly. Apply all repository migrations to that empty database, then run npx vitest run --config tests/postgres/service-quality.config.mts. It validates real workflow-created completed visits, concurrent claim retries, ticket/notification atomicity, provider replies, pending-only resolution and removed/re-added membership and concurrent private photo limits. Tests never use application environment files or deliver email/Blob requests.
+
+## Finite redo boundary follow-up
+
+A full 104-occurrence finite agreement could not append its no-charge redo. The application now marks every quality-redo occurrence with its original visit. A forward migration extends the existing audited redo guard to finite originals, retaining its historical `recurringRedoOfVisitId` name for compatibility. Ordinary unmarked finite occurrences still cannot exceed104. A marked occurrence must belong to the same agreement, reference completed original service with an open redo claim, and contain exactly its unique zero-price child; existing billing exclusions and immutable identity guards remain.
+
+Git deployments are disabled for codex/finite-guarantee-redo because Preview shares the production database. This change requires a reviewed shared migration rollout and deployment-preflight manifest update before release. No shared migration, flag enablement or production action is performed by this branch. PR87 and PR90 address separate retry/copy gaps; the full issue stays open for resolving merges and signed-in/private-evidence/actual Stripe remedy acceptance.
