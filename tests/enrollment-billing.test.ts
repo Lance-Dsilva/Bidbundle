@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ request: vi.fn(), membership: vi.fn(), payer: vi.fn(), readConsent: vi.fn(), requiredConsent: vi.fn(), createConsent: vi.fn(), count: vi.fn(), readParticipation: vi.fn(), createParticipation: vi.fn(), updateParticipation: vi.fn(), createCard: vi.fn(), updateRequest: vi.fn(), raw: vi.fn(), createCustomer: vi.fn(), createSetup: vi.fn(), retrieveSetup: vi.fn(), notify: vi.fn(), cards: vi.fn(), exactCards: vi.fn(), retrieveMethod: vi.fn(), analyticsConsent: vi.fn(), analyticsEvent: vi.fn(), order: [] as string[] }));
+const m = vi.hoisted(() => ({ request: vi.fn(), membership: vi.fn(), payer: vi.fn(), readConsent: vi.fn(), requiredConsent: vi.fn(), createConsent: vi.fn(), count: vi.fn(), readParticipation: vi.fn(), createParticipation: vi.fn(), updateParticipation: vi.fn(), createCard: vi.fn(), updateRequest: vi.fn(), raw: vi.fn(), createCustomer: vi.fn(), createSetup: vi.fn(), retrieveSetup: vi.fn(), notify: vi.fn(), cards: vi.fn(), exactCards: vi.fn(), retrieveMethod: vi.fn(), analyticsConsent: vi.fn(), analyticsEvent: vi.fn(), captureJoined: vi.fn(), order: [] as string[] }));
 vi.mock("stripe", () => ({ default: class {
   customers = { create: m.createCustomer };
   paymentMethods = { retrieve: m.retrieveMethod };
   setupIntents = { create: m.createSetup, retrieve: m.retrieveSetup };
 } }));
+vi.mock("@/lib/server/product-analytics-enrollment", () => ({ captureJoinedProductEvent: m.captureJoined }));
 vi.mock("@/lib/server/price-ladder", () => ({ notifyPriceLadderUnlock: m.notify }));
 vi.mock("@/lib/server/db", () => {
   const tx = {
@@ -250,4 +251,22 @@ describe("consented enrollment card milestone", () => {
   it("does not query analytics consent when collection is disabled", async () => {
     vi.stubEnv("PRODUCT_ANALYTICS_ENABLED", "0"); await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned"); expect(m.analyticsConsent).not.toHaveBeenCalled();
   });
+});
+it("captures a capped join from the committed returned participation", async () => {
+  const participation = { id: "joined-row", requestId: "request", userId: "payer", response: "joined", updatedAt: new Date("2026-01-03") };
+  m.createParticipation.mockResolvedValue(participation);
+  await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned");
+  expect(m.captureJoined).toHaveBeenCalledWith("payer", "request", "community", participation);
+  expect(m.notify.mock.invocationCallOrder[0]).toBeLessThan(m.captureJoined.mock.invocationCallOrder[0]);
+});
+it("does not recapture an identical capped-enrollment retry", async () => {
+  m.requiredConsent.mockResolvedValue({ ...accepted, card: { setupIntentId: "seti_owned" } });
+  m.readParticipation.mockResolvedValue({ response: "joined", userId: "payer", enrollmentConsentId: "consent" });
+  await confirmEnrollmentBilling("payer", "request", "consent", "seti_owned");
+  expect(m.captureJoined).not.toHaveBeenCalled();
+});
+it("does not capture capped enrollment rolled back after writing participation", async () => {
+  m.createParticipation.mockResolvedValue({id:"joined-row"}); m.notify.mockRejectedValueOnce(new Error("rollback"));
+  await expect(confirmEnrollmentBilling("payer", "request", "consent", "seti_owned")).rejects.toThrow("rollback");
+  expect(m.captureJoined).not.toHaveBeenCalled();
 });

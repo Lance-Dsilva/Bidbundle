@@ -139,19 +139,21 @@ export async function confirmEnrollmentBilling(payerId: string, requestId: strin
     if (consent.card && consent.card.setupIntentId !== setupIntentId) throw new HoaWorkflowError("A different card is already bound to this consent.", 409);
     const createdCard = !consent.card ? await tx.enrollmentBillingCard.create({ data: { consentId, customerId: card.customer as string, paymentMethodId: card.id, setupIntentId, brand: card.card!.brand, last4: card.card!.last4 } }) : null;
     const data = { response: "joined" as const, userId: payerId, enrollmentConsentId: consentId };
-    if (existing) await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data });
-    else await tx.hoaRequestParticipation.create({ data: { requestId, unitId: consent.unitId, ...data } });
+    const participation = existing
+      ? await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data })
+      : await tx.hoaRequestParticipation.create({ data: { requestId, unitId: consent.unitId, ...data } });
     await notifyPriceLadderUnlock(tx, requestId, s.commitment.guaranteedPerHomeCents);
-    return createdCard ? { card: createdCard, communityId: s.request.communityId } : null;
+    return { card: createdCard, participation, communityId: s.request.communityId };
   });
   // Measure only a newly committed enrollment-card binding, not a setup intent
   // request or an unbound webhook. Identical confirmations do not refresh time.
-  if (saved && saved.card.consentId === consentId && saved.card.setupIntentId === setupIntentId) {
+  if (saved?.card && saved.card.consentId === consentId && saved.card.setupIntentId === setupIntentId) {
     await captureProductEvent({
       userId: payerId, event: "card_saved", eventId: `enrollment:${saved.card.consentId}`,
       occurredAt: saved.card.verifiedAt,
       properties: { requestId, communityId: saved.communityId, role: "homeowner" },
     });
   }
+  if (saved) await captureJoinedProductEvent(payerId, requestId, saved.communityId, saved.participation);
   return { joined: true };
 }
