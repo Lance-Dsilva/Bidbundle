@@ -12,14 +12,14 @@ This branch is a **partial, disabled-by-default implementation** of [issue #57](
 
 ## Enable only after deployment verification
 
-1. Apply `20261116010000_product_analytics` in the approved deployment database. It was tested only in disposable local PostgreSQL; no shared database has been modified by this work.
+1. The analytics schema shipped in the approved disabled-beta release through PR75. Current released main119e7 has 71 applied migrations. Do not replay historical migrations; verify the current release guard before any future deployment.
 2. Configure `PRODUCT_ANALYTICS_ENABLED=1`, server-only `POSTHOG_PROJECT_KEY` (the project's `phc_` ingestion key), and the matching region `POSTHOG_HOST=https://us.i.posthog.com` or `https://eu.i.posthog.com`. A personal API key is rejected. Do not put keys in chat, source, browser environment, or logs.
 3. Confirm the existing signed outbox workers run, an account can decline/allow/revoke, and approved synthetic events appear in the intended PostHog project. No live PostHog delivery has yet been tested.
 4. Reconcile the consented sandbox cohort's payment event UUIDs and counts against the durable Stripe ledger. Analytics excludes nonconsenting accounts, so its payment totals deliberately cannot equal all account-wide Stripe traffic. Operational accounting remains authoritative.
 
 ## Integration contract for sibling issues
 
-Use `enqueueProductEvent(tx, { userId, event, eventId, properties })` **inside the same Prisma transaction** as the durable financial transition. `tx` must be an interactive transaction. `userId` is the actual consenting resident/payer, not the operator or webhook caller. `eventId` identifies the stable business transition (for payments, verified Stripe event ID). The same event/user/eventId deduplicates across retries.
+Use `enqueueProductEvent(tx, { userId, event, eventId, properties, occurredAt })` **inside the same Prisma transaction** as the durable financial transition, or its explicitly documented retryable inbox finalization marker after financial reconciliation. `tx` must be an interactive transaction. `userId` is the actual consenting resident/payer, not the operator or webhook caller. `eventId` identifies the stable business milestone, not a delivery attempt. Payment outcomes must deduplicate by the frozen economic payment/charge identity and outcome, even when Stripe sends distinct webhook IDs. The same event/user/eventId deduplicates across retries.
 
 For optional already-committed nonfinancial actions, `captureProductEvent(...)` swallows only analytics errors. `captureRequestProductEvent` loads stored community/category context; `captureVisitProductEvent` attributes completion to the resident. Never call any capture helper merely because a browser says a transaction succeeded. Do not accept arbitrary properties from clients.
 
@@ -44,7 +44,7 @@ Create a private PostHog dashboard named **Bundleen pilot conversion** in the ap
 3. `payment_succeeded` and `payment_failed` counts by day for the consented test cohort. This is measurement, not an accounting ledger.
 4. Roster homes/invited denominator and average savings vs solo price: **pending** authoritative aggregate counts and #49 solo-price data. Do not label `hoa_roster_imported` event count as roster household count, or infer savings from incomplete values.
 
-Full issue acceptance remains blocked on these integrations, dashboard creation, and actual Stripe/PostHog reconciliation. Keep the PR draft and issue open.
+Full issue acceptance remains blocked on these integrations, dashboard creation, and actual Stripe/PostHog reconciliation. Keep the issue open. Historical PR75 was merged as a disabled beta; PR85 contains the next bounded hooks and does not resolve the whole issue.
 
 ## Validation
 
@@ -98,3 +98,22 @@ References can be reproduced by replaying canonical prefixes34/68 through migrat
 Current release candidate baseline:3392 unit tests and TypeScript passed. Compatibility extension:35 focused guard tests passed; independent real-catalog verification and current-head preview gates recorded in final handoff. Analytics remains default-off and incomplete integrations remain in issue57; this is a disabled beta release, not acceptance of live analytics or Stripe financial flows.
 
 Independent final compatibility verification: real PostgreSQL17 catalog checks pass for34 and68, intercepting only synthetic exact-prefix history records carrying the observed legacy checksum. All catalog/data queries ran against isolated references inside one read-only transaction. Altered constraint/trigger fingerprints reject and rollback.35/35 guard tests re-passed. Unsupported52 reference removed. Manager approved scoped change; shared migrations and production build remain deployment gates.
+
+## Authoritative bid/award hooks — 2026-11-28
+
+Branch `codex/analytics-authoritative-hooks` starts at released main333e853. Bid capture now uses the stored provider, original bid.createdAt and stable bid ID; revisions cannot substitute a later submittedAt. HOA and neighborhood awards use the persisted agreement actor, creation time and ID. Foreign-manager retries, missing actors and missing times suppress capture. Existing consent-epoch checks prevent retrospective collection. Analytics remains disabled by default; no schema or environment changes.
+
+Acceptance for this bounded change: authoritative identity/time, stable retry identity, no capture before successful business authorization, consent/regrant suppression, and optional analytics outage isolation. Manager independently ran92 focused tests across five files, TypeScript and diff checks successfully. Independent helper/route review found no blocker. Historical draft-created bids may conservatively use an earlier creation timestamp; no historical backfill is attempted. Post-commit nonfinancial capture remains best effort.
+
+Full issue stays open: roster/onboarding and financial hooks, anonymous linkage, dashboard and eventual live reconciliation remain. PostHog provisioning/export is parked by user decision. Next owner: engineering manager for PR/current-head checks, then remaining local integration. Stripe43 stays open and parked for provider sandbox onboarding followed by full service-payment verification. SMS53 remains parked.
+
+
+## Payment outcome hooks — current implementation checkpoint
+
+Active issue57 / PR85, branch `codex/analytics-authoritative-hooks`, integrates released main119e7 via local merge a62688c. Acceptance: verified owned sandbox payment outcomes; frozen original payer and community/request context; original persisted event time; stable economic milestone identity; enqueue/processed-marker atomicity; consent cutoff and epoch suppression; no PII or processor mutations from analytics.
+
+The new finite and recurring hooks measure at most one success and one failure per economic payment/charge, rather than webhook deliveries or recovery attempts. Only exact `payment_intent.succeeded` and `payment_intent.payment_failed` events qualify; requires-action is not failure. Fresh processor ownership/state must agree. A delayed failure whose current intent has recovered is conservatively suppressed, never relabeled success. Earliest **persisted** matching platform-event time prevents known duplicate events from moving a milestone into a later consent epoch; this does not establish the time of a webhook that was never received. Missing/held/unowned context is suppressed. These counts are consented milestones, not an accounting or payment-attempt ledger.
+
+Finite payments retain their existing financial reconciliation and notification transactions. A separate source-locked finalization transaction enqueues analytics and marks the inbox processed together; errors leave the inbox retryable without adding a processor mutation. Recurring outcomes share the existing source-locked financial observation transaction before its processed marker. An analytics database failure can therefore delay inbox completion (and roll back recurring local observation); existing idempotent reconciliation handles retry. The poller does not backfill analytics without a qualifying inbox event. Board awards now reuse the original actor/time helper.
+
+Validation: manager passed 3,843 full regression tests before the final payment test additions, then 212 focused payment/worker/board/bidding tests including the new assertions. Direct Next production build and TypeScript pass. Existing 11 real PostgreSQL analytics lifecycle tests pass separately; new payment rollback/ordering tests use mocked transaction state and do not claim new PostgreSQL financial-lock coverage. Independent reviewer passed 24 new payment tests and found no source blocker; final recurring/worker integration review also found no blockers. No new schema, shared migration, live PostHog configuration or production deployment. Live setup remains parked by user choice; engineering owns remaining local hooks, anonymous linkage, dashboard and eventual consented Stripe/PostHog reconciliation. Issue57 remains open.

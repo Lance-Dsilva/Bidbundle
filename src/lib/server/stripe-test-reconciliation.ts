@@ -5,6 +5,7 @@ import { FINANCIAL_EVENT_TYPES, reconcileStripeFinancialEvent } from "@/lib/serv
 import { db } from "@/lib/server/db";
 import { chargeStripeTestVisit } from "@/lib/server/stripe-test-payments";
 import { refreshStripeTestPayouts } from "@/lib/server/stripe-test-connect";
+import { finalizeFinitePaymentAnalytics } from "@/lib/server/product-analytics-payments";
 
 /** Authenticated job caller only. Inbox processing is retry-safe; event payloads are not trusted state. */
 export async function reconcileStripeTestPayments(limit = 3) {
@@ -33,7 +34,11 @@ export async function reconcileStripeTestPayments(limit = 3) {
       } else {
         if (event.accountId) throw new Error("Unexpected connected payment event");
         const payment = await db.stripeTestPayment.findUnique({ where: { stripePaymentIntentId: event.objectId }, select: { visitId: true } });
-        if (payment) { await chargeStripeTestVisit(payment.visitId); await notifyStripeTestPaymentProblem(payment.visitId); }
+        if (payment) {
+          await chargeStripeTestVisit(payment.visitId); await notifyStripeTestPaymentProblem(payment.visitId);
+          const finalized = await finalizeFinitePaymentAnalytics(event.id, payment.visitId);
+          if (finalized !== null) { result.processed += finalized; continue; }
+        }
       }
       // Unowned sandbox fixtures are harmless; no arbitrary Stripe event can create a payment.
       const updated = await db.stripeTestEvent.updateMany({ where: { id: event.id, processedAt: null }, data: { processedAt: new Date() } });
