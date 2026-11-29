@@ -137,3 +137,10 @@ Added a server-rendered admin-only community view for rolling30-day consented mi
 No PostHog provisioning/activation or schema changes. This partial dashboard does not complete remaining hooks, anonymous linkage, per-request bid comparisons, average savings or actual Stripe/PostHog reconciliation. Existing event indexes do not cover the JSON community/time filter; volume scaling needs an indexed query plan before broad rollout. Dashboard is a current-consent snapshot, not financial accounting or historical cohort measurement.
 
 Validation includes actual PostgreSQL execution with transaction-local temporary synthetic tables in an owned loopback database, proving foreign-community, revoked/missing/wrong-version consent, old epochs, pregrant and future records are excluded. No shared database, real user rows or external analytics service involved.
+## HOA onboarding milestone
+
+The first committed administrator-created HOA profile emits `hoa_onboarding_started` using the saved profile ID and `createdAt`. This measures operational onboarding start, not invited-manager activation. The returned upsert ID must match this call's creation UUID; existing-profile edits and concurrent creation losers do not emit. Properties contain only community ID and administrator role; the acting administrator's current analytics consent applies, never consent inferred for a manager or resident.
+
+Capture remains optional and postcommit: analytics failures cannot fail the profile write, but a process crash can omit the milestone. Disabled configuration, missing/revoked/outdated/later consent and invalid or future persisted timestamps suppress capture. No names, addresses or coordinates are included.
+
+Verification: 104 focused analytics/roster/address/onboarding checks pass, including 14 new tests with the real enqueue/consent helper and mocked database transport. Independent manager source review and 28 onboarding/roster checks pass. These tests do not prove actual PostgreSQL upsert races or live PostHog delivery. No schema or configuration changes; live PostHog remains parked. This is partial #57 progress, not full funnel acceptance.

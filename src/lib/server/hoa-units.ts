@@ -242,6 +242,19 @@ export async function upsertHoaProfile(
         ]
       : []),
   ]);
+  // An administrator creating the HOA profile starts operational onboarding;
+  // this is not evidence that an invited manager has activated their account.
+  // Check the persisted ID, not the earlier existence read: a concurrent upsert
+  // may have created the profile first. Updates must never replay this event.
+  if (profile.id === profileId && profile.communityId === community.id) {
+    await captureProductEvent({
+      userId: actorUserId,
+      event: "hoa_onboarding_started",
+      eventId: profile.id,
+      occurredAt: profile.createdAt,
+      properties: { communityId: profile.communityId, role: "admin" },
+    });
+  }
   return serializeHoaProfile(profile);
 }
 
