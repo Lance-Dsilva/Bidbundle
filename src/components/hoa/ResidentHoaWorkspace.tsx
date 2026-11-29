@@ -1,5 +1,7 @@
 "use client";
 
+import { RequestViewObservation } from "@/components/analytics/RequestViewObservation";
+
 import { VendorReferralForm } from "@/components/vendors/VendorReferralForm";
 
 import { PriceLadder } from "@/components/ui/PriceLadder";
@@ -145,6 +147,7 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
                   !request.participantsLockedAt;
                 return (
                   <article id={`request-${request.id}`} className="scroll-mt-6 rounded-xl border p-4" style={{ borderColor: "var(--line)" }} key={request.id}>
+                    <RequestViewObservation requestId={request.id} />
                     <div className="flex items-start justify-between gap-3">
                       <div>
                         <p className="text-[10px] font-bold uppercase tracking-wide text-[var(--teal-800)]">

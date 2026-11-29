@@ -270,3 +270,9 @@ it("does not capture capped enrollment rolled back after writing participation",
   await expect(confirmEnrollmentBilling("payer", "request", "consent", "seti_owned")).rejects.toThrow("rollback");
   expect(m.captureJoined).not.toHaveBeenCalled();
 });
+describe("join start milestone",()=>{
+ beforeEach(()=>{vi.stubEnv("PRODUCT_ANALYTICS_ENABLED","1");vi.stubEnv("POSTHOG_PROJECT_KEY","phc_fixture");vi.stubEnv("POSTHOG_HOST","https://us.i.posthog.com");m.analyticsConsent.mockResolvedValue({allowed:true,version:"product-analytics-v1",epoch:"grant",grantedAt:new Date("2026-01-01")});});
+ it("captures new committed acceptance even if later processor setup fails",async()=>{m.readConsent.mockResolvedValueOnce(null);m.createSetup.mockRejectedValueOnce(new Error("processor offline"));await expect(startEnrollmentBilling("payer","request","consent",accepted.termsToken)).rejects.toThrow("processor offline");expect(m.analyticsEvent.mock.calls[0][0].create).toMatchObject({event:"join_started",occurredAt:accepted.acceptedAt,properties:{requestId:"request",communityId:"community",role:"homeowner"}});});
+ it("does not count setup retries as new starts",async()=>{await startEnrollmentBilling("payer","request","consent",accepted.termsToken);expect(m.analyticsEvent).not.toHaveBeenCalled();});
+ it("does not capture an acceptance transaction failure",async()=>{m.readConsent.mockResolvedValueOnce(null);m.createConsent.mockRejectedValueOnce(new Error("rollback"));await expect(startEnrollmentBilling("payer","request","consent",accepted.termsToken)).rejects.toThrow("rollback");expect(m.analyticsEvent).not.toHaveBeenCalled();});
+});

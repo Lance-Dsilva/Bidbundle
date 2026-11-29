@@ -1,3 +1,4 @@
+import { captureJoinedProductEvent } from "@/lib/server/product-analytics-enrollment";
 import "server-only";
 import { createHash } from "node:crypto";
 import Stripe from "stripe";
@@ -59,24 +60,27 @@ export async function getEnrollmentBillingOffer(payerId: string, requestId: stri
 }
 export async function startEnrollmentBilling(payerId: string, requestId: string, consentId: string, termsToken: string, savedCardReference?: string, authorize?: EnrollmentAuthorization) {
   const stripe = stripeClient();
-  const consent = await db.$transaction(async tx => {
+  const started = await db.$transaction(async tx => {
     const s = await lockSnapshot(tx, payerId, requestId);
     await authorize?.(tx);
     const existing = await tx.enrollmentBillingConsent.findUnique({ where: { id: consentId } });
     if (existing) {
       if (existing.requestId !== requestId || existing.payerUserId !== payerId || existing.unitId !== s.membership.unitId || existing.revokedAt ||
           existing.termsToken !== termsToken || token(s.immutableTerms, existing.maximumCents) !== termsToken) throw new HoaWorkflowError("Enrollment consent changed. Start again.", 409);
-      return existing;
+      return { consent: existing, created: false, communityId: s.request.communityId };
     }
     if (token(s.immutableTerms, s.commitment.guaranteedPerHomeCents) !== termsToken) throw new HoaWorkflowError("Review the current maximum price before accepting.", 409);
     if (!s.request.stripeTestEnrollmentRequired) {
       if (await tx.hoaRequestParticipation.count({ where: { requestId } })) throw new HoaWorkflowError("This existing request needs manager billing review before card enrollment.", 409);
       await tx.hoaServiceRequest.update({ where: { id: requestId }, data: { stripeTestEnrollmentRequired: true } });
     }
-    return tx.enrollmentBillingConsent.create({ data: { id: consentId, requestId, payerUserId: payerId, unitId: s.membership.unitId!, membershipId: s.membership.id,
+    const createdConsent = await tx.enrollmentBillingConsent.create({ data: { id: consentId, requestId, payerUserId: payerId, unitId: s.membership.unitId!, membershipId: s.membership.id,
       commitmentId: s.commitment.id, providerUserId: s.commitment.providerUserId, maximumCents: s.commitment.guaranteedPerHomeCents,
       currency: "usd", termsVersion: VERSION, termsToken } });
+    return { consent: createdConsent, created: true, communityId: s.request.communityId };
   });
+  const consent = started.consent;
+  if (started.created && consent.id === consentId && consent.payerUserId === payerId && consent.requestId === requestId) await captureProductEvent({userId:payerId,event:"join_started",eventId:`enrollment:${consent.id}`,occurredAt:consent.acceptedAt,properties:{requestId,communityId:started.communityId,role:"homeowner"}});
   let payer = await db.user.findUniqueOrThrow({ where: { id: payerId }, select: { stripeTestCustomerId: true } });
   if (!payer.stripeTestCustomerId) {
     const customer = await stripe.customers.create({}, { idempotencyKey: `bundleen-test-customer:${createHash("sha256").update(JSON.stringify([payerId])).digest("hex")}` });
