@@ -122,3 +122,11 @@ Validation: manager passed 3,843 full regression tests before the final payment 
 The roster import route supplied no occurrence timestamp, so the consent-aware analytics queue correctly suppressed every `hoa_roster_imported` event. The follow-up captures only an actual committed row creation, using the persisted import audit identity/time and its original administrator/community context. Preview, duplicate-only/no-op and failed transactions produce no event. Capture precedes optional geocoding and remains best effort; optional analytics cannot turn a committed import into a reported import failure. No CSV content, address, unit label or resident information enters event properties.
 
 This is independent of PR85's payment/bid/award hooks. It does not enable live analytics or complete the full funnel/dashboard/anonymous-linkage and live reconciliation gates. PostHog setup remains parked by the user's decision.
+
+## Community analytics dashboard
+
+Added a server-rendered admin-only community view for rolling30-day consented milestone counts. Current roster homes are explicitly separate from distinct people per stage; no cohort conversion rate is implied. Uninstrumented stages and disabled/unconfigured measurement show Unavailable, not zero. Stored events must match the selected community, current allowed consent/version/epoch, grant-time cutoff and bounded event time. Only grouped event counts and distinct-person counts leave SQL; no user identifiers/properties are serialized. The existing active-grant administrator page guard runs before any data lookup.
+
+No PostHog provisioning/activation or schema changes. This partial dashboard does not complete remaining hooks, anonymous linkage, per-request bid comparisons, average savings or actual Stripe/PostHog reconciliation. Existing event indexes do not cover the JSON community/time filter; volume scaling needs an indexed query plan before broad rollout. Dashboard is a current-consent snapshot, not financial accounting or historical cohort measurement.
+
+Validation includes actual PostgreSQL execution with transaction-local temporary synthetic tables in an owned loopback database, proving foreign-community, revoked/missing/wrong-version consent, old epochs, pregrant and future records are excluded. No shared database, real user rows or external analytics service involved.

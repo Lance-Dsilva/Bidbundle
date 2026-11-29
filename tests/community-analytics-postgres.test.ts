@@ -1,0 +1,23 @@
+import { afterAll,beforeAll,expect,it,vi } from "vitest";
+import pg from "pg";
+const m=vi.hoisted(()=>({query:vi.fn()}));
+vi.mock("@/lib/server/db",()=>({db:{community:{findUnique:async()=>({name:"Synthetic",_count:{units:10}})},$queryRaw:m.query}}));
+import { getCommunityAnalytics } from "@/lib/server/community-analytics";
+const url=process.env.ANALYTICS_AGGREGATE_TEST_URL;
+let client:pg.Client;
+beforeAll(async()=>{
+ if(!url)return;const u=new URL(url);if(u.hostname!=="127.0.0.1"||u.port!=="53957"||u.pathname!=="/quality_test"||u.username!=="quality_test")throw Error("Owned local fixture required");
+ client=new pg.Client({connectionString:url});await client.connect();await client.query("BEGIN");
+ await client.query('CREATE TEMP TABLE "ProductAnalyticsConsent" ("userId" text,allowed boolean,version text,epoch text,"grantedAt" timestamptz) ON COMMIT DROP');
+ await client.query('CREATE TEMP TABLE "ProductAnalyticsEvent" ("userId" text,event text,properties jsonb,"consentEpoch" text,"occurredAt" timestamptz) ON COMMIT DROP');
+ await client.query(`INSERT INTO "ProductAnalyticsConsent" VALUES ('good',true,'product-analytics-v1','current','2026-11-01'),('revoked',false,'product-analytics-v1','current','2026-11-01'),('oldversion',true,'old','current','2026-11-01')`);
+ const rows=[['good','community1','current','2026-11-10'],['good','community1','current','2026-11-11'],['good','foreign','current','2026-11-10'],['revoked','community1','current','2026-11-10'],['oldversion','community1','current','2026-11-10'],['good','community1','prior','2026-11-10'],['good','community1','current','2026-10-31'],['good','community1','current','2027-01-01'],['missing','community1','current','2026-11-10']];
+ for(const [user,community,epoch,time] of rows)await client.query('INSERT INTO "ProductAnalyticsEvent" VALUES ($1,\'payment_succeeded\',$2,$3,$4)',[user,JSON.stringify({communityId:community}),epoch,time]);
+ m.query.mockImplementation(async(strings:TemplateStringsArray,...values:unknown[])=>{const sql=strings.reduce((s,part,i)=>s+(i?'$'+i:'')+part,'');const result=await client.query(sql,values);return result.rows;});
+ vi.stubEnv("PRODUCT_ANALYTICS_ENABLED","1");vi.stubEnv("POSTHOG_PROJECT_KEY","phc_fixture");vi.stubEnv("POSTHOG_HOST","https://us.i.posthog.com");
+});
+afterAll(async()=>{if(client){await client.query("ROLLBACK");await client.end();}vi.unstubAllEnvs();});
+it.skipIf(!url)("executes the actual scoped consent aggregate in PostgreSQL without counting excluded rows",async()=>{
+ const data=await getCommunityAnalytics("community1",new Date("2026-11-28T12:00:00Z"));expect(data?.metrics.find(m=>m.event==="payment_succeeded")).toMatchObject({events:2,people:1});
+ const foreign=await getCommunityAnalytics("foreign",new Date("2026-11-28T12:00:00Z"));expect(foreign?.metrics.find(m=>m.event==="payment_succeeded")).toMatchObject({events:1,people:1});
+});
