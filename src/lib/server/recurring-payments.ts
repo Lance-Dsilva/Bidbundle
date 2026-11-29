@@ -1,5 +1,9 @@
 import "server-only";
 import Stripe from "stripe";
+import { referralPaymentChargeHold } from "@/lib/server/referral-payment-evidence";
+import { randomUUID } from "node:crypto";
+import { paymentCashCents } from "@/lib/referral-credit-amounts";
+import { reserveReferralCredit, recordReferralPaymentSuccess } from "@/lib/server/referral-credits";
 import type { Prisma, RecurringCharge } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
@@ -47,7 +51,9 @@ export async function prepareRecurringCharge(source: { monthlyBillId: string } |
     const lines=visits.map(v=>({visitId:v.id,localDate:v.occurrence.recurringLocalDate!,...recurringLineEntitlements(v.allocatedVisitCents!,feeBps,community.hoaRevenueShareBps)}));
     const sum=(field:"grossCents"|"feeCents"|"providerCents"|"hoaCents")=>lines.reduce((n,l)=>n+l[field],0);
     if (bill && sum("grossCents")!==bill.amountCents) throw new HoaWorkflowError("Sealed monthly total changed.",409);
-    const charge=await tx.recurringCharge.create({data:{monthlyBillId:bill?.id??null,sourceVisitId:bill?null:sourceVisit!.id,planId:plan.id,subscriptionId:sub.id,agreementId:plan.agreementId,communityId:plan.communityId,payerUserId:sub.payerUserId,providerUserId:plan.providerUserId,unitId:sub.unitId,localMonth:bill?.month??visits[0].recurringMonth!,customerId:sub.customerId,paymentMethodId:sub.paymentMethodId,receiptEmail:sub.receiptEmail,providerAccountId:provider.stripeTestAccountId,termsToken:sub.termsToken,currency:plan.currency,amountCents:sum("grossCents"),platformFeeCents:sum("feeCents"),providerAmountCents:sum("providerCents"),hoaShareCents:sum("hoaCents"),feeBps,hoaBps:community.hoaRevenueShareBps,reconciliationHoldReason:sum("grossCents")<50?"below_minimum":null}});
+    const chargeId=randomUUID();
+    const credit=sum("grossCents")>=50?await reserveReferralCredit(tx,{kind:"recurring",id:chargeId},sub.payerUserId,plan.communityId,sum("grossCents")):null;
+    const charge=await tx.recurringCharge.create({data:{id:chargeId,...(credit?{cashAmountCents:credit.cashCents,referralCreditCents:credit.creditCents}:{}),monthlyBillId:bill?.id??null,sourceVisitId:bill?null:sourceVisit!.id,planId:plan.id,subscriptionId:sub.id,agreementId:plan.agreementId,communityId:plan.communityId,payerUserId:sub.payerUserId,providerUserId:plan.providerUserId,unitId:sub.unitId,localMonth:bill?.month??visits[0].recurringMonth!,customerId:sub.customerId,paymentMethodId:sub.paymentMethodId,receiptEmail:sub.receiptEmail,providerAccountId:provider.stripeTestAccountId,termsToken:sub.termsToken,currency:plan.currency,amountCents:sum("grossCents"),platformFeeCents:sum("feeCents"),providerAmountCents:sum("providerCents"),hoaShareCents:sum("hoaCents"),feeBps,hoaBps:community.hoaRevenueShareBps,reconciliationHoldReason:sum("grossCents")<50?"below_minimum":null}});
     await tx.recurringChargeLine.createMany({data:lines.map(({grossCents,feeCents,providerCents,hoaCents,visitId,localDate})=>({chargeId:charge.id,visitId,localDate,grossCents,feeCents,providerCents,hoaCents}))});
     return charge;
   });
@@ -64,7 +70,7 @@ export async function getRecurringPaymentHistory(actor: string, planId: string) 
   return Promise.all(charges.map(async c=>{
     const lines=await db.recurringChargeLine.findMany({where:{chargeId:c.id},orderBy:{localDate:"asc"}});
     const providerNetCents=provider?lines.reduce((sum,l)=>sum+recurringLineRefundBalance(l,l.refundedCents).providerRemainingCents,0):null;
-    return {id:c.id,planId:c.planId,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,status:c.status,amountCents:c.amountCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&process.env.RECURRING_PLANS==="1"&&process.env.RECURRING_TEST_PAYMENTS==="1"&&process.env.STRIPE_TEST_PAYMENTS==="1"&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
+    return {id:c.id,planId:c.planId,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,status:c.status,amountCents:c.amountCents,cashAmountCents:paymentCashCents(c),referralCreditCents:c.referralCreditCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&process.env.RECURRING_PLANS==="1"&&process.env.RECURRING_TEST_PAYMENTS==="1"&&process.env.STRIPE_TEST_PAYMENTS==="1"&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
   }));
 }
 
@@ -75,7 +81,7 @@ export function recurringTestClient() {
   return new Stripe(key,{timeout:8000,maxNetworkRetries:0});
 }
 export function recurringIntentMatches(intent: Stripe.PaymentIntent, charge: RecurringCharge, methods: string[] = []) {
-  if ((charge.stripePaymentIntentId && intent.id!==charge.stripePaymentIntentId) || intent.livemode!==false || intent.amount!==charge.amountCents || intent.currency!==charge.currency || intent.customer!==charge.customerId || intent.receipt_email!==charge.receiptEmail || intent.metadata.bundleenRecurringChargeId!==charge.id || (intent.payment_method!==charge.paymentMethodId && !methods.includes(String(intent.payment_method)) && !(intent.payment_method===null && intent.status==="requires_payment_method"))) throw new HoaWorkflowError("Recurring processor identity mismatch.",409);
+  if ((charge.stripePaymentIntentId && intent.id!==charge.stripePaymentIntentId) || intent.livemode!==false || intent.amount!==paymentCashCents(charge) || intent.currency!==charge.currency || intent.customer!==charge.customerId || intent.receipt_email!==charge.receiptEmail || intent.metadata.bundleenRecurringChargeId!==charge.id || (intent.payment_method!==charge.paymentMethodId && !methods.includes(String(intent.payment_method)) && !(intent.payment_method===null && intent.status==="requires_payment_method"))) throw new HoaWorkflowError("Recurring processor identity mismatch.",409);
 }
 export async function lockRecurringCharge(tx: Prisma.TransactionClient,id:string) {
   // Every subsequent financial path takes constituent visits before charge.
@@ -90,13 +96,21 @@ function remoteStatus(intent:Stripe.PaymentIntent) {
 export async function recordRecurringIntent(tx:Prisma.TransactionClient,charge:RecurringCharge,intent:Stripe.PaymentIntent) {
   const recoveries=await tx.recurringChargeRecovery.findMany({where:{chargeId:charge.id}});
   recurringIntentMatches(intent,charge,recoveries.map(r=>r.paymentMethodId));
-  return tx.recurringCharge.update({where:{id:charge.id},data:{status:charge.status==="disputed"||charge.reconciliationHoldReason==="processor_dispute"?"disputed":charge.refundedCents===charge.amountCents?"refunded":charge.refundedCents>0?"partially_refunded":remoteStatus(intent),stripeChargeId:typeof intent.latest_charge==="string"?intent.latest_charge:intent.latest_charge?.id??null,failureCode:intent.status==="requires_payment_method"?"payment_failed":null,...(intent.status==="succeeded"&&!charge.paidAt?{paidAt:new Date()}: {})}});
+  const hold=intent.status==="succeeded"?await referralPaymentChargeHold(recurringTestClient(),intent,charge):null;
+  const updated=await tx.recurringCharge.update({where:{id:charge.id},data:{...(hold?{reconciliationHoldReason:hold}:{}),status:charge.status==="disputed"||charge.reconciliationHoldReason==="processor_dispute"?"disputed":charge.refundedCents===charge.amountCents?"refunded":charge.refundedCents>0?"partially_refunded":remoteStatus(intent),stripeChargeId:typeof intent.latest_charge==="string"?intent.latest_charge:intent.latest_charge?.id??null,failureCode:intent.status==="requires_payment_method"?"payment_failed":null,...(intent.status==="succeeded"&&!charge.paidAt?{paidAt:new Date()}: {})}});
+  if(updated.status==="succeeded")await recordReferralPaymentSuccess(tx,{kind:"recurring",id:charge.id});
+  return updated;
 }
 /** No caller may dispatch until the adapter feature gate and all SQL guards are installed. */
 export async function chargeRecurringSource(source:{monthlyBillId:string}|{visitId:string}) {
   const stripe=recurringTestClient();
   let charge=await prepareRecurringCharge(source);
   if (charge.reconciliationHoldReason) throw new HoaWorkflowError("Recurring payment requires billing review.",409);
+  if(paymentCashCents(charge)===0){
+    const {transferRecurringCharge}=await import("@/lib/server/recurring-transfers");
+    await transferRecurringCharge(charge.id);
+    return db.recurringCharge.findUniqueOrThrow({where:{id:charge.id}});
+  }
   if (!charge.stripePaymentIntentId) {
     charge=await db.$transaction(async tx=>{
       const c=await lockRecurringCharge(tx,charge.id);
@@ -106,7 +120,7 @@ export async function chargeRecurringSource(source:{monthlyBillId:string}|{visit
       return c.createAttemptedAt?c:tx.recurringCharge.update({where:{id:c.id},data:{createAttemptedAt:new Date()}});
     });
     if(!charge.stripePaymentIntentId){
-      const intent=await stripe.paymentIntents.create({amount:charge.amountCents,currency:charge.currency,customer:charge.customerId,payment_method:charge.paymentMethodId,receipt_email:charge.receiptEmail,allowed_payment_method_types:["card"],transfer_group:`recurring_${charge.id}`,metadata:{bundleenRecurringChargeId:charge.id}},{idempotencyKey:`recurring_create_${charge.id}`});
+      const intent=await stripe.paymentIntents.create({amount:paymentCashCents(charge),currency:charge.currency,customer:charge.customerId,payment_method:charge.paymentMethodId,receipt_email:charge.receiptEmail,allowed_payment_method_types:["card"],transfer_group:`recurring_${charge.id}`,metadata:{bundleenRecurringChargeId:charge.id}},{idempotencyKey:`recurring_create_${charge.id}`});
       recurringIntentMatches(intent,charge);
       if(intent.status!=="requires_confirmation")throw new HoaWorkflowError("Unexpected unconfirmed recurring intent.",409);
       await db.recurringCharge.updateMany({where:{id:charge.id,stripePaymentIntentId:null},data:{stripePaymentIntentId:intent.id}});
@@ -144,7 +158,7 @@ export async function getRecurringReceipt(actor:string,id:string){
  const c=await db.recurringCharge.findUnique({where:{id}});
  if(!user?.isVerified||!c||c.payerUserId!==actor||!c.stripeChargeId||!c.stripePaymentIntentId)throw new HoaWorkflowError("Receipt not found.",404);
  const charge=await stripe.charges.retrieve(c.stripeChargeId);
- if(charge.id!==c.stripeChargeId||charge.livemode!==false||!charge.paid||charge.payment_intent!==c.stripePaymentIntentId||charge.customer!==c.customerId||charge.amount!==c.amountCents||charge.currency!==c.currency||!charge.receipt_url)throw new HoaWorkflowError("Receipt requires billing review.",409);
+ if(charge.id!==c.stripeChargeId||charge.livemode!==false||!charge.paid||charge.payment_intent!==c.stripePaymentIntentId||charge.customer!==c.customerId||charge.amount!==paymentCashCents(c)||charge.currency!==c.currency||!charge.receipt_url)throw new HoaWorkflowError("Receipt requires billing review.",409);
  let url:URL;try{url=new URL(charge.receipt_url);}catch{throw new HoaWorkflowError("Receipt is unavailable.",409);}
  if(url.protocol!=="https:"||url.hostname!=="pay.stripe.com"||url.port||url.username||url.password||!url.pathname.startsWith("/receipts/"))throw new HoaWorkflowError("Receipt is unavailable.",409);
  const current=await db.user.findUnique({where:{id:actor}});

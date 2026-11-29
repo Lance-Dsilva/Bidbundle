@@ -53,7 +53,7 @@ export async function reconcileStripeTestPayments(limit = 3) {
   if (payments) {
     // Outbox delivery means the command was attempted, not that payment settled.
     // Recover asynchronous processing or a lost webhook from the persisted intent.
-    const pending = await db.stripeTestPayment.findMany({ where: { status: { in: ["pending", "failed", "requires_action"] }, stripePaymentIntentId: { not: null } }, orderBy: { updatedAt: "asc" }, take, select: { visitId: true } });
+    const pending = await db.stripeTestPayment.findMany({ where: { status: { in: ["pending", "failed", "requires_action"] }, OR:[{stripePaymentIntentId: { not: null }},{cashAmountCents:0,referralCreditCents:{gt:0}}] }, orderBy: { updatedAt: "asc" }, take, select: { visitId: true } });
     for (const row of pending) {
       try { await chargeStripeTestVisit(row.visitId); await notifyStripeTestPaymentProblem(row.visitId); result.refreshed += 1; }
       catch { result.failed += 1; }

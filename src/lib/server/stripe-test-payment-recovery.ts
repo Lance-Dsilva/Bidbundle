@@ -1,4 +1,5 @@
 import "server-only";
+import { paymentCashCents } from "@/lib/referral-credit-amounts";
 import Stripe from "stripe";
 import type { Prisma, StripeTestPayment } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
@@ -22,7 +23,7 @@ async function ownedPayment(payerId: string, visitId: string) {
 async function verifiedIntent(stripe: Stripe, payment: StripeTestPayment, reader: Pick<Prisma.TransactionClient, "stripeTestPaymentAttempt"> = db) {
   const intent = await stripe.paymentIntents.retrieve(payment.stripePaymentIntentId!);
   const methods = await reader.stripeTestPaymentAttempt.findMany({ where: { visitId: payment.visitId }, select: { paymentMethodId: true } });
-  if (intent.livemode !== false || intent.id !== payment.stripePaymentIntentId || intent.amount !== payment.amountCents ||
+  if (intent.livemode !== false || intent.id !== payment.stripePaymentIntentId || intent.amount !== paymentCashCents(payment) ||
       intent.currency !== payment.currency || (payment.receiptEmail && intent.receipt_email !== payment.receiptEmail) || intent.customer !== payment.customerId || intent.metadata.bundleenVisitId !== payment.visitId ||
       (intent.payment_method !== payment.paymentMethodId && !methods.some(row => row.paymentMethodId === intent.payment_method) && !(intent.payment_method === null && intent.status === "requires_payment_method"))) {
     throw new HoaWorkflowError("Payment requires billing review.", 409);
@@ -35,7 +36,7 @@ export async function getStripeTestPaymentRecovery(payerId: string, visitId: str
   // Recheck owner/identity immediately before returning a secret, even though
   // immutable payment identity also prevents reassignment at the database layer.
   await ownedPayment(payerId, visitId);
-  return { amountCents: payment.amountCents, currency: payment.currency, status: intent.status,
+  return { amountCents: paymentCashCents(payment), currency: payment.currency, status: intent.status,
     ...(intent.status === "requires_action" && intent.client_secret ? { clientSecret: intent.client_secret } : {}) };
 }
 export async function startStripeTestPaymentRecovery(payerId: string, visitId: string, attemptId: string) {

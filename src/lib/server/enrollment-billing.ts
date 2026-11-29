@@ -111,7 +111,7 @@ export async function startEnrollmentBilling(payerId: string, requestId: string,
   });
   return { clientSecret: setup.client_secret, ...(savedMethodId ? { usingSavedCard: true } : {}) };
 }
-export async function confirmEnrollmentBilling(payerId: string, requestId: string, consentId: string, setupIntentId: string, authorize?: EnrollmentAuthorization) {
+export async function confirmEnrollmentBilling(payerId: string, requestId: string, consentId: string, setupIntentId: string, authorize?: EnrollmentAuthorization, afterFirstJoin?: EnrollmentAuthorization) {
   const stripe = stripeClient();
   const prepared = await db.enrollmentBillingConsent.findUnique({ where: { id: consentId } });
   if (!prepared || prepared.requestId !== requestId || prepared.payerUserId !== payerId || prepared.revokedAt) throw new HoaWorkflowError("Enrollment not found.", 404);
@@ -140,6 +140,9 @@ export async function confirmEnrollmentBilling(payerId: string, requestId: strin
     const data = { response: "joined" as const, userId: payerId, enrollmentConsentId: consentId };
     if (existing) await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data });
     else await tx.hoaRequestParticipation.create({ data: { requestId, unitId: consent.unitId, ...data } });
+    // Already-joined retries returned above; declined homes may make a real new join.
+    // Referral eligibility still requires no previous paid service and never overwrites attribution.
+    await afterFirstJoin?.(tx);
     await notifyPriceLadderUnlock(tx, requestId, s.commitment.guaranteedPerHomeCents);
   });
   return { joined: true };

@@ -1,11 +1,12 @@
 import "server-only";
+import { paymentCashCents } from "@/lib/referral-credit-amounts";
 import { createHash } from "node:crypto";
 import Stripe from "stripe";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { lockRecurringCharge, recurringTestClient, recurringIntentMatches, recordRecurringIntent } from "@/lib/server/recurring-payments";
 import type { Prisma, RecurringCharge } from "@/generated/prisma/client";
-const terms=(c:RecurringCharge)=>createHash("sha256").update(JSON.stringify(["recurring-recovery-exact-v1",c.id,c.payerUserId,c.customerId,c.amountCents,c.currency])).digest("hex");
+const terms=(c:RecurringCharge)=>createHash("sha256").update(JSON.stringify(["recurring-recovery-exact-v1",c.id,c.payerUserId,c.customerId,paymentCashCents(c),c.currency])).digest("hex");
 async function owner(actor:string,id:string){
  const c=await db.recurringCharge.findUnique({where:{id}});const u=await db.user.findUnique({where:{id:actor}});
  if(!u?.isVerified||!c||c.payerUserId!==actor)throw new HoaWorkflowError("Payment not found.",404);
@@ -30,7 +31,7 @@ export async function getRecurringRecovery(actor:string,id:string){
   recurringIntentMatches(intent,c,attempts.map(a=>a.paymentMethodId));
   const current=await lockedOwner(tx,actor,id);
   await recordRecurringIntent(tx,current,intent);
-  return {id,amountCents:c.amountCents,currency:c.currency,termsToken:terms(c),status:current.reconciliationHoldReason?"billing_review":blocked(current)?current.status:intent.status,clientSecret:intent.status==="requires_action"&&!blocked(current)?intent.client_secret:null};
+  return {id,amountCents:paymentCashCents(c),currency:c.currency,termsToken:terms(c),status:current.reconciliationHoldReason?"billing_review":blocked(current)?current.status:intent.status,clientSecret:intent.status==="requires_action"&&!blocked(current)?intent.client_secret:null};
  },{timeout:20000});
 }
 export async function startRecurringRecoveryCard(actor:string,id:string){
@@ -69,7 +70,7 @@ export async function startRecurringRecoveryCard(actor:string,id:string){
   const latest=await tx.recurringChargeRecovery.findFirst({where:{chargeId:id},orderBy:{sequence:"desc"}});
   if((latest?.sequence??0)+1!==reserved.sequence)throw new HoaWorkflowError("Recovery setup is stale.",409);
   await tx.recurringRecoverySetup.update({where:{id:reserved.id},data:{setupIntentId:setup!.id}});
-  return {clientSecret:setup!.client_secret,termsToken:terms(current),amountCents:current.amountCents,currency:current.currency};
+  return {clientSecret:setup!.client_secret,termsToken:terms(current),amountCents:paymentCashCents(current),currency:current.currency};
  });
 }
 export async function retryRecurringPayment(actor:string,id:string,input:{setupIntentId:string;accepted:boolean;termsToken:string}){
