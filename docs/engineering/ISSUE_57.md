@@ -122,3 +122,11 @@ Validation: manager passed 3,843 full regression tests before the final payment 
 The roster import route supplied no occurrence timestamp, so the consent-aware analytics queue correctly suppressed every `hoa_roster_imported` event. The follow-up captures only an actual committed row creation, using the persisted import audit identity/time and its original administrator/community context. Preview, duplicate-only/no-op and failed transactions produce no event. Capture precedes optional geocoding and remains best effort; optional analytics cannot turn a committed import into a reported import failure. No CSV content, address, unit label or resident information enters event properties.
 
 This is independent of PR85's payment/bid/award hooks. It does not enable live analytics or complete the full funnel/dashboard/anonymous-linkage and live reconciliation gates. PostHog setup remains parked by the user's decision.
+
+## Provider verification milestone
+
+The administrator credential-review flow now captures `provider_verified` only after a committed review of a previously incomplete credential pair. It re-reads the exact saved profile version, requires both current approved matching documents and provider ownership/role, and uses the later persisted credential verification timestamp. Repeated capture of the same pair has the same event identity. Status-only changes, already-verified edits, failed transactions and stale/partial/expired evidence do not produce a milestone. Consent belongs to the provider, never the reviewing administrator. Properties contain only the provider role; no document, licence, insurance, email or review-note values are exported.
+
+This remains best-effort postcommit measurement: a crash or intervening profile edit can omit a milestone. It does not reconstruct historical verification or imply account/payout activation. Live PostHog remains off/parked; other hooks, anonymous linkage, funnel dashboard and actual Stripe/PostHog reconciliation remain outstanding. No schema or environment change.
+
+Validation: 4,020 combined regression tests pass; independent reviewer ran61 focused provider/analytics checks and found no blocker. TypeScript passed. Database transport and transactions are mocked in these tests; no real PostgreSQL review-to-event transaction or live PostHog delivery is claimed.
