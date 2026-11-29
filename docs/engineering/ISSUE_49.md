@@ -1,6 +1,6 @@
 # Issue 49: provider-backed price ladder
 
-Status: draft; implementation and local verification complete for the administrator-nominated provider pilot. Not resolved; public-share/payment integration and live acceptance gates remain.
+Status: core implementation integrated into released main. Issue remains open for signed-in/live payment acceptance; the current follow-up corrects closed-enrollment price presentation.
 
 The owner chose enrollment only after a provider commits to a maximum price that can fall as more homes join. Tier prices are integer USD cents per home for the complete service term, not per visit. Agreement total is per-home amount multiplied by locked homes. Issue 43 must allocate this exact total across visits without a second occurrence multiplier.
 
@@ -31,3 +31,9 @@ The owner chose enrollment only after a provider commits to a maximum price that
 - Named providers author and accept tiers in My bids. Administrator nomination remains the pilot selection workflow.
 - Reconcile integration with PRs 71–73: schema additions and hoa-market award sections overlap. Migration replaces the older bid-mutation function; preserve newer guards while integrating.
 - No shared database migration, merge or deployment performed. Keep issue open until all acceptance gates pass.
+
+## Closed-enrollment presentation follow-up
+
+Signed-in resident, neighborhood and HOA manager cards previously reused the enrollment ladder after closing, including messages promising another discount when more homes join. The follow-up treats closed/locked/expired requests as read-only pricing history, retaining accepted tiers and protected full-term pricing without implying enrollment or a charge occurred. Open enrollment retains progress messaging. Financial calculations and award/enrollment authorization are unchanged.
+
+The earlier integration and product-decision blockers above are historical: the owner chose a provider-backed maximum before enrollment, and the core code plus public sharing is now integrated. Do not ask for that decision again. Actual sandbox charge verification and signed-in live acceptance still require evidence before closing #49.
