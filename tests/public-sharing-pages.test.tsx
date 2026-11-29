@@ -1,3 +1,4 @@
+vi.mock("@/components/analytics/AnonymousObservation",()=>({AnonymousObservation:()=>null}));
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PublicRequestSummary } from "@/lib/server/public-request-sharing";

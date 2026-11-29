@@ -1,10 +1,10 @@
 import "server-only";
 import { db } from "@/lib/server/db";
 import { analyticsConfig } from "@/lib/server/product-analytics";
-import { ANALYTICS_CONSENT_VERSION } from "@/lib/analytics/events";
+import { currentAnalyticsConsentSql } from "@/lib/server/analytics-provenance";
 
 export const COMMUNITY_METRICS = [
-  ["invite_opened", "Signed-in invitation opened", true], ["request_viewed", "Request viewed", true],
+  ["invite_opened", "Consented invitation opened", true], ["request_viewed", "Request viewed", true],
   ["join_started", "Join started", true], ["card_saved", "Card saved", true],
   ["joined", "Joined", true], ["visit_completed", "Visit completed", true],
   ["payment_succeeded", "Payment succeeded", true], ["payment_failed", "Payment failed", true],
@@ -25,25 +25,21 @@ export async function getCommunityAnalytics(communityId: string, now = new Date(
     SELECT e.event, count(*) AS events, count(DISTINCT e."userId") AS people
     FROM "ProductAnalyticsEvent" e JOIN "ProductAnalyticsConsent" c ON c."userId"=e."userId"
     WHERE e.properties->>'communityId'=${communityId}
-      AND c.allowed=true AND c.version=${ANALYTICS_CONSENT_VERSION}
-      AND c.epoch=e."consentEpoch" AND e."occurredAt">=c."grantedAt"
+      AND ${currentAnalyticsConsentSql(now)}
       AND e."occurredAt">=${since} AND e."occurredAt"<=${now}
     GROUP BY e.event` : [];
   const bids = enabled ? await db.$queryRaw<Array<{ requestId: string; bids: bigint; providers: bigint }>>`
     SELECT e.properties->>'requestId' AS "requestId", count(*) AS bids, count(DISTINCT e."userId") AS providers
     FROM "ProductAnalyticsEvent" e JOIN "ProductAnalyticsConsent" c ON c."userId"=e."userId"
     WHERE e.event='bid_submitted' AND e.properties->>'communityId'=${communityId}
-      AND e.properties->>'requestId' IS NOT NULL AND c.allowed=true
-      AND c.version=${ANALYTICS_CONSENT_VERSION} AND c.epoch=e."consentEpoch"
-      AND e."occurredAt">=c."grantedAt" AND e."occurredAt">=${since} AND e."occurredAt"<=${now}
+      AND e.properties->>'requestId' IS NOT NULL AND ${currentAnalyticsConsentSql(now)} AND e."occurredAt">=${since} AND e."occurredAt"<=${now}
     GROUP BY e.properties->>'requestId' ORDER BY count(*) DESC, e.properties->>'requestId' LIMIT 100` : [];
   const cohortRows = enabled ? await db.$queryRaw<Array<{ invited:bigint; viewed:bigint; joined:bigint; paid:bigint }>>`
     WITH eligible AS (
       SELECT e."userId",e.event,e."occurredAt",e.properties->>'requestId' AS "requestId"
       FROM "ProductAnalyticsEvent" e JOIN "ProductAnalyticsConsent" c ON c."userId"=e."userId"
       WHERE e.properties->>'communityId'=${communityId} AND e.properties->>'role'='homeowner'
-        AND c.allowed=true AND c.version=${ANALYTICS_CONSENT_VERSION} AND c.epoch=e."consentEpoch"
-        AND e."occurredAt">=c."grantedAt" AND e."occurredAt">=${since} AND e."occurredAt"<=${now}
+        AND ${currentAnalyticsConsentSql(now)} AND e."occurredAt">=${since} AND e."occurredAt"<=${now}
     ), invited AS (
       SELECT "userId",min("occurredAt") AS at FROM eligible WHERE event='invite_opened' GROUP BY "userId"
     ), viewed AS (

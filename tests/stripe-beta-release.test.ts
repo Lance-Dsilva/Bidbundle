@@ -133,7 +133,8 @@ const finite72Hash='e77114048c67c0d6ec3eb89d4de153c92f04b4bf29b96b14b85df8d0bc73
 const finiteRedoMigration='20261128010000_finite_quality_redo_sequence';
 async function finiteRedoReleaseFixture(applied:71|72){
  const f=await boardTransitionFixture();
- f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
+ // Historical release72 fixture remains pinned while later migrations append.
+ f.manifest=new Map([...await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname)].filter(([name])=>name<=finiteRedoMigration));
  const digest=createHash('sha256').update(JSON.stringify([...f.manifest].sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
  expect(digest).toBe(finite72Hash);
  f.data.history=[...f.manifest].filter(([name])=>applied===72||name!==finiteRedoMigration).map(([migration_name,checksum])=>({migration_name,checksum:migration_name==='20260812120000_community_roles_admin_portal'?'ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215e435389':checksum,finished_at:new Date()}));

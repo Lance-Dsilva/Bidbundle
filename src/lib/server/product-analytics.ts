@@ -1,4 +1,5 @@
 import "server-only";
+import { currentAnalyticsConsentSql } from "@/lib/server/analytics-provenance";
 import { createHash, randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
@@ -86,16 +87,23 @@ export async function deliverProductAnalytics(limit = 10): Promise<{ delivered: 
   const result = { delivered: 0, suppressed: 0, failed: 0 };
   const config = analyticsConfig();
   if (!config) return result;
-  const rows = await db.productAnalyticsEvent.findMany({ where: { deliveredAt: null, nextAttemptAt: { lte: new Date() } }, orderBy: { occurredAt: "asc" }, take: Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 10) : 1, select: { id: true, userId: true } });
+  const rows = await db.productAnalyticsEvent.findMany({ where: { deliveredAt: null, nextAttemptAt: { lte: new Date() } }, orderBy: { occurredAt: "asc" }, take: Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 10) : 1, select: { id: true, userId: true, originAnonymousEventId: true } });
   for (const candidate of rows) {
     await db.$transaction(async (tx) => {
       // Same lock order as consent update/delete prevents deadlocks.
       await tx.$queryRaw`SELECT "userId" FROM "ProductAnalyticsConsent" WHERE "userId" = ${candidate.userId} FOR UPDATE`;
+      // Source withdrawal and delivery serialize before the destination lock.
+      if (candidate.originAnonymousEventId) await tx.$queryRaw`SELECT s.id FROM "AnonymousAnalyticsConsent" s
+        JOIN "AnonymousAnalyticsEvent" a ON a."consentId"=s.id WHERE a.id=${candidate.originAnonymousEventId} FOR UPDATE OF s`;
       await tx.$queryRaw`SELECT "id" FROM "ProductAnalyticsEvent" WHERE "id" = ${candidate.id} FOR UPDATE`;
       const row = await tx.productAnalyticsEvent.findUnique({ where: { id: candidate.id } });
       if (!row || row.deliveredAt || row.nextAttemptAt > new Date()) return;
       const consent = await tx.productAnalyticsConsent.findUnique({ where: { userId: row.userId } });
-      if (!consent?.allowed || consent.version !== ANALYTICS_CONSENT_VERSION || consent.epoch !== row.consentEpoch || row.occurredAt < consent.grantedAt) {
+      const linkedProof = row.originAnonymousEventId ? await tx.$queryRaw<Array<{id:string}>>`
+        SELECT e.id FROM "ProductAnalyticsEvent" e JOIN "ProductAnalyticsConsent" c ON c."userId"=e."userId"
+        WHERE e.id=${row.id} AND ${currentAnalyticsConsentSql(new Date())}` : null;
+      if (!consent?.allowed || consent.version !== ANALYTICS_CONSENT_VERSION || consent.epoch !== row.consentEpoch ||
+          (row.originAnonymousEventId ? !linkedProof?.length : row.occurredAt < consent.grantedAt)) {
         await tx.productAnalyticsEvent.delete({ where: { id: row.id } }); result.suppressed++; return;
       }
       try {

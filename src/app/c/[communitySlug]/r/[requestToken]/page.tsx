@@ -1,3 +1,4 @@
+import { AnonymousObservation } from "@/components/analytics/AnonymousObservation";
 import { ServiceGuarantee } from "@/components/sharing/ServiceGuarantee";
 import { StartSharedEnrollment } from "@/components/sharing/StartSharedEnrollment";
 import type { Metadata } from "next";
@@ -22,6 +23,7 @@ export default async function RequestSharePage({ params }: Props) {
     <p className="mt-4 text-slate-600">{request.providerName ? `Awarded provider: ${request.providerName}` : `${request.verifiedBidders} verified ${request.verifiedBidders === 1 ? "provider" : "providers"} bidding`}</p>
     {request.priceLadder && <div className="mt-6">{request.enrollmentAvailability === "open" ? <PriceLadder tiers={request.priceLadder.tiers} joinedHomes={request.joinedHomes} guaranteedPerHomeCents={request.priceLadder.guaranteedPerHomeCents} /> : <section aria-label="Provider-accepted pricing" className="rounded-xl border border-teal-200 bg-teal-50 p-4 text-sm text-slate-800"><h2 className="font-semibold">Provider-accepted pricing</h2><ol className="my-3 space-y-2">{request.priceLadder.tiers.map(tier => <li key={tier.minHomes}>{tier.minHomes}+ {tier.minHomes === 1 ? "home" : "homes"}: {new Intl.NumberFormat("en-US", { style: "currency", currency: "usd" }).format(tier.perHomeCents / 100)} per home for the full service term</li>)}</ol><p className="mt-2 font-semibold">Protected group price: {new Intl.NumberFormat("en-US", { style: "currency", currency: "usd" }).format(request.priceLadder.guaranteedPerHomeCents / 100)} per home for the full service term.</p><p className="mt-2">These are the accepted service prices. Enrollment availability is shown below.</p></section>}</div>}
     <section className="mt-8 rounded-2xl bg-teal-50 p-6"><h2 className="text-lg font-semibold">{availability.title}</h2><p className="mt-2">{availability.message}</p>{request.enrollmentAvailability === "open" && <StartSharedEnrollment communityToken={communitySlug} requestToken={requestToken} />}<Link href="/app/homeowner/community" className="mt-4 block text-sm font-semibold text-teal-700 underline">Already joined? View your community services</Link></section>
+    <AnonymousObservation context={{kind:"request",communityToken:communitySlug,requestToken}} />
     <ServiceGuarantee />
     <p className="mt-6 text-sm text-slate-600">This page shows totals only. It does not list residents, home addresses or private service instructions.</p>
   </main>;

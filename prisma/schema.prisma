@@ -2796,9 +2796,12 @@ model ProductAnalyticsConsent {
   version String
   updatedAt DateTime @updatedAt
   events ProductAnalyticsEvent[]
+  anonymousSources AnonymousAnalyticsConsent[]
 }
 
 model ProductAnalyticsEvent {
+  originAnonymousEventId String? @unique
+  originAnonymousEvent AnonymousAnalyticsEvent? @relation(fields: [originAnonymousEventId], references: [id], onDelete: Cascade)
   consentEpoch String
   id String @id
   userId String
@@ -3339,4 +3342,38 @@ model RecurringFinancialObservation {
   holdReason String?
   observedAt DateTime @default(now())
   @@index([chargeId, observedAt])
+}
+
+/// Explicit, first-party opt-in only. The bearer value is never stored.
+model AnonymousAnalyticsConsent {
+  id String @id @default(uuid())
+  tokenHash String @unique
+  epoch String @default(uuid())
+  version String
+  allowed Boolean @default(true)
+  grantedAt DateTime @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+  linkedUserId String?
+  linkedAccount ProductAnalyticsConsent? @relation(fields: [linkedUserId], references: [userId], onDelete: Cascade)
+  linkedAccountEpoch String?
+  linkedAt DateTime?
+  linkVersion String?
+  events AnonymousAnalyticsEvent[]
+  @@index([linkedUserId])
+}
+
+/// Local-only observations until a separate, explicit account-link action.
+model AnonymousAnalyticsEvent {
+  id String @id
+  consentId String
+  consent AnonymousAnalyticsConsent @relation(fields: [consentId], references: [id], onDelete: Cascade)
+  consentEpoch String
+  event String
+  communityId String
+  requestId String?
+  invitationId String?
+  occurredAt DateTime @default(now())
+  destination ProductAnalyticsEvent?
+  @@index([consentId])
 }

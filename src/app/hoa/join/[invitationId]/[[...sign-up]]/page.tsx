@@ -1,3 +1,4 @@
+import { AnonymousObservation } from "@/components/analytics/AnonymousObservation";
 import { InvitationOpenObservation } from "@/components/analytics/InvitationOpenObservation";
 import { SignUp } from "@clerk/nextjs";
 
@@ -28,7 +29,7 @@ export default async function HoaInvitationPage({ params }: PageProps) {
 
   return (
     <div className="signup-layout bg-white">
-      {usable && <InvitationOpenObservation invitationId={invitationId} />}
+      {usable && <><InvitationOpenObservation invitationId={invitationId} /><AnonymousObservation context={{kind:"invitation",invitationId}} /></>}
       <AuthShowcase
         testimonial={{
           quote: "One verified invitation connects you to your HOA's services, requests, and monthly surveys.",
