@@ -170,3 +170,32 @@ it('rejects checksum drift in the additive finite redo migration before catalog 
  f.data.history.find(row=>row.migration_name===finiteRedoMigration)!.checksum='0'.repeat(64);
  await expect(verifyStripeBetaRelease(f)).rejects.toThrow('history');expect(f.collectCommunitySchema).not.toHaveBeenCalled();
 });
+
+const combined79Hash='8861c2c52c3c1cc3e699a4a84f4fb15e0218282a5ca94a26cef95b4619f16368';
+async function combinedReleaseFixture(applied:72|79,legacy=true){
+ const f=await finiteRedoReleaseFixture(72);
+ f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
+ expect(f.manifest.size).toBe(79);
+ expect(createHash('sha256').update(JSON.stringify([...f.manifest].sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex')).toBe(combined79Hash);
+ if(applied===79)f.data.history=[...f.manifest].map(([migration_name,checksum])=>({migration_name,checksum:legacy&&migration_name==='20260812120000_community_roles_admin_portal'?'ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215e435389':checksum,finished_at:new Date()}));
+ f.collectCommunitySchema.mockResolvedValue(structuredClone(f.references.find((r:{historySha256:string})=>r.historySha256===(applied===72?finite72Hash:combined79Hash))?.schema));
+ return f;
+}
+it('accepts only the reviewed applied72 catalog before seven append-only migrations',async()=>{
+ const f=await combinedReleaseFixture(72);expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:72,pending:7});expect(f.collectCommunitySchema).toHaveBeenCalledOnce();
+});
+it.each([true,false])('requires the exact79 scoped catalog after migration for legacy=%s',async legacy=>{
+ const f=await combinedReleaseFixture(79,legacy);expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:79,pending:0});expect(f.collectCommunitySchema).toHaveBeenCalledOnce();
+});
+it.each(['missing','duplicate','wrong-catalog','drift'] as const)('rejects %s exact79 reference or actual catalog',async kind=>{
+ const f=await combinedReleaseFixture(79,false);const target=f.references.find((r:{historySha256:string})=>r.historySha256===combined79Hash);
+ if(kind==='missing')f.references=f.references.filter((r:{historySha256:string})=>r.historySha256!==combined79Hash);
+ if(kind==='duplicate')f.references.push(structuredClone(target));
+ if(kind==='wrong-catalog')f.collectCommunitySchema.mockResolvedValue(structuredClone(f.references.find((r:{historySha256:string})=>r.historySha256===main68Hash).schema));
+ if(kind==='drift'){const schema=structuredClone(target.schema);schema.categories.columns.sha256='drift';f.collectCommunitySchema.mockResolvedValue(schema);}
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow(kind==='missing'||kind==='duplicate'?'unique approved':'does not match');
+});
+it('rejects a changed referral migration checksum before postflight catalog access',async()=>{
+ const f=await combinedReleaseFixture(79);f.data.history.find((r:{migration_name:string})=>r.migration_name==='20261129010000_neighbor_referral_ledger')!.checksum='0'.repeat(64);
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('incompatible');expect(f.collectCommunitySchema).not.toHaveBeenCalled();
+});
