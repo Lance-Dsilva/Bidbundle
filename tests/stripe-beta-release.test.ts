@@ -199,3 +199,12 @@ it('rejects a changed referral migration checksum before postflight catalog acce
  const f=await combinedReleaseFixture(79);f.data.history.find((r:{migration_name:string})=>r.migration_name==='20261129010000_neighbor_referral_ledger')!.checksum='0'.repeat(64);
  await expect(verifyStripeBetaRelease(f)).rejects.toThrow('incompatible');expect(f.collectCommunitySchema).not.toHaveBeenCalled();
 });
+
+it('pins release79 catalog generation to the already approved release72 PostgreSQL environment',async()=>{
+ const refs=JSON.parse(await readFile(new URL('../scripts/community-schema-references.json',import.meta.url),'utf8'));
+ const source=refs.find((r:{historySha256:string})=>r.historySha256===finite72Hash);
+ const target=refs.find((r:{historySha256:string})=>r.historySha256===combined79Hash);
+ // A fresh schema from another PostgreSQL major/locale is not a production reference.
+ expect(target.schema.categories.environment).toEqual(source.schema.categories.environment);
+ expect(target.schema.scopeSha256).toBe(source.schema.scopeSha256);
+});
