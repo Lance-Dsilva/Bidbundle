@@ -1,5 +1,6 @@
 import Stripe from "stripe";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+vi.mock("@/lib/server/referral-credits",()=>({reserveReferralCredit:vi.fn().mockResolvedValue(null),recordReferralPaymentSuccess:vi.fn(),recordReferralPaymentRefund:vi.fn()}));
 const m = vi.hoisted(() => ({ attempts: vi.fn(), provider: vi.fn(), read: vi.fn(), update: vi.fn(), updateMany: vi.fn(), consent: vi.fn(), visit: vi.fn(), create: vi.fn(), retrieve: vi.fn(), confirm: vi.fn(), raw: vi.fn() }));
 vi.mock("stripe", () => ({ default: class { static errors = { StripeCardError: class extends Error {} }; paymentIntents = { create: m.create, retrieve: m.retrieve, confirm: m.confirm }; } }));
 vi.mock("@/lib/server/db", () => {

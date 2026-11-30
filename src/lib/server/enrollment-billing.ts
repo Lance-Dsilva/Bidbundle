@@ -1,9 +1,12 @@
+import { captureTierUnlocks } from "@/lib/server/product-analytics-tiers";
+import { captureJoinedProductEvent } from "@/lib/server/product-analytics-enrollment";
 import "server-only";
 import { createHash } from "node:crypto";
 import Stripe from "stripe";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
+import { captureProductEvent } from "@/lib/server/product-analytics";
 import { notifyPriceLadderUnlock } from "@/lib/server/price-ladder";
 export type EnrollmentAuthorization = (tx: Prisma.TransactionClient) => Promise<void>;
 const VERSION = "capped-completed-visit-v1";
@@ -58,24 +61,27 @@ export async function getEnrollmentBillingOffer(payerId: string, requestId: stri
 }
 export async function startEnrollmentBilling(payerId: string, requestId: string, consentId: string, termsToken: string, savedCardReference?: string, authorize?: EnrollmentAuthorization) {
   const stripe = stripeClient();
-  const consent = await db.$transaction(async tx => {
+  const started = await db.$transaction(async tx => {
     const s = await lockSnapshot(tx, payerId, requestId);
     await authorize?.(tx);
     const existing = await tx.enrollmentBillingConsent.findUnique({ where: { id: consentId } });
     if (existing) {
       if (existing.requestId !== requestId || existing.payerUserId !== payerId || existing.unitId !== s.membership.unitId || existing.revokedAt ||
           existing.termsToken !== termsToken || token(s.immutableTerms, existing.maximumCents) !== termsToken) throw new HoaWorkflowError("Enrollment consent changed. Start again.", 409);
-      return existing;
+      return { consent: existing, created: false, communityId: s.request.communityId };
     }
     if (token(s.immutableTerms, s.commitment.guaranteedPerHomeCents) !== termsToken) throw new HoaWorkflowError("Review the current maximum price before accepting.", 409);
     if (!s.request.stripeTestEnrollmentRequired) {
       if (await tx.hoaRequestParticipation.count({ where: { requestId } })) throw new HoaWorkflowError("This existing request needs manager billing review before card enrollment.", 409);
       await tx.hoaServiceRequest.update({ where: { id: requestId }, data: { stripeTestEnrollmentRequired: true } });
     }
-    return tx.enrollmentBillingConsent.create({ data: { id: consentId, requestId, payerUserId: payerId, unitId: s.membership.unitId!, membershipId: s.membership.id,
+    const createdConsent = await tx.enrollmentBillingConsent.create({ data: { id: consentId, requestId, payerUserId: payerId, unitId: s.membership.unitId!, membershipId: s.membership.id,
       commitmentId: s.commitment.id, providerUserId: s.commitment.providerUserId, maximumCents: s.commitment.guaranteedPerHomeCents,
       currency: "usd", termsVersion: VERSION, termsToken } });
+    return { consent: createdConsent, created: true, communityId: s.request.communityId };
   });
+  const consent = started.consent;
+  if (started.created && consent.id === consentId && consent.payerUserId === payerId && consent.requestId === requestId) await captureProductEvent({userId:payerId,event:"join_started",eventId:`enrollment:${consent.id}`,occurredAt:consent.acceptedAt,properties:{requestId,communityId:started.communityId,role:"homeowner"}});
   let payer = await db.user.findUniqueOrThrow({ where: { id: payerId }, select: { stripeTestCustomerId: true } });
   if (!payer.stripeTestCustomerId) {
     const customer = await stripe.customers.create({}, { idempotencyKey: `bundleen-test-customer:${createHash("sha256").update(JSON.stringify([payerId])).digest("hex")}` });
@@ -111,7 +117,7 @@ export async function startEnrollmentBilling(payerId: string, requestId: string,
   });
   return { clientSecret: setup.client_secret, ...(savedMethodId ? { usingSavedCard: true } : {}) };
 }
-export async function confirmEnrollmentBilling(payerId: string, requestId: string, consentId: string, setupIntentId: string, authorize?: EnrollmentAuthorization) {
+export async function confirmEnrollmentBilling(payerId: string, requestId: string, consentId: string, setupIntentId: string, authorize?: EnrollmentAuthorization, afterFirstJoin?: EnrollmentAuthorization) {
   const stripe = stripeClient();
   const prepared = await db.enrollmentBillingConsent.findUnique({ where: { id: consentId } });
   if (!prepared || prepared.requestId !== requestId || prepared.payerUserId !== payerId || prepared.revokedAt) throw new HoaWorkflowError("Enrollment not found.", 404);
@@ -119,7 +125,7 @@ export async function confirmEnrollmentBilling(payerId: string, requestId: strin
   const card = setup.payment_method;
   if (setup.livemode !== false || setup.status !== "succeeded" || setup.metadata?.bundleenEnrollmentConsentId !== consentId || setup.metadata.bundleenTermsToken !== prepared.termsToken ||
       !card || typeof card === "string" || card.livemode !== false || !card.card || setup.customer !== card.customer) throw new HoaWorkflowError("A verified sandbox card is required.", 409);
-  await db.$transaction(async tx => {
+  const saved = await db.$transaction(async tx => {
     const s = await lockSnapshot(tx, payerId, requestId, false);
     await authorize?.(tx);
     await tx.$queryRaw`SELECT "id" FROM "EnrollmentBillingConsent" WHERE "id"=${consentId} FOR UPDATE`;
@@ -136,11 +142,26 @@ export async function confirmEnrollmentBilling(payerId: string, requestId: strin
         (s.request.enrollmentClosesAt && s.request.enrollmentClosesAt <= new Date())) throw new HoaWorkflowError("Sign-ups for this request have closed or locked.", 409);
     if (s.request.maxHomes != null && await tx.hoaRequestParticipation.count({ where: { requestId, response: "joined" } }) >= s.request.maxHomes) throw new HoaWorkflowError("This service has reached its maximum number of homes.", 409);
     if (consent.card && consent.card.setupIntentId !== setupIntentId) throw new HoaWorkflowError("A different card is already bound to this consent.", 409);
-    if (!consent.card) await tx.enrollmentBillingCard.create({ data: { consentId, customerId: card.customer as string, paymentMethodId: card.id, setupIntentId, brand: card.card!.brand, last4: card.card!.last4 } });
+    const createdCard = !consent.card ? await tx.enrollmentBillingCard.create({ data: { consentId, customerId: card.customer as string, paymentMethodId: card.id, setupIntentId, brand: card.card!.brand, last4: card.card!.last4 } }) : null;
     const data = { response: "joined" as const, userId: payerId, enrollmentConsentId: consentId };
-    if (existing) await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data });
-    else await tx.hoaRequestParticipation.create({ data: { requestId, unitId: consent.unitId, ...data } });
-    await notifyPriceLadderUnlock(tx, requestId, s.commitment.guaranteedPerHomeCents);
+    const participation = existing
+      ? await tx.hoaRequestParticipation.update({ where: { id: existing.id }, data })
+      : await tx.hoaRequestParticipation.create({ data: { requestId, unitId: consent.unitId, ...data } });
+    // Referral attribution belongs to the same committed join, before optional analytics.
+    await afterFirstJoin?.(tx);
+    const tierEvidence = await notifyPriceLadderUnlock(tx, requestId, s.commitment.guaranteedPerHomeCents);
+    return { card: createdCard, participation, tierEvidence, communityId: s.request.communityId };
   });
+  // Measure only a newly committed enrollment-card binding, not a setup intent
+  // request or an unbound webhook. Identical confirmations do not refresh time.
+  if (saved?.card && saved.card.consentId === consentId && saved.card.setupIntentId === setupIntentId) {
+    await captureProductEvent({
+      userId: payerId, event: "card_saved", eventId: `enrollment:${saved.card.consentId}`,
+      occurredAt: saved.card.verifiedAt,
+      properties: { requestId, communityId: saved.communityId, role: "homeowner" },
+    });
+  }
+  await captureTierUnlocks(saved?.tierEvidence);
+  if (saved) await captureJoinedProductEvent(payerId, requestId, saved.communityId, saved.participation);
   return { joined: true };
 }

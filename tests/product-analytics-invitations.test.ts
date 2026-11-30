@@ -1,0 +1,16 @@
+import {afterEach,beforeEach,expect,it,vi} from "vitest";
+const m=vi.hoisted(()=>({auth:vi.fn(),current:vi.fn(),user:vi.fn(),invite:vi.fn(),capture:vi.fn(),config:vi.fn(),consent:vi.fn(),event:vi.fn()}));
+vi.mock("@clerk/nextjs/server",()=>({auth:m.auth,currentUser:m.current}));
+vi.mock("@/lib/server/db",()=>({db:{user:{findUnique:m.user},communityInvitation:{findUnique:m.invite},$transaction:async(fn:(tx:unknown)=>unknown)=>fn({$queryRaw:vi.fn(),productAnalyticsConsent:{findUnique:m.consent},productAnalyticsEvent:{upsert:m.event}})}}));
+vi.mock("@/lib/server/product-analytics",()=>({captureProductEvent:m.capture,analyticsConfig:m.config}));
+import {captureInvitationOpen} from "@/lib/server/product-analytics-invitations";
+const invite={id:"invite",email:"private@example.test",role:"homeowner",status:"pending",revokedAt:null,expiresAt:null,communityId:"community",community:{type:"hoa",status:"active"}};
+beforeEach(()=>{vi.resetAllMocks();m.config.mockReturnValue({});m.auth.mockResolvedValue({userId:"clerk"});m.current.mockResolvedValue({id:"clerk",primaryEmailAddressId:"email",emailAddresses:[{id:"email",emailAddress:invite.email,verification:{status:"verified"}}]});m.user.mockResolvedValue({id:"resident",role:"homeowner"});m.invite.mockResolvedValue(invite);});
+it("emits only safe community properties with stable per-invitation identity",async()=>{await captureInvitationOpen("invite");expect(m.capture).toHaveBeenCalledWith(expect.objectContaining({userId:"resident",event:"invite_opened",eventId:"invitation:invite",properties:{communityId:"community",role:"homeowner"}}));expect(JSON.stringify(m.capture.mock.calls)).not.toContain(invite.email);});
+it.each([{status:"accepted"},{revokedAt:new Date()},{expiresAt:new Date("2020-01-01")},{email:"someone-else@example.test"},{role:"hoa_staff"}])("suppresses invalid invitation %j",async delta=>{m.invite.mockResolvedValue({...invite,...delta});await captureInvitationOpen("invite");expect(m.capture).not.toHaveBeenCalled();});
+it("never identifies anonymous visitors",async()=>{m.auth.mockResolvedValue({userId:null});await captureInvitationOpen("invite");expect(m.user).not.toHaveBeenCalled();expect(m.capture).not.toHaveBeenCalled();});
+it("requires verified primary email",async()=>{m.current.mockResolvedValue({id:"clerk",emailAddresses:[]});await captureInvitationOpen("invite");expect(m.invite).not.toHaveBeenCalled();});
+it("does no lookup when disabled",async()=>{m.config.mockReturnValue(null);await captureInvitationOpen("invite");expect(m.auth).not.toHaveBeenCalled();});
+
+afterEach(()=>vi.unstubAllEnvs());
+it.each([null,{allowed:false,version:"product-analytics-v1",epoch:"grant",grantedAt:new Date("2020-01-01")}])("suppresses actual enqueue for absent/revoked consent",async consent=>{vi.stubEnv("PRODUCT_ANALYTICS_ENABLED","1");vi.stubEnv("POSTHOG_PROJECT_KEY","phc_fixture");vi.stubEnv("POSTHOG_HOST","https://us.i.posthog.com");const actual=await vi.importActual<typeof import("@/lib/server/product-analytics")>("@/lib/server/product-analytics");m.capture.mockImplementation(actual.captureProductEvent);m.consent.mockResolvedValue(consent);await captureInvitationOpen("invite");expect(m.consent).toHaveBeenCalledWith({where:{userId:"resident"}});expect(m.event).not.toHaveBeenCalled();});

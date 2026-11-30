@@ -1,3 +1,4 @@
+import type { TierUnlockEvidence } from "@/lib/server/product-analytics-tiers";
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
@@ -32,20 +33,24 @@ export async function commitPriceLadder(actorId: string, communityId: string, in
 
 /** Same transaction and request lock as enrollment; durable per-tier delivery identity. */
 export async function notifyPriceLadderUnlock(tx: Prisma.TransactionClient, requestId: string, beforePrice: number | null) {
-  const commitment = await tx.priceLadderCommitment.findUnique({ where: { requestId }, include: { tiers: true, request: { select: { community: { select: { type: true } } } } } });
+  const commitment = await tx.priceLadderCommitment.findUnique({ where: { requestId }, include: { tiers: true, request: { select: { communityId: true, community: { select: { type: true } } } } } });
   if (!commitment || beforePrice == null || commitment.guaranteedPerHomeCents >= beforePrice) return;
   const tier = commitment.tiers.find((row) => row.perHomeCents === commitment.guaranteedPerHomeCents);
   if (!tier) throw new Error("Committed price has no corresponding tier");
   const recipients = await tx.hoaRequestParticipation.findMany({ where: { requestId, response: "joined", userId: { not: null } }, select: { user: { select: { id: true, email: true, homeownerProfile: { select: { notifyEmail: true } } } } } });
   const price = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(tier.perHomeCents / 100);
+  const evidence: TierUnlockEvidence[] = [];
   for (const { user } of recipients) {
     if (!user) continue;
     const dedupeKey = ladderUnlockDedupeKey(commitment.id, tier.minHomes, user.id);
     const title = `Your group price just dropped to ${price}`;
     const body = `${price} per home for the full service term. This lower price is protected even if another home leaves.`;
-    await tx.notification.createMany({ data: [{ id: randomUUID(), userId: user.id, kind: "request", title, body, linkPath: commitment.request.community.type === "neighborhood" ? "/app/homeowner/neighbourhood" : "/app/homeowner/community", dedupeKey }], skipDuplicates: true });
+    const createdAt = new Date();
+    const inserted = await tx.notification.createMany({ data: [{ id: randomUUID(), createdAt, userId: user.id, kind: "request", title, body, linkPath: commitment.request.community.type === "neighborhood" ? "/app/homeowner/neighbourhood" : "/app/homeowner/community", dedupeKey }], skipDuplicates: true });
+    if (inserted?.count === 1) evidence.push({userId:user.id,requestId,communityId:commitment.request.communityId,commitmentId:commitment.id,minHomes:tier.minHomes,createdAt});
     if (user.homeownerProfile?.notifyEmail !== false) await tx.outboxEvent.createMany({ data: [{ id: randomUUID(), kind: "notification_email", dedupeKey: `email:${dedupeKey}`, payload: { to: user.email, subject: title, text: body }, updatedAt: new Date() }], skipDuplicates: true });
   }
+  return evidence;
 }
 
 async function enableNewSandboxEnrollment(tx: Prisma.TransactionClient, request: { id: string; communityId: string; status: string; stripeTestEnrollmentRequired: boolean }) {

@@ -1,0 +1,11 @@
+import {beforeEach,expect,it,vi} from "vitest";
+const m=vi.hoisted(()=>({gate:vi.fn(),create:vi.fn()}));
+vi.mock("@/lib/server/hoa-api",()=>({requireHoaMutation:m.gate,hoaErrorResponse:(_label:string,error:{status?:number;message:string})=>Response.json({error:error.message},{status:error.status??500})}));
+vi.mock("@/lib/server/referral-credits",()=>({createNeighborReferralLink:m.create}));
+import {POST} from "@/app/api/hoa/requests/[requestId]/neighbor-referral/route";
+const context={params:Promise.resolve({requestId:"request"})};
+const request=(origin="https://bundleen.test")=>new Request("https://bundleen.test/api/hoa/requests/request/neighbor-referral",{method:"POST",headers:{origin}});
+beforeEach(()=>{vi.resetAllMocks();m.gate.mockResolvedValue({ok:true,user:{id:"authenticated"}});m.create.mockResolvedValue({path:"/c/opaque/r/opaque?ref=opaque",rewardCents:1500});});
+it("uses only the authenticated actor and sends private responses",async()=>{const response=await POST(request(),context);expect(response.status).toBe(200);expect(m.create).toHaveBeenCalledWith("authenticated","request");expect(response.headers.get("cache-control")).toContain("no-store");});
+it("rejects cross-origin requests before authentication or mutation",async()=>{expect((await POST(request("https://evil.test"),context)).status).toBe(403);expect(m.gate).not.toHaveBeenCalled();expect(m.create).not.toHaveBeenCalled();});
+it("does not create attribution when authentication or membership fails",async()=>{m.gate.mockResolvedValueOnce({ok:false,response:Response.json({error:"Sign in"},{status:401})});expect((await POST(request(),context)).status).toBe(401);expect(m.create).not.toHaveBeenCalled();m.create.mockRejectedValueOnce({status:403,message:"Active home required"});expect((await POST(request(),context)).status).toBe(403);});

@@ -1,3 +1,4 @@
+import { purgeExpiredAnonymousAnalytics } from "@/lib/server/anonymous-analytics";
 import { deliverOptionalProductAnalytics } from "@/lib/server/product-analytics";
 import { runRecurringFinancialWorker } from "@/lib/server/recurring-financial-worker";
 import { runRecurringPlanLifecycle } from "@/lib/server/recurring-plans";
@@ -66,8 +67,10 @@ async function drain(request: Request): Promise<NextResponse> {
     try { recurringPlans = await runRecurringPlanLifecycle(); } catch { recurringPlans = { processed: 0, generated: 0, failed: 1 }; }
     let recurringFinancial: Awaited<ReturnType<typeof runRecurringFinancialWorker>> | null = null;
     try { recurringFinancial = await runRecurringFinancialWorker(); } catch { recurringFinancial = {prepared:0,reconciled:0,transferred:0,refunded:0,failed:1}; }
+    let analyticsCleanupFailed=false;
+    try { await purgeExpiredAnonymousAnalytics(); } catch { analyticsCleanupFailed=true; }
     const analytics = await deliverOptionalProductAnalytics();
-    return NextResponse.json({ analytics, recurringPlans, recurringFinancial, hoaStatements, hoaStatementsFailed, qualityResolutionsFailed, ...result, remindersQueued, reconciled, credentials, stripeTest, stripeRefundsFailed });
+    return NextResponse.json({ analyticsCleanupFailed, analytics, recurringPlans, recurringFinancial, hoaStatements, hoaStatementsFailed, qualityResolutionsFailed, ...result, remindersQueued, reconciled, credentials, stripeTest, stripeRefundsFailed });
   } catch (error) {
     console.error("[outbox] drain failed", {
       name: error instanceof Error ? error.name : "UnknownError",

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+vi.mock("@/lib/server/referral-credits",()=>({reserveReferralCredit:vi.fn().mockResolvedValue(null),recordReferralPaymentSuccess:vi.fn(),recordReferralPaymentRefund:vi.fn()}));
 const m = vi.hoisted(() => ({ payment: {} as Record<string, any>, op: {} as Record<string, any>, remote: null as any,
   owner: vi.fn(), tx: vi.fn(), charge: vi.fn(), refundList: vi.fn(), refundCreate: vi.fn(), refundGet: vi.fn(), transferGet: vi.fn(), reverseList: vi.fn(), reverseCreate: vi.fn(), reverseGet: vi.fn(), audit: vi.fn(), writes: [] as string[] }));
 vi.mock("stripe", () => ({ default: class { charges={retrieve:m.charge}; refunds={list:m.refundList,create:m.refundCreate,retrieve:m.refundGet}; transfers={retrieve:m.transferGet,listReversals:m.reverseList,createReversal:m.reverseCreate,retrieveReversal:m.reverseGet}; } }));

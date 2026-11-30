@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+vi.mock("@/components/analytics/AnonymousObservation",()=>({AnonymousObservation:()=>null}));
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";

@@ -17,7 +17,7 @@ export async function GET() {
   if (!gate.ok) return gate.response;
   try {
     const consent = await db.productAnalyticsConsent.findUnique({ where: { userId: gate.user.id } });
-    return NextResponse.json({ allowed: consent?.allowed === true && consent.version === ANALYTICS_CONSENT_VERSION, decided: consent?.version === ANALYTICS_CONSENT_VERSION }, { headers });
+    return NextResponse.json({ allowed: consent?.allowed === true && consent.version === ANALYTICS_CONSENT_VERSION, canLink:gate.user.role==="homeowner", decided: consent?.version === ANALYTICS_CONSENT_VERSION }, { headers });
   } catch { return NextResponse.json({ error: "Unable to load analytics preference." }, { status: 503, headers }); }
 }
 

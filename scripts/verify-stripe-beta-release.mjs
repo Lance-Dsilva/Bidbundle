@@ -22,6 +22,8 @@ const BOARD_VENDOR_TRANSITION={
     ['20261128000000_restore_vendor_ladder_bid_guards','99e56926e1c8c2b68f1bfd578aeb8235874a6ee0380899162a813eb61c8e80a0'],
   ],
 };
+// Exact combined release: canonical history must also verify its reviewed scoped catalog.
+const COMBINED_RELEASE79='8861c2c52c3c1cc3e699a4a84f4fb15e0218282a5ca94a26cef95b4619f16368';
 const flags = ['STRIPE_TEST_CONNECT', 'STRIPE_TEST_CARD_SETUP', 'STRIPE_TEST_PAYMENTS', 'STRIPE_TEST_TRANSFERS', 'STRIPE_TEST_REFUNDS', 'STRIPE_TEST_WEBHOOK_INTAKE'];
 const requiredTables = ['User','ProviderProfile','Community','CommunityUnit','HoaServiceRequest','HoaRequestParticipation','ServiceBid','ServiceAgreement','ServiceOccurrence','ServiceVisit','SupportTicket','OutboxEvent'];
 export async function migrationManifest(root) {
@@ -87,6 +89,7 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
     const historySha256=hashPairs(pairs);
     const manifestSha256=hashPairs(ordered.map(name=>[name,manifest.get(name)]));
     const boardVendorRepaired=historySha256===BOARD_VENDOR_TRANSITION.to && manifestSha256===BOARD_VENDOR_TRANSITION.to;
+    const combinedRelease79=historySha256===COMBINED_RELEASE79 && manifestSha256===COMBINED_RELEASE79;
     let approved;
     const loadReferences=async()=>approved ??= references ?? JSON.parse(await readFile(new URL('./community-schema-references.json',import.meta.url),'utf8'));
     let gap=false, appliedAfterGap=false;
@@ -117,7 +120,7 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
       }
       boardVendorTransition=true;
     }
-    if(legacyCompatibility || boardVendorTransition || boardVendorRepaired){
+    if(legacyCompatibility || boardVendorTransition || boardVendorRepaired || combinedRelease79){
       if(manifest.get(RESTORE_NAME)!==RESTORE_CHECKSUM || !history.some(row=>row.migration_name===RESTORE_NAME && row.checksum===RESTORE_CHECKSUM && row.finished_at)) throw new Error('Legacy compatibility requires the exact restore migration');
       const refs=await loadReferences();
       const matches=Array.isArray(refs)?refs.filter(row=>row.historySha256===historySha256):[];

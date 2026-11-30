@@ -1,0 +1,16 @@
+import { beforeEach,expect,it,vi } from "vitest";
+const m=vi.hoisted(()=>({auth:vi.fn(),guard:vi.fn(),read:vi.fn(),capture:vi.fn(),config:vi.fn()}));
+vi.mock("@/lib/server/auth",()=>({authorizeRequest:m.auth}));
+vi.mock("@/lib/server/auth-guard",()=>({guardHoaMutation:m.guard,guardFailureResponse:vi.fn()}));
+vi.mock("@/lib/server/db",()=>({db:{hoaServiceRequest:{findFirst:m.read}}}));
+vi.mock("@/lib/server/product-analytics",()=>({captureProductEvent:m.capture,analyticsConfig:m.config}));
+import { POST } from "@/app/api/analytics/request-view/route";
+const request=(body:unknown={requestId:"request"},origin="https://example.test")=>new Request("https://example.test/api/analytics/request-view",{method:"POST",headers:{origin,"Content-Type":"application/json"},body:JSON.stringify(body)});
+beforeEach(()=>{vi.clearAllMocks();m.auth.mockResolvedValue({ok:true,user:{id:"resident"}});m.guard.mockResolvedValue(null);m.config.mockReturnValue({});m.read.mockResolvedValue({id:"request",communityId:"community"});});
+it("requires same origin before auth",async()=>{expect((await POST(request({},"https://evil.test"))).status).toBe(403);expect(m.auth).not.toHaveBeenCalled();});
+it("requires a live membership and emits server-derived properties only",async()=>{expect((await POST(request())).status).toBe(204);expect(m.read.mock.calls[0][0].where.community.memberships.some.userId).toBe("resident");expect(m.capture).toHaveBeenCalledWith(expect.objectContaining({userId:"resident",event:"request_viewed",properties:{requestId:"request",communityId:"community",role:"homeowner"}}));});
+it("does not expose or capture unauthorized requests",async()=>{m.read.mockResolvedValue(null);expect((await POST(request())).status).toBe(204);expect(m.capture).not.toHaveBeenCalled();});
+it("rejects arbitrary event names or PII",async()=>{expect((await POST(request({requestId:"request",event:"joined",email:"secret"}))).status).toBe(400);expect(m.capture).not.toHaveBeenCalled();});
+it("does no request lookup when disabled",async()=>{m.config.mockReturnValue(null);await POST(request());expect(m.read).not.toHaveBeenCalled();});
+it("uses stable daily observation identity",async()=>{await POST(request());await POST(request());expect(m.capture.mock.calls[0][0].eventId).toBe(m.capture.mock.calls[1][0].eventId);});
+it("isolates telemetry rate limit from business mutations and excludes draft/non-HOA requests",async()=>{await POST(request());expect(m.guard).toHaveBeenCalledWith("analytics-view:resident");expect(m.read.mock.calls[0][0].where).toMatchObject({status:{not:"draft"},community:{type:"hoa",memberships:{some:{unit:{occupancyStatus:"occupied"}}}}});});

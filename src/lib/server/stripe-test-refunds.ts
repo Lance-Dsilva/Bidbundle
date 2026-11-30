@@ -1,4 +1,6 @@
 import "server-only";
+import { paymentCashCents, paymentRefundedCashCents, providerTransferSource, referralRefundAmounts } from "@/lib/referral-credit-amounts";
+import { recordReferralPaymentRefund } from "@/lib/server/referral-credits";
 import Stripe from "stripe";
 import type { Prisma, StripeTestPayment, StripeTestRefund } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
@@ -49,13 +51,16 @@ export async function reserveStripeTestRefund(tx: Prisma.TransactionClient, acto
       return existing;
     }
     const payment = await tx.stripeTestPayment.findUnique({ where: { visitId } });
-    if (!payment || !["succeeded", "partially_refunded"].includes(payment.status) || !payment.stripeChargeId || !payment.stripePaymentIntentId) throw new HoaWorkflowError("A paid visit is required for a refund.", 409);
+    if (!payment || !["succeeded", "partially_refunded"].includes(payment.status) || (paymentCashCents(payment)>0 ? (!payment.stripeChargeId || !payment.stripePaymentIntentId) : !payment.creditSettledAt)) throw new HoaWorkflowError("A paid visit is required for a refund.", 409);
     if (payment.reconciliationHoldReason) throw new HoaWorkflowError("Payment requires financial reconciliation.", 409);
     if (payment.transferAttemptedAt && !payment.stripeTransferId) throw new HoaWorkflowError("Reconcile the pending provider transfer before refunding.", 409);
     if (await tx.stripeTestRefund.findFirst({ where: { visitId, state: { notIn: ["succeeded", "failed"] } } })) throw new HoaWorkflowError("Finish the existing refund before requesting another.", 409);
     if (input.amountCents > payment.amountCents - payment.amountRefundedCents) throw new HoaWorkflowError("Refund exceeds the remaining paid amount.", 409);
+    const beforeCash=paymentRefundedCashCents(payment);
+    const afterCash=referralRefundAmounts(payment.amountCents,payment.referralCreditCents??0,payment.amountRefundedCents+input.amountCents).refundedCashCents;
+    const cashAmountCents=afterCash-beforeCash;
     const operation = await tx.stripeTestRefund.create({ data: { id: input.id, visitId, actorUserId: actorId, reason: input.reason,
-      amountCents: input.amountCents, refundedBeforeCents: payment.amountRefundedCents, cumulativeRefundCents: payment.amountRefundedCents + input.amountCents,
+      amountCents: input.amountCents, cashAmountCents, creditAmountCents:input.amountCents-cashAmountCents, refundedBeforeCents: payment.amountRefundedCents, cumulativeRefundCents: payment.amountRefundedCents + input.amountCents,
       reversedBeforeCents: payment.providerReversedCents,
       reversalCents: payment.stripeTransferId ? incrementalProviderReversal(payment.amountCents, payment.providerAmountCents, payment.amountRefundedCents, input.amountCents) : 0,
       chargeId: payment.stripeChargeId, transferId: payment.stripeTransferId } });
@@ -77,7 +82,7 @@ export async function retryStripeTestRefund(actorId: string, visitId: string, id
 const objectId = (value: string | { id: string } | null) => typeof value === "string" ? value : value?.id ?? null;
 function assertRefund(refund: Stripe.Refund, op: StripeTestRefund, payment: StripeTestPayment) {
   // Refunds have no livemode field; the test-only client and verified source charge establish mode.
-  if (refund.amount !== op.amountCents || refund.currency !== payment.currency || objectId(refund.charge) !== op.chargeId ||
+  if (refund.amount !== paymentCashCents(op) || refund.currency !== payment.currency || objectId(refund.charge) !== op.chargeId ||
       objectId(refund.payment_intent) !== payment.stripePaymentIntentId || refund.metadata?.bundleenRefundId !== op.id) throw new HoaWorkflowError("Refund identity needs reconciliation.", 409);
 }
 function assertReversal(reversal: Stripe.TransferReversal, op: StripeTestRefund, payment: StripeTestPayment) {
@@ -98,6 +103,7 @@ export async function recordStripeTestRefundSnapshot(tx: Prisma.TransactionClien
         refundedAt: new Date(), status: payment.reconciliationHoldReason === "processor_dispute" ? "disputed" : current.cumulativeRefundCents === payment.amountCents ? "refunded" : "partially_refunded" } });
       const state = current.reversalCents > 0 ? "reversal_pending" : "succeeded";
       await tx.stripeTestRefund.update({ where: { id: op.id }, data: { stripeRefundId: refund.id, state, failureCode: null } });
+      await recordReferralPaymentRefund(tx,{kind:"visit",id:op.visitId});
       if (current.state !== "reversal_pending") await audit(tx, payment, current, state === "succeeded" ? "completed" : "refunded_reversal_pending", null);
     } else {
       const failed = ["failed", "canceled"].includes(refund.status ?? "");
@@ -122,8 +128,23 @@ export async function processStripeTestRefund(id: string) {
   if (["succeeded", "failed"].includes(op.state)) return op;
   const payment = await db.stripeTestPayment.findUniqueOrThrow({ where: { visitId: op.visitId } });
   if (payment.reconciliationHoldReason) throw new HoaWorkflowError("Payment requires financial reconciliation.", 409);
+  if (paymentCashCents(op) === 0) {
+    await db.$transaction(async tx=>{
+      await lockPayment(tx,op.visitId);
+      const current=await tx.stripeTestRefund.findUniqueOrThrow({where:{id}});
+      if (["succeeded","reversal_pending"].includes(current.state)) return;
+      await requireStripeRefundOwner(tx,current.actorUserId);
+      const p=await tx.stripeTestPayment.findUniqueOrThrow({where:{visitId:op.visitId}});
+      if(p.reconciliationHoldReason || p.amountRefundedCents!==current.refundedBeforeCents || paymentCashCents(current)!==0 || current.creditAmountCents!==current.amountCents) throw new HoaWorkflowError("Credit refund requires review.",409);
+      await tx.stripeTestPayment.update({where:{visitId:op.visitId},data:{amountRefundedCents:current.cumulativeRefundCents,refundedAt:new Date(),status:current.cumulativeRefundCents===p.amountCents?"refunded":"partially_refunded"}});
+      await tx.stripeTestRefund.update({where:{id},data:{creditRefundedAt:new Date(),state:current.reversalCents>0?"reversal_pending":"succeeded"}});
+      await recordReferralPaymentRefund(tx,{kind:"visit",id:op.visitId});
+      await audit(tx,p,current,"credit_restored",null);
+    });
+  } else {
+  if (!op.chargeId) throw new HoaWorkflowError("Missing original cash charge.",409);
   const charge = await stripe.charges.retrieve(op.chargeId);
-  if (charge.livemode !== false || !charge.paid || charge.disputed || charge.amount !== payment.amountCents || charge.amount_captured !== payment.amountCents ||
+  if (charge.livemode !== false || !charge.paid || charge.disputed || charge.amount !== paymentCashCents(payment) || charge.amount_captured !== paymentCashCents(payment) ||
       charge.currency !== payment.currency || objectId(charge.customer) !== payment.customerId || objectId(charge.payment_intent) !== payment.stripePaymentIntentId) throw new HoaWorkflowError("Source charge needs reconciliation.", 409);
 
   let refund: Stripe.Refund | undefined;
@@ -137,23 +158,24 @@ export async function processStripeTestRefund(id: string) {
     if (!refund) {
       const recorded = await db.stripeTestRefund.findMany({ where: { visitId: op.visitId, stripeRefundId: { not: null } }, select: { stripeRefundId: true } });
       if (list.data.some(row => !["failed", "canceled"].includes(row.status ?? "") && !recorded.some(known => known.stripeRefundId === row.id))) throw new HoaWorkflowError("An unrecorded refund needs reconciliation.", 409);
-      if (list.has_more || charge.amount_refunded !== op.refundedBeforeCents) throw new HoaWorkflowError("External refunds need reconciliation before retrying.", 409);
+      if (list.has_more || charge.amount_refunded !== referralRefundAmounts(payment.amountCents,payment.referralCreditCents??0,op.refundedBeforeCents).refundedCashCents) throw new HoaWorkflowError("External refunds need reconciliation before retrying.", 409);
       if (op.refundAttemptedAt && Date.now() - op.refundAttemptedAt.getTime() > WINDOW_MS) throw new HoaWorkflowError("Uncertain refund needs reconciliation before another attempt.", 409);
       await db.stripeTestRefund.updateMany({ where: { id, refundAttemptedAt: null }, data: { refundAttemptedAt: new Date() } });
       const attempted = await db.stripeTestRefund.findUniqueOrThrow({ where: { id } });
       if (!attempted.refundAttemptedAt || Date.now() - attempted.refundAttemptedAt.getTime() > WINDOW_MS) throw new HoaWorkflowError("Refund attempt needs reconciliation.", 409);
-      refund = await guardedFinancialMutation(op, () => stripe.refunds.create({ charge: op.chargeId, amount: op.amountCents,
+      refund = await guardedFinancialMutation(op, () => stripe.refunds.create({ charge: op.chargeId!, amount: paymentCashCents(op),
         reason: op.reason === "duplicate" ? "duplicate" : "requested_by_customer", metadata: { bundleenRefundId: id, bundleenVisitId: op.visitId } }, { idempotencyKey: `refund_${id}` }));
     }
   }
   assertRefund(refund, op, payment);
   await db.$transaction(tx => recordStripeTestRefundSnapshot(tx, op, refund));
+  }
   op = await db.stripeTestRefund.findUniqueOrThrow({ where: { id } });
   if (op.state !== "reversal_pending" || !op.transferId) return op;
 
   const transfer = await stripe.transfers.retrieve(op.transferId);
   if (transfer.livemode !== false || transfer.amount !== (payment.transferAmountCents ?? payment.providerAmountCents) || transfer.currency !== payment.currency ||
-      objectId(transfer.destination) !== payment.providerAccountId || objectId(transfer.source_transaction) !== op.chargeId) throw new HoaWorkflowError("Provider transfer needs reconciliation.", 409);
+      objectId(transfer.destination) !== payment.providerAccountId || objectId(transfer.source_transaction) !== providerTransferSource(payment)) throw new HoaWorkflowError("Provider transfer needs reconciliation.", 409);
   let reversal: Stripe.TransferReversal | undefined;
   if (op.stripeReversalId) reversal = await stripe.transfers.retrieveReversal(op.transferId, op.stripeReversalId);
   else {

@@ -2796,9 +2796,12 @@ model ProductAnalyticsConsent {
   version String
   updatedAt DateTime @updatedAt
   events ProductAnalyticsEvent[]
+  anonymousSources AnonymousAnalyticsConsent[]
 }
 
 model ProductAnalyticsEvent {
+  originAnonymousEventId String? @unique
+  originAnonymousEvent AnonymousAnalyticsEvent? @relation(fields: [originAnonymousEventId], references: [id], onDelete: Cascade)
   consentEpoch String
   id String @id
   userId String
@@ -2846,6 +2849,9 @@ model StripeTestCard {
 
 /// Durable sandbox-only economic identity: one charge intent per completed visit.
 model StripeTestPayment {
+  cashAmountCents Int?
+  referralCreditCents Int @default(0)
+  creditSettledAt DateTime?
   hoaRevenueShareBps Int?
   residentSavingsCents Int @default(0)
   /// Verified original-payer address frozen before creating the payment intent. Historical rows remain null.
@@ -2990,6 +2996,9 @@ model AgreementBillingAuthorization {
 }
 
 model StripeTestRefund {
+  cashAmountCents Int?
+  creditAmountCents Int @default(0)
+  creditRefundedAt DateTime?
   id String @id
   visitId String
   payment StripeTestPayment @relation(fields: [visitId], references: [visitId], onDelete: Restrict)
@@ -3000,7 +3009,7 @@ model StripeTestRefund {
   cumulativeRefundCents Int
   reversedBeforeCents Int
   reversalCents Int
-  chargeId String
+  chargeId String?
   transferId String?
   state String @default("pending")
   stripeRefundId String? @unique
@@ -3071,6 +3080,7 @@ model ServiceQualityPhoto {
 /// Short-lived signup continuation. It never grants residency or billing consent.
 model SharedEnrollmentFlow {
   token String @id
+  referralCode String?
   requestId String
   communityTokenHash String
   requestTokenHash String
@@ -3217,6 +3227,9 @@ model RecurringBillLine {
 
 // Separate recurring money identity; never aliases a finite visit payment.
 model RecurringCharge {
+  cashAmountCents Int?
+  referralCreditCents Int @default(0)
+  creditSettledAt DateTime?
   id String @id @default(cuid())
   monthlyBillId String? @unique
   sourceVisitId String? @unique
@@ -3288,6 +3301,9 @@ model RecurringChargeRecovery {
   @@unique([chargeId, sequence])
 }
 model RecurringChargeRefund {
+  cashAmountCents Int?
+  creditAmountCents Int @default(0)
+  creditRefundedAt DateTime?
   id String @id @default(cuid())
   chargeId String
   lineId String
@@ -3339,4 +3355,111 @@ model RecurringFinancialObservation {
   holdReason String?
   observedAt DateTime @default(now())
   @@index([chargeId, observedAt])
+}
+
+/// Explicit, first-party opt-in only. The bearer value is never stored.
+model AnonymousAnalyticsConsent {
+  id String @id @default(uuid())
+  tokenHash String @unique
+  epoch String @default(uuid())
+  version String
+  allowed Boolean @default(true)
+  grantedAt DateTime @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+  linkedUserId String?
+  linkedAccount ProductAnalyticsConsent? @relation(fields: [linkedUserId], references: [userId], onDelete: Cascade)
+  linkedAccountEpoch String?
+  linkedAt DateTime?
+  linkVersion String?
+  events AnonymousAnalyticsEvent[]
+  @@index([linkedUserId])
+}
+
+/// Local-only observations until a separate, explicit account-link action.
+model AnonymousAnalyticsEvent {
+  id String @id
+  consentId String
+  consent AnonymousAnalyticsConsent @relation(fields: [consentId], references: [id], onDelete: Cascade)
+  consentEpoch String
+  event String
+  communityId String
+  requestId String?
+  invitationId String?
+  occurredAt DateTime @default(now())
+  destination ProductAnalyticsEvent?
+  @@index([consentId])
+}
+
+/// Opaque, request-scoped referral capability. It never grants community membership.
+model NeighborReferralLink {
+  code String @id
+  requestId String
+  communityId String
+  referrerUserId String
+  referrerUnitId String
+  createdAt DateTime @default(now())
+  @@unique([requestId, referrerUserId])
+}
+
+/// One reward per referred household. Void never creates a debt for a resident.
+model ReferralCredit {
+  id String @id
+  linkCode String
+  requestId String
+  communityId String
+  referrerUserId String
+  referrerUnitId String
+  referredUserId String
+  referredUnitId String @unique
+  amountCents Int
+  status String @default("pending")
+  sourceKind String?
+  sourceId String?
+  earnedAt DateTime?
+  voidedAt DateTime?
+  createdAt DateTime @default(now())
+  allocations ReferralCreditAllocation[]
+  @@index([referrerUserId, communityId, status])
+}
+
+/// Freezes service gross separately from actual processor cash and platform credit.
+model ReferralCreditApplication {
+  id String @id
+  sourceKind String
+  sourceId String
+  payerUserId String
+  communityId String
+  grossCents Int
+  creditCents Int
+  cashCents Int
+  status String @default("reserved")
+  refundedGrossCents Int @default(0)
+  refundedCashCents Int @default(0)
+  restoredCreditCents Int @default(0)
+  settledAt DateTime?
+  createdAt DateTime @default(now())
+  allocations ReferralCreditAllocation[]
+  @@unique([sourceKind, sourceId])
+}
+
+model ReferralCreditAllocation {
+  applicationId String
+  creditId String
+  application ReferralCreditApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict)
+  credit ReferralCredit @relation(fields: [creditId], references: [id], onDelete: Restrict)
+  amountCents Int
+  restoredCents Int @default(0)
+  @@id([applicationId, creditId])
+}
+
+/// First successful service payment for a household, independent of referral attribution.
+model ReferralHouseholdPayment {
+  unitId String @id
+  communityId String
+  payerUserId String
+  sourceKind String
+  sourceId String
+  recordedAt DateTime @default(now())
+  @@unique([sourceKind, sourceId, unitId])
 }

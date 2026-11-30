@@ -1,5 +1,7 @@
 import "server-only";
+import { recordReferralSourceReview } from "@/lib/server/referral-credits";
 import Stripe from "stripe";
+import { paymentCashCents, paymentRefundedCashCents, providerTransferSource } from "@/lib/referral-credit-amounts";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { recordStripeTestRefundSnapshot, recordStripeTestReversalSnapshot } from "@/lib/server/stripe-test-refunds";
@@ -41,7 +43,33 @@ export async function reconcileStripeFinancialEvent(eventId: string) {
   } else if (event.eventType === "transfer.reversed") {
     const known = await db.stripeTestPayment.findUnique({ where: { stripeTransferId: event.objectId } });
     if (!known) { await db.stripeTestEvent.updateMany({ where: { id: eventId, processedAt: null }, data: { processedAt: new Date() } }); return; }
-    chargeId = known.stripeChargeId ?? "";
+    if(paymentCashCents(known)===0){
+      await db.$transaction(async tx=>{
+        await tx.$queryRaw`SELECT "id" FROM "ServiceVisit" WHERE "id"=${known.visitId} FOR UPDATE`;
+        await tx.$queryRaw`SELECT "visitId" FROM "StripeTestPayment" WHERE "visitId"=${known.visitId} FOR UPDATE`;
+        if((await tx.stripeTestEvent.findUniqueOrThrow({where:{id:eventId}})).processedAt)return;
+        const payment=await tx.stripeTestPayment.findUniqueOrThrow({where:{visitId:known.visitId}});
+        const transfer=await stripe.transfers.retrieve(event.objectId);
+        if(transfer.id!==payment.stripeTransferId||transfer.livemode!==false||transfer.amount!==(payment.transferAmountCents??payment.providerAmountCents)||transfer.currency!==payment.currency||idOf(transfer.destination)!==payment.providerAccountId||idOf(transfer.source_transaction)!==null||transfer.metadata.bundleenVisitId!==payment.visitId||!payment.creditSettledAt)throw invalid();
+        let hold=payment.reconciliationHoldReason;
+        const list=await stripe.transfers.listReversals(transfer.id,{limit:100});
+        if(list.has_more)hold??="incomplete_processor_history";
+        for(const reversal of [...list.data].sort((a,b)=>a.created-b.created)){
+          const op=reversal.metadata?.bundleenRefundId?await tx.stripeTestRefund.findUnique({where:{id:reversal.metadata.bundleenRefundId}}):null;
+          if(!op){hold??="external_transfer_reversal";continue;}
+          if(op.visitId!==payment.visitId||op.transferId!==transfer.id)throw invalid();
+          await recordStripeTestReversalSnapshot(tx,op,reversal);
+        }
+        const updated=await tx.stripeTestPayment.findUniqueOrThrow({where:{visitId:payment.visitId}});
+        if(transfer.amount_reversed!==updated.providerReversedCents)hold??="unreconciled_transfer_balance";
+        await tx.stripeTestPayment.update({where:{visitId:payment.visitId},data:{observedProviderReversedCents:transfer.amount_reversed,reconciliationHoldReason:hold}});
+        if(hold)await recordReferralSourceReview(tx,{kind:"visit",id:payment.visitId});
+        await tx.stripeTestFinancialObservation.create({data:{eventId,visitId:payment.visitId,refundedCents:0,reversedCents:transfer.amount_reversed,holdReason:hold}});
+        await tx.stripeTestEvent.update({where:{id:eventId},data:{processedAt:new Date()}});
+      },{timeout:60000});
+      return;
+    }
+    chargeId = known.stripeChargeId!;
   }
   let owner = await db.stripeTestPayment.findUnique({ where: { stripeChargeId: chargeId } });
   if (!owner) {
@@ -59,16 +87,16 @@ export async function reconcileStripeFinancialEvent(eventId: string) {
     if (currentEvent.processedAt) return;
     let payment = await tx.stripeTestPayment.findUniqueOrThrow({ where: { visitId: owner.visitId } });
     const charge = await stripe.charges.retrieve(chargeId);
-    if ((payment.stripeChargeId && charge.id !== payment.stripeChargeId) || charge.id !== chargeId || charge.livemode !== false || !charge.paid || charge.amount !== payment.amountCents || charge.amount_captured !== payment.amountCents ||
+    if ((payment.stripeChargeId && charge.id !== payment.stripeChargeId) || charge.id !== chargeId || charge.livemode !== false || !charge.paid || charge.amount !== paymentCashCents(payment) || charge.amount_captured !== paymentCashCents(payment) ||
         charge.currency !== payment.currency || idOf(charge.customer) !== payment.customerId || idOf(charge.payment_intent) !== payment.stripePaymentIntentId ||
-        !Number.isSafeInteger(charge.amount_refunded) || charge.amount_refunded < 0 || charge.amount_refunded > payment.amountCents) throw invalid();
+        !Number.isSafeInteger(charge.amount_refunded) || charge.amount_refunded < 0 || charge.amount_refunded > paymentCashCents(payment)) throw invalid();
     if (!payment.stripeChargeId) payment = await tx.stripeTestPayment.update({ where: { visitId: payment.visitId }, data: { stripeChargeId: charge.id } });
     let hold = payment.reconciliationHoldReason;
     let observedDisputeId = disputeId ?? payment.observedDisputeId;
     let observedDisputeStatus = payment.observedDisputeStatus;
     if (observedDisputeId) {
       const dispute = await stripe.disputes.retrieve(observedDisputeId);
-      if (dispute.id !== observedDisputeId || dispute.livemode !== false || idOf(dispute.charge) !== charge.id || dispute.currency !== payment.currency || dispute.amount <= 0 || dispute.amount > payment.amountCents) throw invalid();
+      if (dispute.id !== observedDisputeId || dispute.livemode !== false || idOf(dispute.charge) !== charge.id || dispute.currency !== payment.currency || dispute.amount <= 0 || dispute.amount > paymentCashCents(payment)) throw invalid();
       observedDisputeStatus = dispute.status;
       if (!["won", "warning_closed"].includes(dispute.status)) hold = "processor_dispute";
     }
@@ -86,7 +114,7 @@ export async function reconcileStripeFinancialEvent(eventId: string) {
     if (payment.stripeTransferId) {
       const transfer = await stripe.transfers.retrieve(payment.stripeTransferId);
       if (transfer.id !== payment.stripeTransferId || transfer.livemode !== false || transfer.amount !== (payment.transferAmountCents ?? payment.providerAmountCents) || transfer.currency !== payment.currency ||
-          idOf(transfer.destination) !== payment.providerAccountId || idOf(transfer.source_transaction) !== charge.id ||
+          idOf(transfer.destination) !== payment.providerAccountId || idOf(transfer.source_transaction) !== providerTransferSource(payment) ||
           !Number.isSafeInteger(transfer.amount_reversed) || transfer.amount_reversed < 0 || transfer.amount_reversed > (payment.transferAmountCents ?? payment.providerAmountCents)) throw invalid();
       reversed = transfer.amount_reversed;
       const reversals = await stripe.transfers.listReversals(transfer.id, { limit: 100 });
@@ -100,11 +128,12 @@ export async function reconcileStripeFinancialEvent(eventId: string) {
       }
     }
     payment = await tx.stripeTestPayment.findUniqueOrThrow({ where: { visitId: owner.visitId } });
-    if (charge.amount_refunded !== payment.amountRefundedCents) hold ??= "unreconciled_refund_balance";
+    if (charge.amount_refunded !== paymentRefundedCashCents(payment)) hold ??= "unreconciled_refund_balance";
     if (reversed !== payment.providerReversedCents) hold ??= "unreconciled_transfer_balance";
-    const status = hold === "processor_dispute" ? "disputed" : charge.amount_refunded === payment.amountCents ? "refunded" : charge.amount_refunded > 0 ? "partially_refunded" : payment.status;
+    const status = hold === "processor_dispute" ? "disputed" : payment.amountRefundedCents === payment.amountCents || (!payment.referralCreditCents&&charge.amount_refunded===payment.amountCents) ? "refunded" : payment.amountRefundedCents > 0 || charge.amount_refunded>0 ? "partially_refunded" : payment.status;
     await tx.stripeTestPayment.update({ where: { visitId: payment.visitId }, data: { reconciliationHoldReason: hold,
       observedChargeRefundedCents: charge.amount_refunded, observedProviderReversedCents: reversed, observedDisputeId, observedDisputeStatus, status } });
+    if(hold)await recordReferralSourceReview(tx,{kind:"visit",id:payment.visitId});
     await tx.stripeTestFinancialObservation.create({ data: { eventId, visitId: payment.visitId, refundedCents: charge.amount_refunded,
       reversedCents: reversed, disputeId: observedDisputeId, disputeStatus: observedDisputeStatus, holdReason: hold } });
     await tx.stripeTestEvent.update({ where: { id: eventId }, data: { processedAt: new Date() } });

@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   batches: [] as Op[][],
   transactionError: null as unknown,
   credentials: vi.fn(),
+  analytics: vi.fn(),
 }));
 
 function op(model: string, action: string) {
@@ -43,6 +44,7 @@ vi.mock("@/lib/server/db", () => ({
     },
   },
 }));
+vi.mock("@/lib/server/product-analytics-provider", () => ({ captureProviderVerified: state.analytics }));
 vi.mock("@/lib/server/provider-credentials", () => ({ listProviderCredentials: state.credentials }));
 
 const { assertProviderCanAct, updateProviderAdministration, getProviderDetail } = await import(
@@ -101,6 +103,8 @@ describe("updateProviderAdministration", () => {
     });
 
     const data = updateData();
+    expect(state.analytics).toHaveBeenCalledWith("p1", data.updatedAt);
+    expect(state.batches).toHaveLength(1);
     expect(data.licenseVerifiedByUserId).toBe("admin-1");
     expect((data.licenseVerifiedAt as Date).getTime()).toBeGreaterThanOrEqual(before);
     expect(auditCount()).toBe(1);
@@ -342,4 +346,19 @@ describe("staff credential review request boundary", () => {
     expect(providerAdminUpdateSchema.safeParse({ insurance: "verify", ...INSURANCE_REVIEW,
       expectedUpdatedAt: "2026-08-12T12:00:00.000Z", ...change }).success).toBe(false);
   });
+});
+
+it("does not capture verification after a failed review transaction", async () => {
+ state.transactionError = new Error("rollback");
+ await expect(updateProviderAdministration(ADMIN,"p1",{license:"verify",...LICENSE_REVIEW,expectedUpdatedAt:"2026-08-12T12:00:00.000Z"})).rejects.toThrow("rollback");
+ expect(state.analytics).not.toHaveBeenCalled();
+});
+it("status-only administration does not invent a verification milestone", async () => {
+ await updateProviderAdministration(ADMIN,"p1",{accountStatus:"active",expectedUpdatedAt:"2026-08-12T12:00:00.000Z"});
+ expect(state.analytics).not.toHaveBeenCalled();
+});
+it("does not count edits to an already fully verified credential pair as a new milestone", async () => {
+ state.provider = {...state.provider,...approvedProviderVerification(),updatedAt:new Date("2026-08-12T12:00:00.000Z")};
+ await updateProviderAdministration(ADMIN,"p1",{license:"verify",...LICENSE_REVIEW,expectedUpdatedAt:"2026-08-12T12:00:00.000Z"});
+ expect(state.analytics).not.toHaveBeenCalled();
 });

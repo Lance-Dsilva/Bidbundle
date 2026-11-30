@@ -1,0 +1,15 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireRole } from "@/lib/server/auth";
+import { db } from "@/lib/server/db";
+import { getNeighborCreditSummary, referralCreditsEnabled } from "@/lib/server/referral-credits";
+import { NeighborReferralShare } from "@/components/sharing/NeighborReferralShare";
+export const dynamic="force-dynamic";
+const money=(cents:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(cents/100);
+export default async function NeighborCreditsPage(){
+ const user=await requireRole(["homeowner"],"/app/homeowner/referrals");
+ if(!referralCreditsEnabled())notFound();
+ const [summary,memberships]=await Promise.all([getNeighborCreditSummary(user.id),db.communityMembership.findMany({where:{userId:user.id,status:"active",unitId:{not:null},unit:{occupancyStatus:"occupied"}},select:{communityId:true}})]);
+ const requests=await db.hoaServiceRequest.findMany({where:{communityId:{in:memberships.map(m=>m.communityId)},kind:"optional_group",status:"collecting_interest",participantsLockedAt:null,publicShare:{enabled:true},community:{status:"active",publicShare:{isNot:null}},OR:[{enrollmentClosesAt:null},{enrollmentClosesAt:{gt:new Date()}}]},select:{id:true,title:true},orderBy:{createdAt:"desc"},take:50});
+ return <main className="mx-auto max-w-2xl space-y-6"><Link href="/app/homeowner/community" className="text-sm underline">← My community</Link><header><p className="bb-eyebrow">Sandbox beta</p><h1 className="bb-page-heading">Neighbor credits</h1><p className="mt-3">Invite a new household in your community. Earn {money(summary.rewardCents)} after their first completed service is successfully paid.</p></header><section className="rounded-2xl border bg-teal-50 p-5" aria-label="Your credit balance"><p className="text-sm">Available for future service payments</p><p className="text-3xl font-bold">{money(summary.availableCents)}</p><p className="mt-2">{summary.neighbors} qualifying {summary.neighbors===1?"neighbor":"neighbors"} · {money(summary.earnedCents)} earned</p><p className="mt-1 text-sm">{summary.pendingNeighbors} awaiting a first paid service</p></section><p className="text-sm text-slate-600">Credits apply automatically to eligible payments in the same community. Reserved credits are not available for another payment. Small unused amounts carry forward. Provider and HOA earnings stay unchanged. A refunded qualifying service or a payment requiring billing review voids its reward; a refund of your own service restores eligible credit. Credits have no cash value.</p><section><h2 className="text-xl font-semibold">Invite a neighbor to a service</h2>{requests.length?<ul className="mt-4 space-y-4">{requests.map(request=><li key={request.id} className="rounded-xl border p-4"><h3 className="font-semibold">{request.title}</h3><NeighborReferralShare requestId={request.id}/></li>)}</ul>:<p className="mt-3">There are no open shared services to refer right now.</p>}</section></main>;
+}

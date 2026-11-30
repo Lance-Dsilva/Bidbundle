@@ -1,3 +1,4 @@
+import { captureProviderVerified } from "@/lib/server/product-analytics-provider";
 import "server-only";
 
 import { credentialIsCurrent, credentialSnapshotMatches, providerVerificationSelect, providerVerificationState, type VerificationProfile } from "@/lib/provider-verification";
@@ -409,6 +410,7 @@ export async function updateProviderAdministration(
       ])
     : [];
 
+  const reviewUpdatedAt = nextProviderUpdatedAt(provider);
   try {
     await db.$transaction([
       db.providerProfile.update({
@@ -417,7 +419,7 @@ export async function updateProviderAdministration(
           accountStatus: provider.accountStatus,
           ...providerWriteSnapshotWhere(provider),
         },
-        data: { ...data, updatedAt: nextProviderUpdatedAt(provider) },
+        data: { ...data, updatedAt: reviewUpdatedAt },
       }),
       ...documentOps,
       ...auditEntries.map((entry) => db.adminAuditLog.create({ data: entry })),
@@ -435,6 +437,10 @@ export async function updateProviderAdministration(
       );
     }
     throw error;
+  }
+
+  if ((input.license === "verify" || input.insurance === "verify") && !providerVerificationState(provider, now).verified) {
+    await captureProviderVerified(userId, reviewUpdatedAt);
   }
 
   return { changed: true };

@@ -1,5 +1,6 @@
 import "server-only";
 import Stripe from "stripe";
+import { paymentCashCents } from "@/lib/referral-credit-amounts";
 import type { Prisma, RecurringCharge, StripeTestEvent, StripeTestPayment } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { analyticsConfig, enqueueProductEvent } from "@/lib/server/product-analytics";
@@ -28,7 +29,7 @@ export async function enqueueVerifiedPaymentOutcome(tx: Store, event: StripeTest
   const metadataMatches = source.kind === "finite" ? intent.metadata?.bundleenVisitId === economicId : intent.metadata?.bundleenRecurringChargeId === economicId;
   if (!payment.stripePaymentIntentId || event.objectId !== payment.stripePaymentIntentId ||
     intent.id !== payment.stripePaymentIntentId || intent.livemode !== false ||
-    intent.amount !== payment.amountCents || intent.currency !== payment.currency || idOf(intent.customer) !== payment.customerId ||
+    intent.amount !== paymentCashCents(payment) || intent.currency !== payment.currency || idOf(intent.customer) !== payment.customerId ||
     (payment.receiptEmail && intent.receipt_email !== payment.receiptEmail) || !metadataMatches) {
     throw new Error("Payment analytics processor ownership mismatch");
   }

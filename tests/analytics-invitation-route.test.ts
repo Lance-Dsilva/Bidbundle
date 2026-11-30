@@ -1,0 +1,12 @@
+import {beforeEach,expect,it,vi} from "vitest";
+const m=vi.hoisted(()=>({auth:vi.fn(),capture:vi.fn(),config:vi.fn(),guard:vi.fn()}));
+vi.mock("@clerk/nextjs/server",()=>({auth:m.auth}));
+vi.mock("@/lib/server/product-analytics",()=>({analyticsConfig:m.config}));
+vi.mock("@/lib/server/product-analytics-invitations",()=>({captureInvitationOpen:m.capture}));
+vi.mock("@/lib/server/auth-guard",()=>({guardHoaMutation:m.guard}));
+import {POST} from "@/app/api/analytics/invitation-open/route";
+const req=(origin="https://example.test")=>new Request("https://example.test/api/analytics/invitation-open",{method:"POST",headers:{origin,"Content-Type":"application/json"},body:JSON.stringify({invitationId:"invite"})});
+beforeEach(()=>{vi.resetAllMocks();m.config.mockReturnValue({});m.auth.mockResolvedValue({userId:"clerk"});m.guard.mockResolvedValue(null);});
+it("rejects cross-origin observation before lookup",async()=>{expect((await POST(req("https://evil.test"))).status).toBe(403);expect(m.auth).not.toHaveBeenCalled();});
+it("ignores unsigned and disabled observations",async()=>{m.auth.mockResolvedValue({userId:null});await POST(req());expect(m.capture).not.toHaveBeenCalled();m.config.mockReturnValue(null);await POST(req());expect(m.auth).toHaveBeenCalledTimes(1);});
+it("uses independent quota then validates intended invitee in helper",async()=>{await POST(req());expect(m.guard).toHaveBeenCalledWith("analytics-invite:clerk");expect(m.capture).toHaveBeenCalledWith("invite");});

@@ -1,3 +1,4 @@
+vi.mock("@/components/analytics/AnonymousObservation",()=>({AnonymousObservation:()=>null}));
 import { beforeEach, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { PublicRequestSummary } from "@/lib/server/public-request-sharing";
@@ -5,7 +6,7 @@ const m = vi.hoisted(() => ({ request: vi.fn(), community: vi.fn() }));
 vi.mock("@/lib/server/public-request-sharing", () => ({ getPublicRequest: m.request, getPublicCommunity: m.community }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("not found"); } }));
 import RequestPage, { metadata } from "@/app/c/[communitySlug]/r/[requestToken]/page";
-import CommunityPage from "@/app/c/[communitySlug]/page";
+import CommunityPage, { metadata as communityMetadata } from "@/app/c/[communitySlug]/page";
 const communityToken = "C".repeat(32), requestToken = "R".repeat(32);
 const params = Promise.resolve({ communitySlug: communityToken, requestToken });
 function summary(): PublicRequestSummary { return { enrollmentAvailability: "open", service: "Lawn care", status: "collecting_interest", joinedHomes: 2, minimumHomes: 5, enrollmentClosesAt: null, providerName: null, verifiedBidders: 1, path: `/c/${communityToken}/r/${requestToken}`, priceLadder: { guaranteedPerHomeCents: 12000, tiers: [{ minHomes: 1, perHomeCents: 12000 }, { minHomes: 10, perHomeCents: 10000 }] } }; }
@@ -36,3 +37,10 @@ it("renders each availability state on actual community cards while retaining se
   const html = renderToStaticMarkup(await CommunityPage({ params })); expect(html).toContain("Enrollment open"); expect(html).toContain("Enrollment is closed"); expect(html).toContain("Enrollment is not open yet"); expect(html).toContain("View service");
 });
 it("keeps no-index and no-referrer metadata on the public page", () => { expect(metadata.robots).toEqual({ index: false, follow: false }); expect(metadata.referrer).toBe("no-referrer"); });
+
+it.each([metadata, communityMetadata])("keeps shared-page previews generic and no-index", pageMetadata => {
+ expect(pageMetadata.robots).toEqual({index:false,follow:false});expect(pageMetadata.referrer).toBe("no-referrer");
+ expect(pageMetadata.openGraph).toMatchObject({images:[{url:"https://bundleen.com/share-preview.png",width:1200,height:630}]});
+ expect(pageMetadata.twitter).toMatchObject({card:"summary_large_image"});
+ const serialized=JSON.stringify(pageMetadata);expect(serialized).not.toContain(communityToken);expect(serialized).not.toContain(requestToken);expect(serialized).not.toContain("Lawn care");
+});

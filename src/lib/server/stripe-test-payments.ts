@@ -1,3 +1,6 @@
+import { referralPaymentChargeHold } from "@/lib/server/referral-payment-evidence";
+import { reserveReferralCredit, recordReferralPaymentSuccess } from "@/lib/server/referral-credits";
+import { paymentCashCents } from "@/lib/referral-credit-amounts";
 import { z } from "zod";
 import { readEnrollmentAuthorization } from "@/lib/server/enrollment-authorization";
 import "server-only";
@@ -55,7 +58,9 @@ export async function prepareStripeTestPayment(visitId: string) {
     const count = agreement.request.totalOccurrences;
     const capAllocation = enrollment && count > 0 ? Math.floor(enrollment.maximumCents / count) + (visit.occurrence.sequence <= enrollment.maximumCents % count ? 1 : 0) : visit.allocatedVisitCents;
     const residentSavingsCents = Math.max(0, capAllocation - visit.allocatedVisitCents);
+    const referral = await reserveReferralCredit(tx, {kind:"visit",id:visitId}, visit.billingPayerUserId, agreement.communityId, visit.allocatedVisitCents);
     return tx.stripeTestPayment.create({ data: {
+      ...(referral ? {cashAmountCents:referral.cashCents,referralCreditCents:referral.creditCents} : {}),
       visitId, receiptEmail, enrollmentAuthorizationId: enrollment?.id ?? null, requestId: agreement.requestId, agreementId: agreement.id, communityId: agreement.communityId,
       residentUserId: visit.billingPayerUserId, providerUserId: agreement.providerUserId, unitId: visit.unitId,
       customerId: consent.testCard.customerId, paymentMethodId: consent.testCard.paymentMethodId,
@@ -75,10 +80,16 @@ export async function chargeStripeTestVisit(visitId: string) {
   let payment = await prepareStripeTestPayment(visitId);
   if (payment.reconciliationHoldReason) throw new HoaWorkflowError("Payment requires financial reconciliation.", 409);
   if (["succeeded", "refunded", "partially_refunded", "disputed"].includes(payment.status)) return;
+  if (paymentCashCents(payment) === 0) {
+    // No fake PaymentIntent: a real platform-funded transfer settles this source.
+    const { transferStripeTestPayment } = await import("@/lib/server/stripe-test-transfers");
+    await transferStripeTestPayment(visitId);
+    return;
+  }
   if (!payment.stripePaymentIntentId) {
     const intent = await stripe.paymentIntents.create({
       ...(payment.receiptEmail ? { receipt_email: payment.receiptEmail } : {}),
-      amount: payment.amountCents, currency: payment.currency, customer: payment.customerId,
+      amount: paymentCashCents(payment), currency: payment.currency, customer: payment.customerId,
       payment_method: payment.paymentMethodId, allowed_payment_method_types: ["card"],
       transfer_group: `request_${payment.requestId}`,
       metadata: { bundleenVisitId: visitId },
@@ -100,10 +111,12 @@ export async function chargeStripeTestVisit(visitId: string) {
     const attempts = await tx.stripeTestPaymentAttempt.findMany({ where: { visitId }, orderBy: { sequence: "desc" } });
     const recovery = attempts[0];
     const intent = await stripe.paymentIntents.retrieve(current.stripePaymentIntentId);
-    if (intent.livemode !== false || intent.amount !== current.amountCents || intent.currency !== current.currency ||
+    if (intent.livemode !== false || intent.amount !== paymentCashCents(current) || intent.currency !== current.currency ||
         (current.receiptEmail && intent.receipt_email !== current.receiptEmail) || intent.customer !== current.customerId || intent.metadata.bundleenVisitId !== visitId || (intent.payment_method !== current.paymentMethodId && !attempts.some(attempt => attempt.paymentMethodId === intent.payment_method) && !(intent.payment_method === null && intent.status === "requires_payment_method"))) throw new HoaWorkflowError("Sandbox payment identity does not match.", 409);
     if (intent.status === "succeeded") {
-      await tx.stripeTestPayment.update({ where: { visitId }, data: { status: "succeeded", stripeChargeId: typeof intent.latest_charge === "string" ? intent.latest_charge : intent.latest_charge?.id ?? null, failureCode: null } });
+      const hold=await referralPaymentChargeHold(stripe,intent,current);
+      await tx.stripeTestPayment.update({ where: { visitId }, data: { status: "succeeded", stripeChargeId: typeof intent.latest_charge === "string" ? intent.latest_charge : intent.latest_charge?.id ?? null, failureCode: null,...(hold?{reconciliationHoldReason:hold}: {}) } });
+      await recordReferralPaymentSuccess(tx,{kind:"visit",id:visitId});
       return;
     }
     const unattemptedRecovery = recovery && current.lastRecoveryAttemptId !== recovery.id;
@@ -147,14 +160,17 @@ export async function chargeStripeTestVisit(visitId: string) {
       // transaction failures. Re-read the same intent instead of trusting errors.
       confirmed = await stripe.paymentIntents.retrieve(current.stripePaymentIntentId);
     }
-      if (confirmed.livemode !== false || confirmed.id !== current.stripePaymentIntentId || confirmed.amount !== current.amountCents ||
+      if (confirmed.livemode !== false || confirmed.id !== current.stripePaymentIntentId || confirmed.amount !== paymentCashCents(current) ||
           confirmed.currency !== current.currency || (current.receiptEmail && confirmed.receipt_email !== current.receiptEmail) || confirmed.customer !== current.customerId || confirmed.metadata.bundleenVisitId !== visitId ||
           (confirmed.payment_method !== (recovery?.paymentMethodId ?? current.paymentMethodId) && !(confirmed.payment_method === null && confirmed.status === "requires_payment_method"))) throw new HoaWorkflowError("Sandbox payment identity does not match.", 409);
+    const hold=confirmed.status==="succeeded"?await referralPaymentChargeHold(stripe,confirmed,current):null;
     await tx.stripeTestPayment.update({ where: { visitId }, data: {
+      ...(hold?{reconciliationHoldReason:hold}:{}),
       status: confirmed.status === "succeeded" ? "succeeded" : confirmed.status === "requires_action" ? "requires_action" : confirmed.status === "requires_payment_method" || confirmed.status === "canceled" ? "failed" : "pending",
       failureCode: confirmed.last_payment_error?.code ?? null,
       ...(recovery ? { lastRecoveryAttemptId: recovery.id } : {}),
       stripeChargeId: typeof confirmed.latest_charge === "string" ? confirmed.latest_charge : confirmed.latest_charge?.id ?? null,
     } });
+    if (confirmed.status === "succeeded") await recordReferralPaymentSuccess(tx,{kind:"visit",id:visitId});
   }, { timeout: 25000 });
 }
