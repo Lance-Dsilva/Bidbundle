@@ -14,7 +14,8 @@
       "codex/finite-guarantee-redo": false,
       "codex/analytics-anonymous-consent": false,
       "codex/neighbor-referral-credit": false,
-      "codex/six-issue-integration": false
+      "codex/six-issue-integration": false,
+      "codex/release79-catalog-fix": false
     }
   }
 }

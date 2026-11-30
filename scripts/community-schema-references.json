@@ -4144,19 +4144,19 @@
     "schema": {
       "format": "community-schema-v1",
       "scopeSha256": "45e64202e6c84c19bb7434925c3e6a6e167e73b7ec2e3044c812e7727857f0c9",
-      "sha256": "2df706edbd5c4d40b019e885ceaef0c0dfe1cf31a56d91930ca522bf1b6b2e68",
+      "sha256": "7adf2357c5041e0a667d42a96488782abef3661e6c7bafd447ac914eace19fd0",
       "categories": {
         "environment": {
           "count": 4,
-          "sha256": "2256d82a3b637665fcab8f06ef583dfa8dc8d59d3bc5ae9db97638c3c59d9f82",
+          "sha256": "f596c7734bebaa4958ee02a6954cea36465585000689685a204d2c630b48f793",
           "objects": [
             {
               "object": "character_type",
-              "sha256": "c80dbf684ddfd23f6401c91b98e9b44cbf127fc205af1e10f2be07a7a042f7b0"
+              "sha256": "1b3d899e3e4d27545397d4042e9f45ceb2116d28eb0871a62339afbe0d0768d7"
             },
             {
               "object": "collation",
-              "sha256": "021e57a98be1cf665954b6ac903cb37df0bb7eab4d3e5b9d7ec6a691bcc87114"
+              "sha256": "073ab8b1cf153c56e2b1ed9ce5794bd682e14f1da135d10fd4d9e8125bd9c312"
             },
             {
               "object": "encoding",
@@ -4164,7 +4164,7 @@
             },
             {
               "object": "server_major",
-              "sha256": "2f6e47661a02cbfe64471a1798c72f27c1edd17f0d9f7252ca1696fcb5e69f68"
+              "sha256": "f3e5808b4a96c8c8aa8f3a60ea4fe9271afc44532399edab3fbfada5f3692d1d"
             }
           ]
         },
