@@ -1,15 +1,19 @@
-import { auth, currentUser } from "@clerk/nextjs/server";
-import { redirect } from "next/navigation";
+import "server-only";
 
-import { db } from "@/lib/server/db";
+import { auth, currentUser } from "@clerk/nextjs/server";
+
 import { activateApprovedAdminIdentity } from "@/lib/server/admin-access";
+import { db } from "@/lib/server/db";
 import { isHoaManager } from "@/lib/server/hoa";
 import { DASHBOARD_BY_ROLE, isAppRole } from "@/lib/validation/auth";
 
-/** Resolves a successful Clerk sign-in to the user's live Bundleen role. */
-export default async function ContinueAfterAuthentication() {
+/**
+ * Resolves a signed-in Clerk session to the path of the user's live Bundleen
+ * home. Identity comes only from the session, never from the request.
+ */
+export async function resolveContinueDestination(): Promise<string> {
   const { userId } = await auth();
-  if (!userId) redirect("/sign-in");
+  if (!userId) return "/sign-in";
 
   // A primary owner or approved staff member may not yet have a Bundleen row
   // (for example, their first sign-in followed an owner-issued approval).
@@ -35,11 +39,11 @@ export default async function ContinueAfterAuthentication() {
     select: { id: true, role: true },
   });
 
-  if (!profile || !isAppRole(profile.role)) redirect("/get-started/profile");
+  if (!profile || !isAppRole(profile.role)) return "/get-started/profile";
   // Compatibility for manager identities created before `hoa_staff` became a
   // first-class account type. New staff invitations never take this path.
   if (profile.role === "homeowner" && (await isHoaManager(profile.id))) {
-    redirect("/app/hoa/dashboard");
+    return "/app/hoa/dashboard";
   }
-  redirect(DASHBOARD_BY_ROLE[profile.role]);
+  return DASHBOARD_BY_ROLE[profile.role];
 }
