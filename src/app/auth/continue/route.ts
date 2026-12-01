@@ -12,5 +12,8 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: Request) {
   const destination = await resolveContinueDestination();
-  return NextResponse.redirect(new URL(destination, request.url), 307);
+  const response = NextResponse.redirect(new URL(destination, request.url), 307);
+  // The destination is per-user; no intermediary may store it.
+  response.headers.set("Cache-Control", "private, no-store");
+  return response;
 }

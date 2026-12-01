@@ -91,7 +91,7 @@ describe("branded auth loader coverage", () => {
     expect(existsSync(resolve(ROOT, "src/app/auth/continue/route.ts"))).toBe(true);
     // A prefetching <Link> would soft-navigate into a GET that can write.
     expect(read("src/components/layout/Navbar.tsx")).not.toMatch(
-      /<Link\s+href="\/auth\/continue"/,
+      /<Link\b[^>]*href="\/auth\/continue"/,
     );
   });
 

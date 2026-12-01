@@ -101,8 +101,16 @@ describe("/auth/continue route handler (#104)", () => {
     );
   });
 
-  it("is never statically cached", async () => {
+  it("falls back to the email local part when Clerk has no name", async () => {
+    Object.assign(state.identity!, { fullName: null, firstName: null, lastName: null });
+    await destination();
+    expect(state.activate).toHaveBeenCalledWith(expect.objectContaining({ fullName: "Pat" }));
+  });
+
+  it("is never statically cached or stored by an intermediary", async () => {
     const route = await import("@/app/auth/continue/route");
     expect(route.dynamic).toBe("force-dynamic");
+    const response = await GET(new Request("https://bundleen.test/auth/continue"));
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
   });
 });
