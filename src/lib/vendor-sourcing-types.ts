@@ -28,6 +28,30 @@ export type VendorSourcingView = {
   funnel: { invited: number; opened: number; proposalStarted: number; submitted: number };
   outreach: { ready: boolean; missing: string[] };
 };
+/**
+ * What an HOA manager sees when choosing providers for their own request.
+ * Deliberately excludes vendor email/phone, license numbers, notes and any lead
+ * Bundleen has not yet confirmed; those are reported only as a count.
+ */
+export type HoaVendorSourcingView = {
+  request: VendorRequestSummary;
+  registered: Array<{ providerUserId: string; name: string; verified: true; approved: boolean; invited: boolean; rating: number | null; reviewCount: number }>;
+  leads: Array<{ id: string; businessName: string; city: string | null; licenseClasses: string[]; distanceMi: number | null; invited: boolean }>;
+  /** Order and one-line reason for every listed candidate (keys "provider:<id>" / "lead:<id>"). */
+  ranking: VendorMatchRanking;
+  pendingReviewCount: number;
+  funnel: { invited: number; opened: number; proposalStarted: number; submitted: number };
+  outreachReady: boolean;
+};
+/**
+ * "ai": ordered by the model among already-eligible candidates, with reasons.
+ * "rules": deterministic order (HOA-approved, on Bundleen, then distance).
+ */
+export type VendorMatchRanking = {
+  source: "ai" | "rules";
+  fallbackReason: "disabled" | "rate_limited" | "unavailable" | null;
+  items: Array<{ key: string; rank: number; reason: string | null }>;
+};
 export type PublicVendorBidSummary = {
   request: VendorRequestSummary;
   invitation: { expiresAt: string; claimed: boolean; submitted: boolean };
