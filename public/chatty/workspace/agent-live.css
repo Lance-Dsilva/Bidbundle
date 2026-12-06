@@ -21,3 +21,11 @@
   .spoken {max-height:20dvh}
   .agent:not(.sheet-open) .ev-footer {display:none}
 }
+
+.agent-header #back-chat.studio-close {
+  display:inline-grid;place-items:center;flex:none;margin-left:auto;width:44px;height:44px;
+  padding:0;border:1px solid #c8d9bb66;border-radius:50%;color:#f3f6eb;
+  font:300 29px/1 system-ui,sans-serif;text-decoration:none;
+}
+.studio-close:hover {background:#c9d9b91a}
+.studio-close:focus-visible {outline:3px solid #f0c680;outline-offset:2px}
