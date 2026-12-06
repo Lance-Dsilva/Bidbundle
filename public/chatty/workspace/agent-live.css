@@ -1,0 +1,5 @@
+#live-form {display:flex;gap:.5rem;align-items:center;margin:0 0 .55rem}
+#question {flex:1;min-width:0;padding:.55rem .85rem;color:inherit;background:transparent;border:1px solid currentColor;border-radius:1.25rem}
+#question::placeholder {color:inherit;opacity:.75}
+#live-status:empty {display:none}
+#live-status {font-size:.85rem;margin:.25rem 0}
