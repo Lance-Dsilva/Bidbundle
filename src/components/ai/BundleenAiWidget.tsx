@@ -1,9 +1,15 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { Icon } from "@/components/ui/Icon";
+import { useRouter } from "next/navigation";
+import { useBundleenAi } from "@/hooks/useBundleenAi";
+import { useBundleenVoice } from "@/hooks/useBundleenVoice";
+import { resolveAiNavigation } from "@/lib/ai-navigation";
+import { MascotLauncher } from "./MascotLauncher";
+import { showAssistantTarget } from "./showAssistantTarget";
+import styles from "./mascot.module.css";
 import type { BundleenAiPanelProps } from "@/components/ai/BundleenAiPanel";
 
 /**
@@ -22,6 +28,10 @@ const LazyBundleenAiPanel = dynamic<BundleenAiPanelProps>(
   },
 );
 
+const VOICE_LABELS: Record<string, string> = {
+  starting: "Starting microphone…", listening: "Listening…", thinking: "Working…", speaking: "Speaking…",
+};
+const HIDDEN_KEY = "bundleen.ai.hidden";
 const MOBILE_QUERY = "(max-width: 767px)";
 
 function focusableIn(container: HTMLElement): HTMLElement[] {
@@ -49,6 +59,21 @@ export function BundleenAiWidget({ suggestions, subtitle }: BundleenAiWidgetProp
   const [isMobile, setIsMobile] = useState(false);
   const launcherRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const router = useRouter();
+  const [activated, setActivated] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const restoreRef = useRef<HTMLButtonElement>(null);
+  const focusRestored = useRef(false);
+  const focusRestoreControl = useRef(false);
+  const onAction = useCallback((action: unknown, signal: AbortSignal) => {
+    const destination = resolveAiNavigation(action);
+    if (!destination || signal.aborted) return Promise.resolve(false);
+    // Uncover the destination when a text request comes from the mobile modal.
+    setOpen(false);
+    return showAssistantTarget(action, signal, router);
+  }, [router]);
+  const chat = useBundleenAi({ enabled: activated, onAction });
+  const voice = useBundleenVoice(chat);
   const titleId = useId();
   const panelId = useId();
   const restoreLauncherFocus = useRef(false);
@@ -60,6 +85,31 @@ export function BundleenAiWidget({ suggestions, subtitle }: BundleenAiWidgetProp
     mql.addEventListener("change", update);
     return () => mql.removeEventListener("change", update);
   }, []);
+
+  useEffect(() => {
+    try { setHidden(sessionStorage.getItem(HIDDEN_KEY) === "1"); } catch { /* Use in-memory state. */ }
+  }, []);
+
+  function changeHidden(value: boolean) {
+    focusRestoreControl.current = value;
+    focusRestored.current = !value;
+    try {
+      if (value) sessionStorage.setItem(HIDDEN_KEY, "1");
+      else sessionStorage.removeItem(HIDDEN_KEY);
+    } catch { /* Use in-memory state. */ }
+    setHidden(value);
+  }
+
+  useEffect(() => {
+    if (hidden && focusRestoreControl.current) {
+      focusRestoreControl.current = false;
+      restoreRef.current?.focus();
+    }
+    else if (focusRestored.current) {
+      focusRestored.current = false;
+      launcherRef.current?.focus();
+    }
+  }, [hidden]);
 
   const close = () => {
     restoreLauncherFocus.current = true;
@@ -139,24 +189,23 @@ export function BundleenAiWidget({ suggestions, subtitle }: BundleenAiWidgetProp
           tabIndex={-1}
           className={isMobile ? "bb-ai-sheet" : "bb-ai-popover"}
         >
-          <LazyBundleenAiPanel suggestions={suggestions} subtitle={subtitle} onClose={close} titleId={titleId} />
+          <LazyBundleenAiPanel chat={chat} suggestions={suggestions} subtitle={subtitle} onClose={close} titleId={titleId} />
         </div>
       ) : null}
 
-      <button
-        ref={launcherRef}
-        type="button"
-        className="bb-ai-launcher"
-        hidden={open}
-        aria-controls={panelId}
-        aria-label={open ? "Close Bundleen AI" : "Open Bundleen AI"}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title="Bundleen AI"
-        onClick={() => setOpen((value) => !value)}
-      >
-        <Icon name="sparkle" size={22} />
-      </button>
+      {hidden ? (
+        <button ref={restoreRef} type="button" className={styles.restore}
+          onClick={() => changeHidden(false)}>
+          Restore Bundleen AI
+        </button>
+      ) : null}
+      <MascotLauncher launcherRef={launcherRef} panelId={panelId} hidden={open || hidden}
+        status={voice.error || VOICE_LABELS[voice.status] || ""}
+        onStart={() => { setActivated(true); voice.start(); }}
+        onStop={voice.stop}
+        onHide={() => { voice.stop(); changeHidden(true); }}
+        onText={() => { voice.stop(); setActivated(true); setOpen(true); }}
+      />
     </div>
   );
 }
