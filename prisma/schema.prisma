@@ -3463,3 +3463,41 @@ model ReferralHouseholdPayment {
   recordedAt DateTime @default(now())
   @@unique([sourceKind, sourceId, unitId])
 }
+
+/// Public Chatty functions are declarative. Executable handlers are allow-listed in code.
+model ChattyFunction {
+  name        String  @id
+  description String
+  enabled     Boolean @default(true)
+}
+
+/// Illustrative offers for the public guide, independent of HOA tenancy.
+model ChattyOffer {
+  provider String @id
+  monthly  Int
+  startDay Int
+}
+
+model ChattyTurn {
+  id          String   @id @default(cuid())
+  workspace   String
+  requestId   String
+  question    String
+  answer      String
+  widget      Json?
+  createdAt   DateTime @default(now())
+
+  @@unique([workspace, requestId])
+  @@index([workspace, createdAt])
+}
+
+model ChattyBudget {
+  bucket String @id
+  used   Int
+}
+
+model ChattyLease {
+  workspace String @id
+  owner String
+  expiresAt DateTime
+}
