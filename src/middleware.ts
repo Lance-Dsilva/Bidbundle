@@ -1,5 +1,5 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest, type NextFetchEvent } from "next/server";
 
 const isProtectedRoute = createRouteMatcher([
   "/app(.*)",
@@ -18,7 +18,7 @@ const isAdminPage = createRouteMatcher(["/app/admin(.*)"]);
  * protected resource in `lib/server/auth.ts`, where the live database role is
  * available, rather than trusting a client-visible role or route matcher.
  */
-export default clerkMiddleware(async (auth, request) => {
+const handleAccountRoutes = clerkMiddleware(async (auth, request) => {
   // Admin pages use their own sign-in-only entry point. APIs remain on
   // `auth.protect()` below and enforce the database allow-list in every route.
   if (isAdminPage(request)) {
@@ -28,6 +28,14 @@ export default clerkMiddleware(async (auth, request) => {
   }
   if (isProtectedRoute(request)) await auth.protect();
 });
+
+export default function middleware(request: NextRequest, event: NextFetchEvent) {
+  const path = request.nextUrl.pathname;
+  if (path === "/chatty" || path.startsWith("/chatty/") || path.startsWith("/api/chatty/")) {
+    return NextResponse.next();
+  }
+  return handleAccountRoutes(request, event);
+}
 
 export const config = {
   matcher: [
