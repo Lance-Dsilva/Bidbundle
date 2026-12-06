@@ -2,9 +2,11 @@
 import { useRef, useState } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
+import { stripePublishableKeyForMode } from "@/lib/stripe-publishable-key";
 import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
 const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-const stripePromise = key?.startsWith("pk_test_") ? loadStripe(key) : null;
+const modeKey = stripePublishableKeyForMode(key);
+const stripePromise = modeKey ? loadStripe(modeKey) : null;
 type Offer = { savedCards?: { reference: string; brand: string; last4: string }[]; title: string; scope: string; maximumCents: number; currency: string; totalOccurrences: number; recurrenceLabel: string | null; termsToken: string };
 async function post<T>(requestId: string, body: unknown, sharedFlowToken?: string): Promise<T> {
   const response = await fetch(sharedFlowToken ? `/api/public-enrollment/${encodeURIComponent(sharedFlowToken)}` : `/api/hoa/requests/${encodeURIComponent(requestId)}/enrollment`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sharedFlowToken && body && typeof body === "object" ? Object.fromEntries(Object.entries(body).filter(([name]) => name !== "consentId")) : body) });

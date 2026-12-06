@@ -1,4 +1,5 @@
 import "server-only";
+import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { paymentCashCents, paymentRefundedCashCents, providerTransferSource, referralRefundAmounts } from "@/lib/referral-credit-amounts";
 import { recordReferralPaymentRefund } from "@/lib/server/referral-credits";
 import Stripe from "stripe";
@@ -10,7 +11,7 @@ import { incrementalProviderReversal } from "@/lib/stripe-refund-amounts";
 const WINDOW_MS = 23 * 60 * 60 * 1000;
 function client() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_REFUNDS !== "1" || !key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) throw new HoaWorkflowError("Sandbox refunds are unavailable.", 503);
+  if (process.env.STRIPE_TEST_REFUNDS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox refunds are unavailable.", 503);
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 export async function requireStripeRefundOwner(tx: Prisma.TransactionClient, actorId: string) {
@@ -144,7 +145,7 @@ export async function processStripeTestRefund(id: string) {
   } else {
   if (!op.chargeId) throw new HoaWorkflowError("Missing original cash charge.",409);
   const charge = await stripe.charges.retrieve(op.chargeId);
-  if (charge.livemode !== false || !charge.paid || charge.disputed || charge.amount !== paymentCashCents(payment) || charge.amount_captured !== paymentCashCents(payment) ||
+  if (charge.livemode !== stripeLivemode() || !charge.paid || charge.disputed || charge.amount !== paymentCashCents(payment) || charge.amount_captured !== paymentCashCents(payment) ||
       charge.currency !== payment.currency || objectId(charge.customer) !== payment.customerId || objectId(charge.payment_intent) !== payment.stripePaymentIntentId) throw new HoaWorkflowError("Source charge needs reconciliation.", 409);
 
   let refund: Stripe.Refund | undefined;
@@ -174,7 +175,7 @@ export async function processStripeTestRefund(id: string) {
   if (op.state !== "reversal_pending" || !op.transferId) return op;
 
   const transfer = await stripe.transfers.retrieve(op.transferId);
-  if (transfer.livemode !== false || transfer.amount !== (payment.transferAmountCents ?? payment.providerAmountCents) || transfer.currency !== payment.currency ||
+  if (transfer.livemode !== stripeLivemode() || transfer.amount !== (payment.transferAmountCents ?? payment.providerAmountCents) || transfer.currency !== payment.currency ||
       objectId(transfer.destination) !== payment.providerAccountId || objectId(transfer.source_transaction) !== providerTransferSource(payment)) throw new HoaWorkflowError("Provider transfer needs reconciliation.", 409);
   let reversal: Stripe.TransferReversal | undefined;
   if (op.stripeReversalId) reversal = await stripe.transfers.retrieveReversal(op.transferId, op.stripeReversalId);

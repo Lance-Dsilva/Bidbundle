@@ -1,4 +1,5 @@
 import "server-only";
+import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import Stripe from "stripe";
 import { paymentCashCents } from "@/lib/referral-credit-amounts";
 import type { Prisma, RecurringCharge, StripeTestEvent, StripeTestPayment } from "@/generated/prisma/client";
@@ -28,7 +29,7 @@ export async function enqueueVerifiedPaymentOutcome(tx: Store, event: StripeTest
   const payerId = source.kind === "finite" ? source.payment.residentUserId : source.payment.payerUserId;
   const metadataMatches = source.kind === "finite" ? intent.metadata?.bundleenVisitId === economicId : intent.metadata?.bundleenRecurringChargeId === economicId;
   if (!payment.stripePaymentIntentId || event.objectId !== payment.stripePaymentIntentId ||
-    intent.id !== payment.stripePaymentIntentId || intent.livemode !== false ||
+    intent.id !== payment.stripePaymentIntentId || intent.livemode !== stripeLivemode() ||
     intent.amount !== paymentCashCents(payment) || intent.currency !== payment.currency || idOf(intent.customer) !== payment.customerId ||
     (payment.receiptEmail && intent.receipt_email !== payment.receiptEmail) || !metadataMatches) {
     throw new Error("Payment analytics processor ownership mismatch");
@@ -68,7 +69,7 @@ export async function enqueueVerifiedPaymentOutcome(tx: Store, event: StripeTest
 export async function finalizeFinitePaymentAnalytics(eventId: string, visitId: string): Promise<number | null> {
   if (!analyticsConfig()) return null; // Preserve the disabled worker's original path.
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) {
+  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) {
     throw new Error("Payment analytics sandbox verification unavailable");
   }
   const stripe = new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });

@@ -1,6 +1,7 @@
 import { captureTierUnlocks } from "@/lib/server/product-analytics-tiers";
 import { captureJoinedProductEvent } from "@/lib/server/product-analytics-enrollment";
 import "server-only";
+import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { createHash } from "node:crypto";
 import Stripe from "stripe";
 import type { Prisma } from "@/generated/prisma/client";
@@ -12,7 +13,7 @@ export type EnrollmentAuthorization = (tx: Prisma.TransactionClient) => Promise<
 const VERSION = "capped-completed-visit-v1";
 function stripeClient() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) throw new HoaWorkflowError("Sandbox enrollment is unavailable.", 503);
+  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox enrollment is unavailable.", 503);
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 async function snapshot(tx: Prisma.TransactionClient, payerId: string, requestId: string, requireOpen = true) {
@@ -85,7 +86,7 @@ export async function startEnrollmentBilling(payerId: string, requestId: string,
   let payer = await db.user.findUniqueOrThrow({ where: { id: payerId }, select: { stripeTestCustomerId: true } });
   if (!payer.stripeTestCustomerId) {
     const customer = await stripe.customers.create({}, { idempotencyKey: `bundleen-test-customer:${createHash("sha256").update(JSON.stringify([payerId])).digest("hex")}` });
-    if (customer.livemode !== false) throw new HoaWorkflowError("Sandbox customer setup failed.", 503);
+    if (customer.livemode !== stripeLivemode()) throw new HoaWorkflowError("Sandbox customer setup failed.", 503);
     await db.user.updateMany({ where: { id: payerId, stripeTestCustomerId: null }, data: { stripeTestCustomerId: customer.id } });
     payer = await db.user.findUniqueOrThrow({ where: { id: payerId }, select: { stripeTestCustomerId: true } });
   }
@@ -95,12 +96,12 @@ export async function startEnrollmentBilling(payerId: string, requestId: string,
     const source = (await reusableCards(payerId, payer.stripeTestCustomerId)).find(card => card.reference === savedCardReference);
     if (!source) throw new HoaWorkflowError("That saved card is unavailable. Choose another card.", 409);
     const method = await stripe.paymentMethods.retrieve(source.paymentMethodId);
-    if (method.id !== source.paymentMethodId || method.livemode !== false || method.type !== "card" || !method.card || method.customer !== payer.stripeTestCustomerId) throw new HoaWorkflowError("That saved card is no longer available. Choose another card.", 409);
+    if (method.id !== source.paymentMethodId || method.livemode !== stripeLivemode() || method.type !== "card" || !method.card || method.customer !== payer.stripeTestCustomerId) throw new HoaWorkflowError("That saved card is no longer available. Choose another card.", 409);
     savedMethodId = method.id;
   }
   const setup = await stripe.setupIntents.create({ customer: payer.stripeTestCustomerId, usage: "off_session", allowed_payment_method_types: ["card"], ...(savedMethodId ? { payment_method: savedMethodId } : {}),
     metadata: { bundleenEnrollmentConsentId: consent.id, bundleenTermsToken: consent.termsToken } }, { idempotencyKey: `enrollment_setup_${consent.id}` });
-  if (setup.livemode !== false || setup.customer !== payer.stripeTestCustomerId || !setup.client_secret ||
+  if (setup.livemode !== stripeLivemode() || setup.customer !== payer.stripeTestCustomerId || !setup.client_secret ||
       (savedMethodId && (typeof setup.payment_method === "string" ? setup.payment_method : setup.payment_method?.id) !== savedMethodId)) throw new HoaWorkflowError("Sandbox card setup failed.", 503);
   const current = await snapshot(db, payerId, requestId);
   const liveConsent = await db.enrollmentBillingConsent.findUniqueOrThrow({ where: { id: consent.id } });
@@ -123,8 +124,8 @@ export async function confirmEnrollmentBilling(payerId: string, requestId: strin
   if (!prepared || prepared.requestId !== requestId || prepared.payerUserId !== payerId || prepared.revokedAt) throw new HoaWorkflowError("Enrollment not found.", 404);
   const setup = await stripe.setupIntents.retrieve(setupIntentId, { expand: ["payment_method"] });
   const card = setup.payment_method;
-  if (setup.livemode !== false || setup.status !== "succeeded" || setup.metadata?.bundleenEnrollmentConsentId !== consentId || setup.metadata.bundleenTermsToken !== prepared.termsToken ||
-      !card || typeof card === "string" || card.livemode !== false || !card.card || setup.customer !== card.customer) throw new HoaWorkflowError("A verified sandbox card is required.", 409);
+  if (setup.livemode !== stripeLivemode() || setup.status !== "succeeded" || setup.metadata?.bundleenEnrollmentConsentId !== consentId || setup.metadata.bundleenTermsToken !== prepared.termsToken ||
+      !card || typeof card === "string" || card.livemode !== stripeLivemode() || !card.card || setup.customer !== card.customer) throw new HoaWorkflowError("A verified sandbox card is required.", 409);
   const saved = await db.$transaction(async tx => {
     const s = await lockSnapshot(tx, payerId, requestId, false);
     await authorize?.(tx);

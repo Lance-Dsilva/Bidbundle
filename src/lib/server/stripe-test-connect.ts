@@ -1,4 +1,5 @@
 import "server-only";
+import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import Stripe from "stripe";
 import { createHash } from "node:crypto";
 import { db } from "@/lib/server/db";
@@ -7,7 +8,7 @@ import { z } from "zod";
 
 function stripeClient() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_CONNECT !== "1" || !key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) {
+  if (process.env.STRIPE_TEST_CONNECT !== "1" || !isStripeSecretKeyForMode(key)) {
     throw new HoaWorkflowError("Sandbox payout setup is unavailable.", 503);
   }
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
@@ -63,7 +64,7 @@ export async function startStripeTestOnboarding(userId: string, businessCountry?
     }, {
       idempotencyKey: `bundleen-test-connect-v2:${createHash("sha256").update(userId).digest("hex")}`,
     });
-    if (account.object !== "v2.core.account" || !/^acct_[A-Za-z0-9]+$/.test(account.id) || account.livemode !== false || account.metadata?.bundleenProviderUserId !== userId) {
+    if (account.object !== "v2.core.account" || !/^acct_[A-Za-z0-9]+$/.test(account.id) || account.livemode !== stripeLivemode() || account.metadata?.bundleenProviderUserId !== userId) {
       throw new HoaWorkflowError("Sandbox payout account could not be verified.", 409);
     }
     await db.providerProfile.updateMany({ where: { userId, accountStatus: "active", stripeTestAccountId: null }, data: { stripeTestAccountId: account.id, stripeTestPayoutStatus: "pending" } });
@@ -77,7 +78,7 @@ export async function startStripeTestOnboarding(userId: string, businessCountry?
   const link = await stripe.v2.core.accountLinks.create({ account: accountId, use_case: {
     type: "account_onboarding", account_onboarding: { return_url: returnTo, refresh_url: returnTo },
   } });
-  if (link.object !== "v2.core.account_link" || link.account !== accountId || link.livemode !== false) {
+  if (link.object !== "v2.core.account_link" || link.account !== accountId || link.livemode !== stripeLivemode()) {
     throw new HoaWorkflowError("Sandbox payout setup is unavailable.", 503);
   }
   // Do not trust a caller-supplied redirect or expose a link after suspension/account replacement.
