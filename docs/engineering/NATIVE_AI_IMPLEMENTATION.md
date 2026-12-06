@@ -12,7 +12,7 @@ The Neighborhood Guide opening screen is the approved public entry direction. Th
 | --- | --- | --- |
 | `/chatty` | Neighborhood photography, sea-glass guide, entry to a sample group bid | Static content. Loading the homepage makes zero model calls. |
 | `/chatty/chat` | Type a question or select a starter. Read the reply and the current result card. Expand an earlier result to inspect its saved values. | Server-loaded history keyed to an opaque browser cookie |
-| `/chatty/agent` | Speak naturally once the guide is listening, hear a reply, then ask a follow-up, or type. Mute and interrupt playback. Expand the evidence or return to chat. | Same conversation and tool registry as text chat |
+| `/chatty/agent` | Hands-free voice call with a mascot and current evidence. Mute the microphone or close the call to return to chat. | Same conversation and tool registry as text chat |
 | `/app/hoa/dashboard` | Open dashboard follows the existing manager entry point | Existing sign-in and role checks |
 
 ![Chat bid comparison design reference](chatty-ui/chat.jpg)
@@ -27,7 +27,7 @@ The Neighborhood Guide opening screen is the approved public entry direction. Th
 2. `POST /api/chatty/chat` accepts a message and a client-generated request UUID. It validates the origin, input length, session lease, and daily quotas. The scoped request UUID makes a completed retry return the stored turn.
 3. The server reads enabled function descriptions from PostgreSQL, intersects them with its four compiled handlers, and calls OpenAI Chat Completions. The model can request one tool. A handler reads sample offers and computes a typed widget. A second, bounded completion receives those same values to produce the spoken or written answer.
 4. The server persists the question, answer, and widget together. React renders the widget as UI. Disclosure toggles, dashboard navigation, and previous-result expansion run locally.
-5. Selecting Agent mode opens the studio and plays a two-tone cue followed by “Hi, I’m your Bundleen guide. What would you like to explore?” The bundled recording uses the same OpenAI voice as live replies. The click authorizes playback in the current document. The × control returns to chat and stops playback. Entry requests microphone permission for hands-free conversation. A direct visit offers a playback button if the browser blocks the greeting.
+5. Selecting Agent mode opens the studio and plays a two-tone cue followed by “Hi, I’m your Bundleen guide. What would you like to explore?” The bundled recording uses the same OpenAI voice as live replies. The click authorizes playback in the current document. The × control returns to chat and stops playback. Entry requests microphone permission for hands-free conversation.
 6. The browser detects speech and finishes a question after a pause. Listening resumes after the reply. Closing agent mode releases microphone access. OpenAI transcribes the upload. The transcript follows the same chat path. OpenAI synthesizes the saved reply for that visitor. Audio uploads and generated audio are not written to the application database.
 
 This release uses turn-based transcription and speech synthesis. Turn boundaries are detected locally. The private board note is editable in the current chat result. PATCH uses the visitor cookie and previous note text to prevent cross-workspace updates and stale overwrites. Sending it, awarding a bid, and editing a live agreement are outside this public release.
