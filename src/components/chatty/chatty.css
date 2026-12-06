@@ -496,9 +496,6 @@
   margin-top: 8px;
   color: var(--ink);
 }
-body:has(> #__next .chatty) {
-  margin: 0;
-}
 .chatty a {
   box-sizing: border-box;
 }
