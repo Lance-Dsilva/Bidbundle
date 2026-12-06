@@ -40,6 +40,7 @@ export function useBundleenAi({ enabled = true, onAction }: Options = {}) {
   const lastMessageRef = useRef<string | null>(null);
   const turn = useRef<Turn | null>(null);
   const displayedAction = useRef<AbortController | null>(null);
+  const clearing = useRef<Promise<void> | null>(null);
   const history = useRef<Promise<void> | null>(null);
   const historyController = useRef<AbortController | null>(null);
   const actionHandler = useRef(onAction);
@@ -195,11 +196,19 @@ export function useBundleenAi({ enabled = true, onAction }: Options = {}) {
     setStatus("idle");
     setHistoryLoaded(true);
     lastMessageRef.current = null;
-    try {
-      await fetch("/api/ai/memory", { method: "DELETE" });
-    } catch {
-      // The local thread still resets.
-    }
+    if (clearing.current) return clearing.current;
+    const deletion = (async () => {
+      try {
+        await fetch("/api/ai/memory", { method: "DELETE" });
+      } catch {
+        // The local thread still resets.
+      }
+    })();
+    clearing.current = deletion;
+    // A follow-up turn must not be inserted into the conversation being deleted.
+    history.current = deletion;
+    await deletion;
+    clearing.current = null;
   }, [stop]);
 
   return { messages, status, error, sources, historyLoaded, send, retry, clear, stop };

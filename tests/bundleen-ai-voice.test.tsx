@@ -128,3 +128,31 @@ it("aborts pending chat and ignores late stream events, including navigation", a
   expect(result.current.messages.map((m) => m.content)).toEqual(["requests"]);
   expect(result.current.status).toBe("idle");
 });
+
+it("waits for Clear memory before posting the next voice or text turn", async () => {
+  let deleted!: () => void;
+  const posted: string[] = [];
+  const fetcher = vi.fn(async (url: string, options?: RequestInit) => {
+    if (url.endsWith("/memory")) {
+      await new Promise<void>((resolve) => { deleted = resolve; });
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith("/history")) return Response.json({ messages: [] });
+    posted.push(JSON.parse(String(options?.body)).message);
+    return reply("A fresh reply");
+  });
+  vi.stubGlobal("fetch", fetcher);
+  const { result } = renderHook(() => useBundleenAi());
+  await waitFor(() => expect(result.current.historyLoaded).toBe(true));
+  act(() => {
+    void result.current.clear();
+    void result.current.clear();
+    void result.current.send("Fresh turn");
+  });
+  await act(async () => {});
+  expect(posted).toEqual([]);
+  expect(fetcher.mock.calls.filter(([url]) => url.endsWith("/memory"))).toHaveLength(1);
+  await act(async () => deleted());
+  expect(posted).toEqual(["Fresh turn"]);
+  expect(result.current.messages.at(-1)?.content).toBe("A fresh reply");
+});
