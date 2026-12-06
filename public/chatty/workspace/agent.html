@@ -1,33 +1,48 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-  <meta name="theme-color" content="#142c26"><title>Bundleen · Agent mode</title>
-  <link rel="stylesheet" href="/chatty/workspace/workspace.css"><link rel="stylesheet" href="/chatty/workspace/phone.css"><script src="/chatty/workspace/model.js" defer></script><script src="/chatty/workspace/conversation-data.js" defer></script><script src="/chatty/workspace/agent.js" defer></script>
-<link rel="stylesheet" href="/chatty/workspace/agent-live.css"><script src="/chatty/workspace/agent-live.js" defer></script></head>
-<body class="agent">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="theme-color" content="#142c26">
+  <title>Bundleen · Agent mode</title>
+  <link rel="stylesheet" href="/chatty/workspace/workspace.css">
+  <link rel="stylesheet" href="/chatty/workspace/phone.css">
+  <link rel="stylesheet" href="/chatty/workspace/agent-live.css">
+  <script src="/chatty/workspace/model.js" defer></script>
+  <script src="/chatty/workspace/agent-live.js" defer></script>
+</head>
+<body class="agent" data-state="ready">
   <header class="agent-header">
     <div class="brand"><img src="/bundleen/brand/bundleen-company-icon.svg" alt="">Bundleen</div>
     <span class="header-scope">Cedar Grove HOA</span>
-    <nav><a id="back-chat" href="/chatty/chat">← Back to chat</a><a class="dashboard" href="/app/hoa/dashboard">Open dashboard <span aria-hidden="true">↗</span></a></nav>
+    <nav><a id="back-chat" href="/chatty/chat?resume=1">← Back to chat</a><a class="dashboard" href="/app/hoa/dashboard">Open dashboard <span aria-hidden="true">↗</span></a></nav>
   </header>
   <main class="studio">
     <div class="studio-top"><p class="micro"><span class="status-dot"></span> Agent mode</p><span>Weekly pool care <i>/</i> CG-204</span></div>
     <div class="stage">
       <section class="presence-side" aria-label="Conversation">
         <div class="halo"><div class="orb agent-orb" aria-hidden="true"><img src="/chatty/workspace/presence.png" alt=""><i></i><b></b></div></div>
-        <p class="speaker" id="speaker">Bundleen guide</p>
-        <p class="spoken" id="spoken">A walkthrough of the pool bids.</p>
+        <p class="speaker" id="speaker" role="status">Bundleen guide · Ready</p>
+        <p class="spoken" id="spoken" aria-live="polite">What would you like to know?</p>
       </section>
-      <section class="evidence-side" aria-label="Current conversation evidence"><button type="button" class="phone-only sheet-toggle" id="sheet-toggle" aria-controls="evidence" aria-expanded="false"><i aria-hidden="true"></i><span id="sheet-label">Show details</span><span class="sheet-arrow" aria-hidden="true">⌃</span></button><div class="evidence" id="evidence"></div></section>
+      <section class="evidence-side" aria-label="Current conversation evidence">
+        <button type="button" class="phone-only sheet-toggle" id="sheet-toggle" aria-controls="evidence" aria-expanded="false"><i aria-hidden="true"></i><span id="sheet-label">Show details</span><span class="sheet-arrow" aria-hidden="true">⌃</span></button>
+        <div class="evidence" id="evidence">
+          <div class="cover-photo"></div>
+          <div class="ev-main"><span class="micro">Cedar Grove HOA · Sample request</span><h1>Weekly <em>pool care.</em></h1><div class="ev-footer"><span>20 homes</span><span>2 provider bids</span><span>3 months</span></div></div>
+        </div>
+      </section>
     </div>
-    <div class="transport">
-      <form id="live-form"><label class="sr" for="question">Ask the guide</label><input id="question" maxlength="1500" placeholder="Ask the guide about these bids…"><button class="toggle" type="submit">Ask</button><button class="toggle" type="button" id="talk">Speak</button></form><p id="live-status" role="status"></p><div class="transport-top"><button class="play" id="play">▶ <span>Play conversation</span></button><div class="time" id="time">0:00</div>
-        <button id="mute" class="toggle" aria-pressed="false">Mute</button><button id="cc" class="toggle" aria-pressed="true" aria-label="Captions">CC</button></div>
-      <label class="sr" for="seek">Conversation position in seconds</label><input type="range" id="seek" min="0" value="0" step=".05">
-      <div class="chapters" aria-label="Conversation chapters"><button data-chapter="bids">The bids</button><button data-chapter="dates">Start dates</button><button data-chapter="cost">Cost breakdown</button><button data-chapter="draft">Board note</button></div>
+    <div class="transport live-controls">
+      <form id="live-form"><label class="sr" for="question">Question for the guide</label><input id="question" maxlength="1500" autocomplete="off" placeholder="Ask about your community…"><button type="submit" id="ask" disabled>Send</button></form>
+      <div class="voice-controls">
+        <button class="play" type="button" id="talk">Speak</button>
+        <button class="toggle" type="button" id="mute" aria-pressed="false">Mute replies</button>
+        <button class="toggle" type="button" id="interrupt" hidden>Stop speaking</button>
+        <button class="toggle" type="button" id="hear" hidden>Hear reply</button>
+      </div>
+      <p id="live-status" role="alert"></p>
     </div>
   </main>
-  <audio id="soundtrack" preload="auto" src="/chatty/workspace/conversation.m4a"></audio>
-  <div id="audio-error" role="alert" hidden>Audio playback is unavailable. Use the chapter buttons to explore the conversation.</div>
-</body></html>
+</body>
+</html>
