@@ -69,9 +69,12 @@ export function BundleenAiWidget({ suggestions, subtitle }: BundleenAiWidgetProp
     const destination = resolveAiNavigation(action);
     if (!destination || signal.aborted) return Promise.resolve(false);
     // Uncover the destination when a text request comes from the mobile modal.
-    setOpen(false);
+    if (isMobile) {
+      restoreLauncherFocus.current = true;
+      setOpen(false);
+    }
     return showAssistantTarget(action, signal, router);
-  }, [router]);
+  }, [isMobile, router]);
   const chat = useBundleenAi({ enabled: activated, onAction });
   const voice = useBundleenVoice(chat);
   const titleId = useId();
@@ -157,10 +160,14 @@ export function BundleenAiWidget({ suggestions, subtitle }: BundleenAiWidgetProp
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Tab" || !panelRef.current) return;
       const focusable = focusableIn(panelRef.current);
-      if (focusable.length === 0) return;
+      if (focusable.length === 0) {
+        event.preventDefault();
+        panelRef.current.focus();
+        return;
+      }
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === panelRef.current)) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {

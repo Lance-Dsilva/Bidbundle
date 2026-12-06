@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { roleLine, ViewerIdentity } from "@/components/layout/ViewerIdentity";
-import { BundleenAiWidget } from "@/components/ai/BundleenAiWidget";
+import { BundleenAiShell } from "@/components/ai/BundleenAiHost";
 import { BundleenCompanyIcon } from "@/components/brand/BundleenCompanyIcon";
 import { Icon } from "@/components/ui/Icon";
 import { NotificationBell } from "@/components/ui/NotificationBell";
@@ -187,7 +187,7 @@ function HomeownerChrome({
         <Link className={pathname === "/app/homeowner/chat" ? "is-active" : ""} href="/app/homeowner/chat"><Icon name="chat" size={20} /><span>Activity</span></Link>
       </nav>
 
-      <BundleenAiWidget />
+      <BundleenAiShell />
     </div>
   );
 }

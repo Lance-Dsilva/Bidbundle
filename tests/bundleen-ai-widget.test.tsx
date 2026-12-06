@@ -30,6 +30,7 @@ describe("BundleenAiWidget", () => {
 
   afterEach(() => {
     cleanup();
+    history.replaceState(null, "", "/");
     vi.unstubAllGlobals();
   });
 
@@ -126,6 +127,31 @@ describe("BundleenAiWidget", () => {
     fireEvent.click(closeButton);
 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it.each([true, false])("shows the requested section, preserves the text reply, and uncovers the mobile sheet (mobile=%s)", async mobile => {
+    installMatchMediaStub(mobile);
+    history.replaceState(null, "", "/app/hoa/dashboard?community=oak&status=open");
+    const scroll = vi.fn();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).includes("/history")) return Response.json({ messages: [] });
+      return new Response([
+        { type: "action", action: { view: "hoa-requests", communityId: "oak", status: "open" } },
+        { type: "delta", text: "There are two open requests." },
+        { type: "done", sources: [], conversationId: "current" },
+      ].map(event => JSON.stringify(event)).join("\n"));
+    }));
+    render(<><section id="ai-hoa-requests-oak-open" ref={node => { if (node) node.scrollIntoView = scroll; }} /><BundleenAiWidget /></>);
+    fireEvent.click(screen.getByRole("button", { name: "Text" }));
+    const input = await screen.findByPlaceholderText("Ask Bundleen AI anything…");
+    fireEvent.change(input, { target: { value: "Show open requests." } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(scroll).toHaveBeenCalledOnce());
+    if (mobile) {
+      expect(screen.queryByRole("dialog")).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Text" }));
+    }
+    expect(await screen.findByText("There are two open requests.")).toBeVisible();
   });
 
   it("presents a non-modal popover on desktop and a modal sheet on mobile", async () => {
