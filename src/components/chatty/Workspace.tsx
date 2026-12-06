@@ -360,7 +360,7 @@ export function Workspace({
           <div className="ct-controls">
             {agent ? (
               <>
-                <Link href="/chatty/chat">← Chat</Link>
+                <a href="/chatty/chat">← Chat</a>
                 <button
                   disabled={!ready || !!pending}
                   onClick={() => void microphone()}

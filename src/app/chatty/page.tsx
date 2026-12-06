@@ -12,9 +12,9 @@ export default function ChattyHome() {
           <Link href="/residents">Residents</Link>
           <Link href="/providers">Providers</Link>
         </nav>
-        <Link className="ct-pill" href="/chatty/chat">
+        <a className="ct-pill" href="/chatty/chat">
           Open chat ↗
-        </Link>
+        </a>
       </header>
       <section className="ct-panorama">
         <span className="ct-pin">Cedar Grove · Pool care</span>
@@ -29,9 +29,9 @@ export default function ChattyHome() {
             See how neighbors turn one pool-care request into competing local
             bids.
           </p>
-          <Link className="ct-pill" href="/chatty/chat">
+          <a className="ct-pill" href="/chatty/chat">
             Explore a group bid →
-          </Link>
+          </a>
         </div>
         <aside className="ct-brief">
           <div>
@@ -49,9 +49,9 @@ export default function ChattyHome() {
       </section>
       <nav className="ct-steps">
         <span>Inside a group bid</span>
-        <Link href="/chatty/chat?topic=group">01　The group ↗</Link>
-        <Link href="/chatty/chat?topic=bids">02　The bids ↗</Link>
-        <Link href="/chatty/chat?topic=cost">03　The cost ↗</Link>
+        <a href="/chatty/chat?topic=group">01　The group ↗</a>
+        <a href="/chatty/chat?topic=bids">02　The bids ↗</a>
+        <a href="/chatty/chat?topic=cost">03　The cost ↗</a>
       </nav>
     </main>
   );
