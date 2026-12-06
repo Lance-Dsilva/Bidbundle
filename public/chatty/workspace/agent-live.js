@@ -1,8 +1,6 @@
 'use strict';
 const byId = id => document.getElementById(id);
-const form = byId('live-form');
-const input = byId('question');
-const talk = byId('talk');
+const micToggle = byId('mute');
 const voice = new Audio();
 const lifetime = new AbortController();
 let state = 'ready';
@@ -15,7 +13,7 @@ let listenAfter = 0;
 let transcription;
 let sessionReady = false;
 let objectUrl;
-let muted = false;
+let blockedAudio;
 let turnId;
 let pending;
 let speechJob;
@@ -29,7 +27,7 @@ function tellHost(action) {
 }
 function receiveWelcome(phase) {
   if (!welcomeActive || leaving) return;
-  byId('hear-welcome').hidden = phase !== 'blocked';
+  blockedAudio = phase === 'blocked' ? 'welcome' : undefined;
   if (phase === 'loading') { discardRecording(); setState('preparing'); }
   if (phase === 'playing') setState('speaking');
   if (phase === 'blocked') setState('ready');
@@ -41,7 +39,7 @@ function receiveWelcome(phase) {
 function stopWelcome() {
   if (!welcomeActive) return;
   welcomeActive = false;
-  byId('hear-welcome').hidden = true;
+  if (blockedAudio === 'welcome') blockedAudio=undefined;
   if (embedded) tellHost('stop');
   else welcome.pause();
 }
@@ -67,7 +65,7 @@ function initializeWelcome() {
     playWelcome();
   }
 }
-byId('hear-welcome').onclick = playWelcome;
+
 function closeStudio() {
   const closeLink = byId('back-chat');
   leaveStudio();
@@ -92,13 +90,14 @@ function setState(next) {
   const listening = state === 'ready' && microphone?.context.state === 'running';
   document.body.dataset.state = listening ? 'listening' : state;
   byId('speaker').textContent = 'Bundleen guide · ' + (listening ? 'Listening' : labels[state]);
-  const canAsk = ['ready','recording','speaking','preparing'].includes(state);
-  byId('ask').disabled = !canAsk || !input.value.trim();
-  talk.textContent = micEnabled ? 'Pause microphone' : 'Resume microphone';
-  talk.setAttribute('aria-label', talk.textContent);
+  micToggle.setAttribute('aria-pressed', String(!micEnabled));
+  const micAction = micEnabled ? 'Mute' : 'Unmute';
+  byId('mute-label').textContent = micAction;
+  micToggle.setAttribute('aria-label',micAction+' microphone');
+  micToggle.title = micReason || micAction+' microphone';
   byId('mic-status').textContent = micReason;
   updateInputGate();
-  byId('interrupt').hidden = state !== 'speaking' && state !== 'preparing';
+
 }
 function message(text) { byId('live-status').textContent = text; }
 async function request(url, options = {}) {
@@ -176,7 +175,7 @@ function stopVoice() {
     URL.revokeObjectURL(objectUrl);
     objectUrl = undefined;
   }
-  byId('hear').hidden = true;
+  blockedAudio=undefined;
   if (state === 'preparing' || state === 'speaking') setState('ready');
 }
 async function speakReply() {
@@ -195,28 +194,28 @@ async function speakReply() {
   } catch (error) {
     if (job.signal.aborted) return;
     setState('ready');
-    byId('hear').hidden = false;
-    message(error.name==='NotAllowedError' ? 'Tap Hear reply to listen.' : 'The written reply is ready. Tap Hear reply to retry audio.');
+    if (error.name==='NotAllowedError') blockedAudio='reply';
+    message('Reply audio is unavailable. Your reply is saved in chat.');
   }
 }
 voice.addEventListener('ended',stopVoice);
 voice.addEventListener('error',()=>{
-  if (state === 'speaking') { stopVoice(); message('Audio playback stopped. The written reply is available.'); }
+  if (state === 'speaking') { stopVoice(); message('Audio playback stopped. Your reply is saved in chat.'); }
 });
-byId('interrupt').onclick = stopVoice;
-byId('hear').onclick = async () => {
-  message('');
-  if (!objectUrl) { await speakReply(); return; }
-  discardRecording();
-  setState('preparing');
-  try { await voice.play(); byId('hear').hidden=true;setState('speaking'); }
-  catch { setState('ready');message('Your browser could not play the reply.'); }
-};
-byId('mute').onclick = event => {
-  muted = !muted;
-  event.currentTarget.setAttribute('aria-pressed',String(muted));
-  if (muted) stopVoice();
-};
+// Direct links can arrive without browser activation. Use the next gesture
+// within the call to retry blocked audio without introducing a playback control.
+async function retryBlockedAudio(event) {
+  if (!event.isTrusted || event.target.closest?.('#back-chat') || leaving) return;
+  if (blockedAudio==='welcome') { playWelcome(); return; }
+  if (blockedAudio==='reply' && objectUrl) {
+    blockedAudio=undefined;
+    discardRecording();
+    setState('preparing');
+    try { await voice.play(); setState('speaking'); }
+    catch { setState('ready'); }
+  }
+}
+document.addEventListener('click',retryBlockedAudio);
 async function ask(question) {
   if (!question || !['ready','recording','speaking','preparing'].includes(state)) return;
   discardRecording();
@@ -229,19 +228,16 @@ async function ask(question) {
     const result = await response.json();
     if (leaving) return;
     pending = undefined;
-    if (input.value.trim() === question) input.value='';
     byId('spoken').textContent=result.answer;
     remember(result);
     showEvidence(result.widget);
     turnId=result.requestId;
     setState('ready');
-    if (!muted) await speakReply();
+    await speakReply();
   } catch (error) {
     if (!leaving) { message(error.message); setState('ready'); }
   }
 }
-form.onsubmit = event => { event.preventDefault(); void ask(input.value.trim()); };
-input.oninput = () => setState(state);
 // The microphone is permissioned on entry, but only short speech segments are
 // uploaded. Disable input at the track while the guide or greeting is audible.
 function updateInputGate() {
@@ -301,12 +297,11 @@ async function submitAudio(mic, chunks) {
     transcription=undefined;
     setState('ready');
     if (text?.trim()) {
-      input.value=text.trim();
-      await ask(input.value);
+      await ask(text.trim());
     }
   } catch(error) {
     if (!controller.signal.aborted) {
-      releaseMicrophone('Voice connection paused. Resume the microphone to retry, or type.');
+      releaseMicrophone('Voice connection paused. Unmute the microphone to retry, or return to chat.');
       message(error.message);
     }
   }
@@ -327,7 +322,7 @@ function captureSpeech(mic, now) {
     }
     void submitAudio(mic,chunks);
   };
-  recorder.onerror=()=>releaseMicrophone('Recording stopped. Resume the microphone to try again.');
+  recorder.onerror=()=>releaseMicrophone('Recording stopped. Unmute the microphone to try again.');
   recorder.start();
   setState('recording');
 }
@@ -347,7 +342,7 @@ function sampleMicrophone(mic) {
     if (!mic.aboveSince) mic.aboveSince=now;
     if (now-mic.aboveSince>=55) {
       try { captureSpeech(mic,now); }
-      catch { releaseMicrophone('Recording unavailable. Resume the microphone to retry, or type.'); }
+      catch { releaseMicrophone('Recording unavailable. Unmute the microphone to retry, or return to chat.'); }
     }
     return;
   }
@@ -368,9 +363,9 @@ async function openMicrophone() {
   let stream,context;
   try {
     const Context=window.AudioContext || window.webkitAudioContext;
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !Context) throw new Error('Voice input is unavailable in this browser. You can type below.');
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !Context) throw new Error('Voice input is unavailable in this browser. Return to chat to type.');
     const mime=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'].find(type=>MediaRecorder.isTypeSupported(type));
-    if (!mime) throw new Error('Voice input is unavailable in this browser. You can type below.');
+    if (!mime) throw new Error('Voice input is unavailable in this browser. Return to chat to type.');
     context=new Context();
     openingContext=context;
     // Invoke resume in the same task as a manual resume gesture on mobile.
@@ -405,14 +400,14 @@ async function openMicrophone() {
     const mic={context,stream,destination,analyser,mime,samples:new Float32Array(analyser.fftSize),floor:.003,aboveSince:0,open:null,capture:null};
     microphone=mic;
     if (context.state!=='running') {
-      releaseMicrophone('Tap Resume microphone to start listening.');
+      releaseMicrophone('Tap Unmute to start listening.');
       return;
     }
     context.onstatechange=()=>{
-      if (mic===microphone && context.state!=='running') releaseMicrophone('Microphone paused. Resume when you’re ready.');
+      if (mic===microphone && context.state!=='running') releaseMicrophone('Microphone paused. Unmute when you’re ready.');
     };
     stream.getAudioTracks().forEach(track=>track.addEventListener('ended',()=>{
-      if (microphone===mic) releaseMicrophone('Microphone disconnected. Resume to reconnect.');
+      if (microphone===mic) releaseMicrophone('Microphone disconnected. Unmute to reconnect.');
     },{once:true}));
     micReason='';
     mic.timer=setInterval(()=>sampleMicrophone(mic),30);
@@ -421,23 +416,18 @@ async function openMicrophone() {
     stream?.getTracks().forEach(track=>track.stop());
     if (context && context.state!=='closed') void context.close().catch(()=>{});
     if (generation!==micGeneration || leaving) return;
-    const reason=error.name==='NotAllowedError' ? 'Microphone access is off. Allow it in your browser, or type below.' :
-      error.name==='NotFoundError' ? 'No microphone found. You can type below.' : error.message;
+    const reason=error.name==='NotAllowedError' ? 'Microphone access is off. Allow it in your browser, or return to chat.' :
+      error.name==='NotFoundError' ? 'No microphone found. Return to chat to type.' : error.message;
     releaseMicrophone(reason);
   }
 }
-talk.onclick=()=>{
+micToggle.onclick=()=>{
   if (micEnabled) releaseMicrophone();
   else void openMicrophone();
 };
 document.addEventListener('visibilitychange',()=>{
   if (document.hidden && micEnabled) releaseMicrophone('Microphone paused while you were away.');
 });
-byId('sheet-toggle').onclick = event => {
-  const open = document.body.classList.toggle('sheet-open');
-  event.currentTarget.setAttribute('aria-expanded',String(open));
-  byId('sheet-label').textContent=open ? 'Hide details' : 'Show details';
-};
 function leaveStudio() {
   if (leaving) return;
   leaving=true;

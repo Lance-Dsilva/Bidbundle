@@ -11,37 +11,31 @@
   <script src="/chatty/workspace/model.js" defer></script>
   <script src="/chatty/workspace/agent-live.js" defer></script>
 </head>
-<body class="agent" data-state="ready">
+<body class="agent sheet-open" data-state="ready">
   <header class="agent-header">
     <div class="brand"><img src="/bundleen/brand/bundleen-company-icon.svg" alt="">Bundleen</div>
     <span class="header-scope">Cedar Grove HOA</span>
-    <a id="back-chat" class="studio-close" href="/chatty/chat?resume=1" aria-label="Close agent mode and return to chat"><span aria-hidden="true">×</span></a>
+    <div class="call-controls">
+      <button type="button" id="mute" aria-pressed="false" aria-label="Mute microphone" title="Mute microphone"><span class="mic-icon" aria-hidden="true"></span><span id="mute-label">Mute</span></button>
+      <a id="back-chat" class="studio-close" href="/chatty/chat?resume=1" aria-label="Close agent mode and return to chat"><span aria-hidden="true">×</span></a>
+    </div>
   </header>
   <main class="studio">
     <div class="studio-top"><p class="micro"><span class="status-dot"></span> Agent mode</p><span>Weekly pool care <i>/</i> CG-204</span></div>
     <div class="stage">
       <section class="presence-side" aria-label="Conversation">
         <div class="halo"><div class="orb agent-orb" aria-hidden="true"><img src="/chatty/workspace/presence.png" alt=""><i></i><b></b></div></div>
-        <p class="speaker" id="speaker" role="status">Bundleen guide · Ready</p>
-        <p class="spoken" id="spoken" aria-live="polite">Hi, I’m your Bundleen guide. What would you like to explore?</p>
       </section>
       <section class="evidence-side" aria-label="Current conversation evidence">
-        <button type="button" class="phone-only sheet-toggle" id="sheet-toggle" aria-controls="evidence" aria-expanded="false"><i aria-hidden="true"></i><span id="sheet-label">Show details</span><span class="sheet-arrow" aria-hidden="true">⌃</span></button>
         <div class="evidence" id="evidence">
           <div class="cover-photo"></div>
           <div class="ev-main"><span class="micro">Cedar Grove HOA · Sample request</span><h1>Weekly <em>pool care.</em></h1><div class="ev-footer"><span>20 homes</span><span>2 provider bids</span><span>3 months</span></div></div>
         </div>
       </section>
     </div>
-    <div class="transport live-controls">
-      <form id="live-form"><label class="sr" for="question">Question for the guide</label><input id="question" maxlength="1500" autocomplete="off" placeholder="Ask about your community…"><button type="submit" id="ask" disabled>Send</button></form>
-      <div class="voice-controls">
-        <button class="play" type="button" id="talk" aria-describedby="mic-status">Pause microphone</button>
-        <button class="toggle" type="button" id="mute" aria-pressed="false">Mute replies</button>
-        <button class="toggle" type="button" id="interrupt" hidden>Stop speaking</button>
-        <button class="toggle" type="button" id="hear-welcome" hidden>Tap to hear welcome</button>
-        <button class="toggle" type="button" id="hear" hidden>Hear reply</button>
-      </div>
+    <div class="sr">
+      <p id="speaker" role="status">Bundleen guide · Ready</p>
+      <p id="spoken" aria-live="polite">Hi, I’m your Bundleen guide. What would you like to explore?</p>
       <p id="mic-status" role="status"></p>
       <p id="live-status" role="alert"></p>
     </div>
