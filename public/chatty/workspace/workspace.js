@@ -162,25 +162,6 @@ document.querySelector('#composer').onsubmit=e=>{
   if (Object.values(prompts).includes(message)) { add(k,message); return; }
   askGuide(message);
 };
-const entrySound = new Audio('/chatty/workspace/opening.wav');
-entrySound.preload = 'auto';
-document.querySelector('#agent-link').addEventListener('click',event=>{
-  if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-  event.preventDefault();
-  const destination = event.currentTarget.href;
-  if (entrySound.dataset.entering) return;
-  entrySound.dataset.entering = 'true';
-  const fallback = setTimeout(enter, 550);
-  function enter() {
-    clearTimeout(fallback);
-    entrySound.onended = null;
-    try { sessionStorage.setItem('chatty-agent-entry', '1'); } catch {}
-    location.assign(destination);
-  }
-  entrySound.onended = enter;
-  entrySound.play().catch(enter);
-  try { sessionStorage.setItem('bundleen-guide-turns', JSON.stringify(turns.map(t=>({...t,loading:false})))); } catch {}
-});
 function openWorkspace() {
   const kind=location.hash.slice(1);
   if(!new URLSearchParams(location.search).has('topic') && (!kind || kind !== 'home')) {
@@ -239,5 +220,3 @@ function fitPhoneKeyboard() {
 window.visualViewport?.addEventListener('resize',fitPhoneKeyboard);
 document.addEventListener('focusin',fitPhoneKeyboard);
 document.addEventListener('focusout',()=>requestAnimationFrame(fitPhoneKeyboard));
-
-window.addEventListener('pageshow',()=>{delete entrySound.dataset.entering;});
