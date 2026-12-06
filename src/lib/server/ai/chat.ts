@@ -88,20 +88,26 @@ function dedupeSources(sources: ToolSource[]): ToolSource[] {
  * model's arguments — and persists only the assistant's final text plus a
  * content-free usage log row.
  */
-export function streamAiChat(user: SessionUser, message: string): ReadableStream<Uint8Array> {
+export function streamAiChat(user: SessionUser, message: string, requestSignal?: AbortSignal): ReadableStream<Uint8Array> {
   const scope = buildCallerScope(user);
   const startedAt = Date.now();
   const toolNamesUsed: string[] = [];
   const collectedSources: ToolSource[] = [];
   const model = getAiModel();
 
+  const disconnected = new AbortController();
+  const disconnect = () => disconnected.abort();
   return new ReadableStream<Uint8Array>({
+    cancel: disconnect,
     async start(controller) {
       const timeoutController = new AbortController();
       const timeout = setTimeout(() => timeoutController.abort(), REQUEST_TIMEOUT_MS);
-      let conversationId: string | null = null;
+      const signal = AbortSignal.any([disconnected.signal, timeoutController.signal]);
+      if (requestSignal?.aborted) disconnect();
+      requestSignal?.addEventListener("abort", disconnect, { once: true });
 
       try {
+        signal.throwIfAborted();
         const client = getOpenAiClient();
         if (!client) {
           controller.enqueue(
@@ -111,9 +117,10 @@ export function streamAiChat(user: SessionUser, message: string): ReadableStream
         }
 
         const conversation = await getOrCreateConversation(user.id);
-        conversationId = conversation.id;
+
 
         const history = await loadHistory(conversation.id);
+        signal.throwIfAborted();
         await db.aiMessage.create({
           data: { conversationId: conversation.id, role: "user", content: message },
         });
@@ -146,7 +153,7 @@ export function streamAiChat(user: SessionUser, message: string): ReadableStream
               stream: true,
               stream_options: { include_usage: true },
             },
-            { signal: timeoutController.signal },
+            { signal },
           );
 
           let roundContent = "";
@@ -157,6 +164,7 @@ export function streamAiChat(user: SessionUser, message: string): ReadableStream
           let finishReason: string | null = null;
 
           for await (const chunk of stream) {
+            signal.throwIfAborted();
             const choice = chunk.choices[0];
             if (choice?.delta.content) {
               roundContent += choice.delta.content;
@@ -199,12 +207,14 @@ export function streamAiChat(user: SessionUser, message: string): ReadableStream
           });
 
           for (const call of toolCalls) {
+            signal.throwIfAborted();
             controller.enqueue(encodeEvent({ type: "tool", name: call.name }));
             toolNamesUsed.push(call.name);
 
             let resultContent: string;
             try {
               const result = await runTool(call.name, scope, call.arguments);
+              signal.throwIfAborted();
               collectedSources.push(...result.sources);
               resultContent = JSON.stringify(result.data);
             } catch (error) {
@@ -223,6 +233,7 @@ export function streamAiChat(user: SessionUser, message: string): ReadableStream
           }
         }
 
+        signal.throwIfAborted();
         if (finalText.trim()) {
           await db.aiMessage.create({
             data: { conversationId: conversation.id, role: "assistant", content: finalText },
@@ -248,6 +259,7 @@ export function streamAiChat(user: SessionUser, message: string): ReadableStream
           }),
         );
       } catch (error) {
+        if (disconnected.signal.aborted) return;
         console.error("[ai] chat stream failed", {
           name: error instanceof Error ? error.name : "UnknownError",
         });
@@ -268,7 +280,8 @@ export function streamAiChat(user: SessionUser, message: string): ReadableStream
         });
       } finally {
         clearTimeout(timeout);
-        controller.close();
+        requestSignal?.removeEventListener("abort", disconnect);
+        if (controller.desiredSize !== null) controller.close();
       }
     },
   });
