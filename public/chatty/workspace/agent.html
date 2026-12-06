@@ -36,12 +36,13 @@
     <div class="transport live-controls">
       <form id="live-form"><label class="sr" for="question">Question for the guide</label><input id="question" maxlength="1500" autocomplete="off" placeholder="Ask about your community…"><button type="submit" id="ask" disabled>Send</button></form>
       <div class="voice-controls">
-        <button class="play" type="button" id="talk">Speak</button>
+        <button class="play" type="button" id="talk" aria-describedby="mic-status">Pause microphone</button>
         <button class="toggle" type="button" id="mute" aria-pressed="false">Mute replies</button>
         <button class="toggle" type="button" id="interrupt" hidden>Stop speaking</button>
         <button class="toggle" type="button" id="hear-welcome" hidden>Tap to hear welcome</button>
         <button class="toggle" type="button" id="hear" hidden>Hear reply</button>
       </div>
+      <p id="mic-status" role="status"></p>
       <p id="live-status" role="alert"></p>
     </div>
   </main>

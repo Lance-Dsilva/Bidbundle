@@ -29,3 +29,7 @@
 }
 .studio-close:hover {background:#c9d9b91a}
 .studio-close:focus-visible {outline:3px solid #f0c680;outline-offset:2px}
+
+#mic-status {text-align:center;font-size:.85rem}
+#mic-status:empty {display:none}
+.agent[data-state="listening"] .speaker {background:#cee8cf;color:#1e4534}

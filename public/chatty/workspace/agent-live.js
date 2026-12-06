@@ -6,8 +6,14 @@ const talk = byId('talk');
 const voice = new Audio();
 const lifetime = new AbortController();
 let state = 'ready';
-let recorder;
-let recordingTimer;
+let microphone;
+let micGeneration = 0;
+let openingContext;
+let micEnabled = false;
+let micReason = '';
+let listenAfter = 0;
+let transcription;
+let sessionReady = false;
 let objectUrl;
 let muted = false;
 let turnId;
@@ -24,7 +30,7 @@ function tellHost(action) {
 function receiveWelcome(phase) {
   if (!welcomeActive || leaving) return;
   byId('hear-welcome').hidden = phase !== 'blocked';
-  if (phase === 'loading') setState('preparing');
+  if (phase === 'loading') { discardRecording(); setState('preparing'); }
   if (phase === 'playing') setState('speaking');
   if (phase === 'blocked') setState('ready');
   if (phase === 'ended' || phase === 'stopped') {
@@ -47,6 +53,7 @@ function playWelcome() {
 }
 function initializeWelcome() {
   if (embedded) {
+    setState('preparing');
     window.addEventListener('message',event=>{
       if (event.origin===location.origin && event.source===window.parent && event.data?.type==='chatty:welcome') {
         receiveWelcome(event.data.state);
@@ -82,12 +89,15 @@ window.addEventListener('keydown',event=>{
 function setState(next) {
   state = next;
   const labels = {ready:'Ready', requesting:'Opening microphone', recording:'Listening', transcribing:'Transcribing', thinking:'Thinking', preparing:'Preparing voice', speaking:'Speaking'};
-  document.body.dataset.state = state;
-  byId('speaker').textContent = 'Bundleen guide · ' + labels[state];
-  const canAsk = ['ready','speaking','preparing'].includes(state);
+  const listening = state === 'ready' && microphone?.context.state === 'running';
+  document.body.dataset.state = listening ? 'listening' : state;
+  byId('speaker').textContent = 'Bundleen guide · ' + (listening ? 'Listening' : labels[state]);
+  const canAsk = ['ready','recording','speaking','preparing'].includes(state);
   byId('ask').disabled = !canAsk || !input.value.trim();
-  talk.disabled = !canAsk && state !== 'recording';
-  talk.textContent = state === 'recording' ? 'Finish question' : 'Speak';
+  talk.textContent = micEnabled ? 'Pause microphone' : 'Resume microphone';
+  talk.setAttribute('aria-label', talk.textContent);
+  byId('mic-status').textContent = micReason;
+  updateInputGate();
   byId('interrupt').hidden = state !== 'speaking' && state !== 'preparing';
 }
 function message(text) { byId('live-status').textContent = text; }
@@ -190,12 +200,17 @@ async function speakReply() {
   }
 }
 voice.addEventListener('ended',stopVoice);
+voice.addEventListener('error',()=>{
+  if (state === 'speaking') { stopVoice(); message('Audio playback stopped. The written reply is available.'); }
+});
 byId('interrupt').onclick = stopVoice;
 byId('hear').onclick = async () => {
   message('');
   if (!objectUrl) { await speakReply(); return; }
+  discardRecording();
+  setState('preparing');
   try { await voice.play(); byId('hear').hidden=true;setState('speaking'); }
-  catch { message('Your browser could not play the reply.'); }
+  catch { setState('ready');message('Your browser could not play the reply.'); }
 };
 byId('mute').onclick = event => {
   muted = !muted;
@@ -203,7 +218,8 @@ byId('mute').onclick = event => {
   if (muted) stopVoice();
 };
 async function ask(question) {
-  if (!question || !['ready','speaking','preparing'].includes(state)) return;
+  if (!question || !['ready','recording','speaking','preparing'].includes(state)) return;
+  discardRecording();
   stopVoice();
   message('');
   setState('thinking');
@@ -226,45 +242,197 @@ async function ask(question) {
 }
 form.onsubmit = event => { event.preventDefault(); void ask(input.value.trim()); };
 input.oninput = () => setState(state);
-talk.onclick = async () => {
-  if (state === 'recording') { recorder.stop(); return; }
-  if (!['ready','preparing','speaking'].includes(state)) return;
-  stopVoice();
-  setState('requesting');
-  message('');
-  let stream;
+// The microphone is permissioned on entry, but only short speech segments are
+// uploaded. Disable input at the track while the guide or greeting is audible.
+function updateInputGate() {
+  if (!microphone) return;
+  const open = !leaving && !document.hidden && (state === 'ready' || state === 'recording');
+  if (open !== microphone.open) {
+    microphone.open = open;
+    microphone.stream.getAudioTracks().forEach(track=>{ track.enabled=open; });
+    microphone.aboveSince = 0;
+    if (open) listenAfter = performance.now() + 240;
+  }
+}
+function discardRecording() {
+  const capture = microphone?.capture;
+  if (!capture) return;
+  capture.discard = true;
+  if (capture.recorder.state === 'recording') capture.recorder.stop();
+}
+function releaseMicrophone(reason='Microphone paused.') {
+  micGeneration++;
+  micEnabled=false;
+  micReason=reason;
+  if (openingContext && openingContext.state!=='closed') void openingContext.close().catch(()=>{});
+  openingContext=undefined;
+  transcription?.abort();
+  transcription=undefined;
+  const mic=microphone;
+  if (mic) {
+    discardRecording();
+    microphone=undefined;
+    clearInterval(mic.timer);
+    mic.stream.getTracks().forEach(track=>track.stop());
+    mic.destination.stream.getTracks().forEach(track=>track.stop());
+    mic.context.onstatechange=null;
+    void mic.context.close().catch(()=>{});
+  }
+  if (state==='recording' || state==='transcribing') setState('ready');
+  else setState(state);
+}
+async function submitAudio(mic, chunks) {
+  const controller = new AbortController();
+  transcription=controller;
+  const options={signal:controller.signal};
+  setState('transcribing');
   try {
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw new Error('Microphone unavailable. Type your question below.');
-    const mime = ['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'].find(type=>MediaRecorder.isTypeSupported(type));
-    if (!mime) throw new Error('This browser cannot record audio. Type your question below.');
-    await request('/api/chatty/chat',{cache:'no-store'});
-    stream = await navigator.mediaDevices.getUserMedia({audio:true});
-    if (leaving) { stream.getTracks().forEach(track=>track.stop()); return; }
-    recorder = new MediaRecorder(stream,{mimeType:mime,audioBitsPerSecond:32000});
-    const chunks = [];
-    recorder.ondataavailable = event => { if(event.data.size)chunks.push(event.data); };
-    recorder.onstop = async () => {
-      clearTimeout(recordingTimer);
+    // First-time visitors need a scoped cookie before the voice endpoint.
+    if (!sessionReady) {
+      await request('/api/chatty/chat',{cache:'no-store',...options});
+      sessionReady=true;
+    }
+    const response=await request('/api/chatty/voice?mode=listen',{
+      method:'POST',headers:{'Content-Type':mic.mime},
+      body:new Blob(chunks,{type:mic.mime}),...options
+    });
+    const {text}=await response.json();
+    if (controller.signal.aborted || microphone!==mic) return;
+    transcription=undefined;
+    setState('ready');
+    if (text?.trim()) {
+      input.value=text.trim();
+      await ask(input.value);
+    }
+  } catch(error) {
+    if (!controller.signal.aborted) {
+      releaseMicrophone('Voice connection paused. Resume the microphone to retry, or type.');
+      message(error.message);
+    }
+  }
+}
+function captureSpeech(mic, now) {
+  const recorder=new MediaRecorder(mic.destination.stream,{mimeType:mic.mime,audioBitsPerSecond:32000});
+  const capture={recorder,started:now,lastVoiced:now,voicedMs:0,discard:false};
+  mic.capture=capture;
+  const chunks=[];
+  recorder.ondataavailable=event=>{if(event.data.size) chunks.push(event.data);};
+  recorder.onstop=()=>{
+    if (microphone!==mic || mic.capture!==capture) return;
+    mic.capture=null;
+    mic.aboveSince=0;
+    if (leaving || capture.discard || capture.voicedMs<160 || !chunks.length) {
+      if (state==='recording') setState('ready');
+      return;
+    }
+    void submitAudio(mic,chunks);
+  };
+  recorder.onerror=()=>releaseMicrophone('Recording stopped. Resume the microphone to try again.');
+  recorder.start();
+  setState('recording');
+}
+function sampleMicrophone(mic) {
+  if (mic!==microphone || !mic.open || !['ready','recording'].includes(state)) return;
+  const now=performance.now();
+  if (now<listenAfter) return;
+  mic.analyser.getFloatTimeDomainData(mic.samples);
+  let power=0;
+  for (const value of mic.samples) power+=value*value;
+  const rms=Math.sqrt(power/mic.samples.length);
+  const threshold=Math.max(.012, mic.floor*3.2);
+  if (!mic.capture && rms<threshold) mic.floor=.97*mic.floor+.03*rms;
+  const loud=rms>(mic.capture ? threshold*.65 : threshold);
+  if (!mic.capture) {
+    if (!loud) { mic.aboveSince=0; return; }
+    if (!mic.aboveSince) mic.aboveSince=now;
+    if (now-mic.aboveSince>=55) {
+      try { captureSpeech(mic,now); }
+      catch { releaseMicrophone('Recording unavailable. Resume the microphone to retry, or type.'); }
+    }
+    return;
+  }
+  const capture=mic.capture;
+  if (capture.recorder.state!=='recording') return;
+  if (loud) {
+    capture.voicedMs+=30;
+    capture.lastVoiced=now;
+  }
+  if (now-capture.lastVoiced>=850 || now-capture.started>=19000) capture.recorder.stop();
+}
+async function openMicrophone() {
+  if (micEnabled || leaving) return;
+  const generation=++micGeneration;
+  micEnabled=true;
+  micReason='Opening microphone…';
+  setState(state);
+  let stream,context;
+  try {
+    const Context=window.AudioContext || window.webkitAudioContext;
+    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !Context) throw new Error('Voice input is unavailable in this browser. You can type below.');
+    const mime=['audio/webm;codecs=opus','audio/mp4','audio/ogg;codecs=opus'].find(type=>MediaRecorder.isTypeSupported(type));
+    if (!mime) throw new Error('Voice input is unavailable in this browser. You can type below.');
+    context=new Context();
+    openingContext=context;
+    // Invoke resume in the same task as a manual resume gesture on mobile.
+    void context.resume().catch(()=>{});
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+    if (generation!==micGeneration || leaving) {
       stream.getTracks().forEach(track=>track.stop());
-      if (leaving) return;
-      setState('transcribing');
-      try {
-        const response = await request('/api/chatty/voice?mode=listen',{method:'POST',headers:{'Content-Type':mime},body:new Blob(chunks,{type:mime})});
-        const {text} = await response.json();
-        if (!text?.trim()) throw new Error('No speech detected. Please try again.');
-        input.value=text.trim();
-        setState('ready');
-        await ask(input.value);
-      } catch(error) { if (!leaving) {message(error.message);setState('ready');} }
+      if (context.state!=='closed') await context.close();
+      return;
+    }
+    // Some browsers unlock Web Audio only after microphone permission resolves.
+    if (context.state!=='running') await Promise.race([
+      context.resume().catch(()=>{}),
+      new Promise(resolve=>setTimeout(resolve,500))
+    ]);
+    if (generation!==micGeneration || leaving) {
+      stream.getTracks().forEach(track=>track.stop());
+      if (context.state!=='closed') await context.close();
+      return;
+    }
+    openingContext=undefined;
+    const source=context.createMediaStreamSource(stream);
+    const analyser=context.createAnalyser();
+    analyser.fftSize=1024;
+    source.connect(analyser);
+    const destination=context.createMediaStreamDestination();
+    // Capture the opening consonant while VAD confirms speech. This isolated
+    // delay never connects the user's mic to speakers.
+    const delay=context.createDelay(.5);
+    delay.delayTime.value=.22;
+    source.connect(delay).connect(destination);
+    const mic={context,stream,destination,analyser,mime,samples:new Float32Array(analyser.fftSize),floor:.003,aboveSince:0,open:null,capture:null};
+    microphone=mic;
+    if (context.state!=='running') {
+      releaseMicrophone('Tap Resume microphone to start listening.');
+      return;
+    }
+    context.onstatechange=()=>{
+      if (mic===microphone && context.state!=='running') releaseMicrophone('Microphone paused. Resume when you’re ready.');
     };
-    recorder.start();
-    setState('recording');
-    recordingTimer=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},20000);
+    stream.getAudioTracks().forEach(track=>track.addEventListener('ended',()=>{
+      if (microphone===mic) releaseMicrophone('Microphone disconnected. Resume to reconnect.');
+    },{once:true}));
+    micReason='';
+    mic.timer=setInterval(()=>sampleMicrophone(mic),30);
+    setState(state);
   } catch(error) {
     stream?.getTracks().forEach(track=>track.stop());
-    if (!leaving) {message(error.message);setState('ready');}
+    if (context && context.state!=='closed') void context.close().catch(()=>{});
+    if (generation!==micGeneration || leaving) return;
+    const reason=error.name==='NotAllowedError' ? 'Microphone access is off. Allow it in your browser, or type below.' :
+      error.name==='NotFoundError' ? 'No microphone found. You can type below.' : error.message;
+    releaseMicrophone(reason);
   }
+}
+talk.onclick=()=>{
+  if (micEnabled) releaseMicrophone();
+  else void openMicrophone();
 };
+document.addEventListener('visibilitychange',()=>{
+  if (document.hidden && micEnabled) releaseMicrophone('Microphone paused while you were away.');
+});
 byId('sheet-toggle').onclick = event => {
   const open = document.body.classList.toggle('sheet-open');
   event.currentTarget.setAttribute('aria-expanded',String(open));
@@ -274,8 +442,7 @@ function leaveStudio() {
   if (leaving) return;
   leaving=true;
   lifetime.abort();
-  clearTimeout(recordingTimer);
-  if (recorder?.state==='recording') recorder.stop();
+  releaseMicrophone('');
   stopVoice();
 }
 window.addEventListener('pagehide',leaveStudio);
@@ -283,3 +450,4 @@ window.addEventListener('pageshow',event=>{if(event.persisted && leaving) locati
 restoreEvidence();
 setState('ready');
 initializeWelcome();
+if (!document.hidden) void openMicrophone();
