@@ -23,7 +23,7 @@ export async function POST(request: Request): Promise<Response> {
   const parsed = aiChatMessageSchema.safeParse(body.value);
   if (!parsed.success) return validationErrorResponse(fieldErrors(parsed.error));
 
-  const stream = streamAiChat(gate.user, parsed.data.message, request.signal);
+  const stream = streamAiChat(gate.user, parsed.data.message, request.signal, parsed.data.context);
 
   return new Response(stream, {
     headers: {

@@ -6,23 +6,12 @@ import { db } from "@/lib/server/db";
 import { communityHref, rejectProvider, resolveCommunityAccess } from "@/lib/server/ai/scope";
 import type { ToolDefinition } from "@/lib/server/ai/tools/types";
 
-const REQUEST_STATUSES = [
-  "draft",
-  "collecting_interest",
-  "open_for_bids",
-  "bidding_closed",
-  "awarded",
-  "scheduled",
-  "in_progress",
-  "completed",
-  "cancelled",
-  "failed",
-] as const;
+import { requestFilter } from "@/lib/ai-navigation";
 
 const inputSchema = z
   .object({
     communityId: z.string().trim().min(1).max(64),
-    status: z.enum(REQUEST_STATUSES).optional(),
+    status: requestFilter.optional(),
     limit: z.number().int().min(1).max(20).default(10),
   })
   .strict();
@@ -36,7 +25,7 @@ export const getServiceRequests: ToolDefinition<Input> = {
     type: "object",
     properties: {
       communityId: { type: "string", description: "The Bundleen community id." },
-      status: { type: "string", enum: REQUEST_STATUSES, description: "Optional status filter." },
+      status: { type: "string", enum: requestFilter.options, description: "Optional status filter." },
       limit: { type: "integer", minimum: 1, maximum: 20, description: "Max rows to return." },
     },
     required: ["communityId"],
@@ -50,7 +39,8 @@ export const getServiceRequests: ToolDefinition<Input> = {
     const rows = await db.hoaServiceRequest.findMany({
       where: {
         communityId: access.communityId,
-        ...(input.status ? { status: input.status } : {}),
+        status: input.status === "open" ? { in: ["collecting_interest", "open_for_bids"] } : input.status,
+        ...(!access.isManagerOrAdmin ? { NOT: { status: "draft" as const } } : {}),
       },
       orderBy: { createdAt: "desc" },
       take: input.limit,

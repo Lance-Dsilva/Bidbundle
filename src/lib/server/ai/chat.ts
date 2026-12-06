@@ -1,5 +1,7 @@
 import "server-only";
 
+import type { AiPageContext } from "@/lib/validation/ai";
+import type { AiNavigationAction } from "@/lib/ai-navigation";
 import type OpenAI from "openai";
 
 import { db } from "@/lib/server/db";
@@ -20,6 +22,7 @@ const CONTEXT_KEY = "general";
 
 export type ChatStreamEvent =
   | { type: "delta"; text: string }
+  | { type: "action"; action: AiNavigationAction }
   | { type: "tool"; name: string }
   | { type: "done"; conversationId: string; sources: ToolSource[] }
   | { type: "error"; message: string };
@@ -88,8 +91,8 @@ function dedupeSources(sources: ToolSource[]): ToolSource[] {
  * model's arguments — and persists only the assistant's final text plus a
  * content-free usage log row.
  */
-export function streamAiChat(user: SessionUser, message: string, requestSignal?: AbortSignal): ReadableStream<Uint8Array> {
-  const scope = buildCallerScope(user);
+export function streamAiChat(user: SessionUser, message: string, requestSignal?: AbortSignal, context?: AiPageContext): ReadableStream<Uint8Array> {
+  const scope = { ...buildCallerScope(user), context };
   const startedAt = Date.now();
   const toolNamesUsed: string[] = [];
   const collectedSources: ToolSource[] = [];
@@ -215,6 +218,7 @@ export function streamAiChat(user: SessionUser, message: string, requestSignal?:
             try {
               const result = await runTool(call.name, scope, call.arguments);
               signal.throwIfAborted();
+              if (result.action) controller.enqueue(encodeEvent({ type: "action", action: result.action }));
               collectedSources.push(...result.sources);
               resultContent = JSON.stringify(result.data);
             } catch (error) {

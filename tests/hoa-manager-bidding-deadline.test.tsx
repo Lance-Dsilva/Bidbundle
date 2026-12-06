@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { resolveAiNavigation } from "@/lib/ai-navigation";
 import { HoaManagerWorkspace } from "@/components/hoa/HoaManagerWorkspace";
 import type { HoaManagerDashboard, HoaRequestSummary } from "@/lib/hoa-types";
 
@@ -141,4 +142,19 @@ describe("HOA manager bidding deadlines", () => {
     await waitFor(() => expect(state.fetch).toHaveBeenCalledOnce());
     expect(payload()).toEqual({ action });
   });
+});
+
+it("renders the assistant's scoped filter and bid target in the selected community", () => {
+  const data = dashboard([request(), request({ id: "done", title: "Old work", status: "completed" })]);
+  data.communities.unshift({ ...data.communities[0], id: "hoa-2", name: "Other HOA", requests: [] });
+  const page = render(<HoaManagerWorkspace dashboard={data} communityId="hoa-1" status="open" />);
+  const view = resolveAiNavigation({ view: "hoa-requests", communityId: "hoa-1", status: "open" })!;
+  const list = document.getElementById(view.target)!;
+  expect(within(list).getByText("Optional cleaning")).toBeVisible();
+  expect(within(list).queryByText("Old work")).toBeNull();
+  expect(screen.queryByText("Other HOA")).toBeNull();
+  const comparison = resolveAiNavigation({ view: "hoa-bids", communityId: "hoa-1", requestId: "optional-1" })!;
+  expect(document.getElementById(comparison.target)).toHaveTextContent("No bids yet.");
+  page.rerender(<HoaManagerWorkspace dashboard={data} communityId="unassigned" />);
+  expect(document.getElementById(view.target)).toBeNull();
 });
