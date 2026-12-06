@@ -8,7 +8,10 @@ const page = new DOMParser().parseFromString(html, "text/html");
 describe("agent entry experience", () => {
   it("opens on live conversation controls without a prerecorded player", () => {
     expect(page.querySelector('form input, form textarea')).toBeTruthy();
-    expect(page.body.textContent).toMatch(/speak|microphone/i);
+    expect(page.body.textContent).toMatch(/mic/i);
+    const buttons = Array.from(page.querySelectorAll("button"), button => button.textContent?.trim());
+    expect(buttons).not.toContain("Speak");
+    expect(buttons).not.toContain("Finish question");
     expect(page.querySelector('video, audio[src], [data-chapter], #seek')).toBeNull();
     expect(html).not.toMatch(/conversation\.m4a|conversation-data\.js|Play conversation/i);
   });
