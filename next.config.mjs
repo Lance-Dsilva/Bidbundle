@@ -1,7 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  async rewrites() {
+    return [{ source: "/test", destination: "/hoa-tour.html" }];
+  },
   async headers() {
-    return ["/c/:path*", "/bid/:path*", "/vendor-unsubscribe/:path*", "/sign-in/:path*", "/get-started/:path*"].map(source => ({
+    return ["/test", "/hoa-tour.html", "/c/:path*", "/bid/:path*", "/vendor-unsubscribe/:path*", "/sign-in/:path*", "/get-started/:path*"].map(source => ({
       source,
       headers: [
         { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
