@@ -15,7 +15,7 @@
   <header class="agent-header">
     <div class="brand"><img src="/bundleen/brand/bundleen-company-icon.svg" alt="">Bundleen</div>
     <span class="header-scope">Cedar Grove HOA</span>
-    <nav><a id="back-chat" href="/chatty/chat?resume=1">← Back to chat</a><a class="dashboard" href="/app/hoa/dashboard">Open dashboard <span aria-hidden="true">↗</span></a></nav>
+    <a id="back-chat" class="studio-close" href="/chatty/chat?resume=1" aria-label="Close agent mode and return to chat"><span aria-hidden="true">×</span></a>
   </header>
   <main class="studio">
     <div class="studio-top"><p class="micro"><span class="status-dot"></span> Agent mode</p><span>Weekly pool care <i>/</i> CG-204</span></div>
@@ -23,7 +23,7 @@
       <section class="presence-side" aria-label="Conversation">
         <div class="halo"><div class="orb agent-orb" aria-hidden="true"><img src="/chatty/workspace/presence.png" alt=""><i></i><b></b></div></div>
         <p class="speaker" id="speaker" role="status">Bundleen guide · Ready</p>
-        <p class="spoken" id="spoken" aria-live="polite">What would you like to know?</p>
+        <p class="spoken" id="spoken" aria-live="polite">Hi, I’m your Bundleen guide. What would you like to explore?</p>
       </section>
       <section class="evidence-side" aria-label="Current conversation evidence">
         <button type="button" class="phone-only sheet-toggle" id="sheet-toggle" aria-controls="evidence" aria-expanded="false"><i aria-hidden="true"></i><span id="sheet-label">Show details</span><span class="sheet-arrow" aria-hidden="true">⌃</span></button>
@@ -39,6 +39,7 @@
         <button class="play" type="button" id="talk">Speak</button>
         <button class="toggle" type="button" id="mute" aria-pressed="false">Mute replies</button>
         <button class="toggle" type="button" id="interrupt" hidden>Stop speaking</button>
+        <button class="toggle" type="button" id="hear-welcome" hidden>Tap to hear welcome</button>
         <button class="toggle" type="button" id="hear" hidden>Hear reply</button>
       </div>
       <p id="live-status" role="alert"></p>

@@ -177,7 +177,24 @@ function openWorkspace() {
   seed(kind || ({bids:'compare',cost:'cost'}[topic]));
   if (topic === 'group' && !kind) { input.value='How does the group request work?'; send.disabled=false; }
 }
-window.addEventListener('hashchange',()=>seed(location.hash.slice(1)));
+window.addEventListener('chatty:studio-closed', () => {
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem('bundleen-guide-turns') || '[]'); } catch { return; }
+  if (!Array.isArray(saved)) return;
+  const ids = new Set(turns.map(turn => turn.requestId));
+  const added = saved.filter(turn => turn?.requestId && !ids.has(turn.requestId) &&
+    turn.kind === 'help' && typeof turn.prompt === 'string' && typeof turn.answer === 'string');
+  if (added.length) {
+    turns.push(...added);
+    display(false);
+  }
+});
+window.addEventListener('hashchange', event => {
+  // Agent mode has its own history entry. Returning restores the existing chat.
+  if (new URL(event.oldURL).pathname === new URL(event.newURL).pathname && location.pathname === '/chatty/chat') {
+    seed(location.hash.slice(1));
+  }
+});
 openWorkspace();
 
 const phoneLayout = matchMedia('(max-width: 700px)');

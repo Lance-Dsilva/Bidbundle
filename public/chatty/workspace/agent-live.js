@@ -14,6 +14,70 @@ let turnId;
 let pending;
 let speechJob;
 let leaving = false;
+const embedded = window.parent !== window;
+const welcome = embedded ? null : new Audio('/chatty/workspace/welcome.wav');
+let welcomeActive = true;
+
+function tellHost(action) {
+  window.parent.postMessage({type:'chatty:welcome-control',action},location.origin);
+}
+function receiveWelcome(phase) {
+  if (!welcomeActive || leaving) return;
+  byId('hear-welcome').hidden = phase !== 'blocked';
+  if (phase === 'loading') setState('preparing');
+  if (phase === 'playing') setState('speaking');
+  if (phase === 'blocked') setState('ready');
+  if (phase === 'ended' || phase === 'stopped') {
+    welcomeActive = false;
+    setState('ready');
+  }
+}
+function stopWelcome() {
+  if (!welcomeActive) return;
+  welcomeActive = false;
+  byId('hear-welcome').hidden = true;
+  if (embedded) tellHost('stop');
+  else welcome.pause();
+}
+function playWelcome() {
+  if (!welcomeActive) return;
+  receiveWelcome('loading');
+  if (embedded) { tellHost('replay'); return; }
+  welcome.play().catch(()=>receiveWelcome('blocked'));
+}
+function initializeWelcome() {
+  if (embedded) {
+    window.addEventListener('message',event=>{
+      if (event.origin===location.origin && event.source===window.parent && event.data?.type==='chatty:welcome') {
+        receiveWelcome(event.data.state);
+      }
+    });
+    window.parent.postMessage({type:'chatty:studio-ready'},location.origin);
+  } else {
+    welcome.addEventListener('playing',()=>receiveWelcome('playing'));
+    welcome.addEventListener('ended',()=>receiveWelcome('ended'));
+    welcome.addEventListener('error',()=>receiveWelcome('blocked'));
+    playWelcome();
+  }
+}
+byId('hear-welcome').onclick = playWelcome;
+function closeStudio() {
+  const closeLink = byId('back-chat');
+  leaveStudio();
+  if (embedded) tellHost('close');
+  else location.assign(closeLink.href);
+}
+byId('back-chat').onclick = event => {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  closeStudio();
+};
+window.addEventListener('keydown',event=>{
+  if (event.key==='Escape' && !event.defaultPrevented) {
+    event.preventDefault();
+    closeStudio();
+  }
+});
 
 function setState(next) {
   state = next;
@@ -93,6 +157,7 @@ function remember(result) {
   try { sessionStorage.setItem('bundleen-guide-turns',JSON.stringify(turns.slice(-30))); } catch {}
 }
 function stopVoice() {
+  stopWelcome();
   speechJob?.abort();
   speechJob = undefined;
   voice.pause();
@@ -205,13 +270,16 @@ byId('sheet-toggle').onclick = event => {
   event.currentTarget.setAttribute('aria-expanded',String(open));
   byId('sheet-label').textContent=open ? 'Hide details' : 'Show details';
 };
-window.addEventListener('pagehide',()=>{
+function leaveStudio() {
+  if (leaving) return;
   leaving=true;
   lifetime.abort();
   clearTimeout(recordingTimer);
   if (recorder?.state==='recording') recorder.stop();
   stopVoice();
-});
+}
+window.addEventListener('pagehide',leaveStudio);
 window.addEventListener('pageshow',event=>{if(event.persisted && leaving) location.reload();});
 restoreEvidence();
 setState('ready');
+initializeWelcome();
