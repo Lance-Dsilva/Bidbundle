@@ -1,0 +1,72 @@
+{
+  "statuses": {
+    "live": "Live",
+    "launching": "Launching first",
+    "coming_soon": "Coming soon"
+  },
+  "services": [
+    {
+      "key": "pool_care",
+      "name": "Pool care",
+      "cadence": "Weekly",
+      "summary": "Clean, balance and check equipment, chemicals included.",
+      "status": "launching"
+    },
+    {
+      "key": "pest_control",
+      "name": "Pest control",
+      "cadence": "Every three months",
+      "summary": "Perimeter treatment with re-service between visits.",
+      "status": "coming_soon"
+    },
+    {
+      "key": "yard_maintenance",
+      "name": "Yard maintenance",
+      "cadence": "Every two weeks",
+      "summary": "Mow, trim, weed beds and blow, green waste hauled away.",
+      "status": "coming_soon"
+    },
+    {
+      "key": "lawn_mowing",
+      "name": "Lawn mowing",
+      "cadence": "Weekly in season",
+      "summary": "Mow, edge and blow clippings off walks and driveways.",
+      "status": "coming_soon"
+    },
+    {
+      "key": "mosquito_control",
+      "name": "Mosquito control",
+      "cadence": "Monthly in season",
+      "summary": "Yard barrier treatment that works best when neighbors join.",
+      "status": "coming_soon"
+    },
+    {
+      "key": "solar_cleaning",
+      "name": "Solar panel cleaning",
+      "cadence": "Every six months",
+      "summary": "Panels cleaned with purified water and checked for damage.",
+      "status": "coming_soon"
+    },
+    {
+      "key": "hedge_trimming",
+      "name": "Bush & hedge trimming",
+      "cadence": "Every three months",
+      "summary": "Shaped shrubs and hedges, clippings hauled away.",
+      "status": "coming_soon"
+    },
+    {
+      "key": "pet_waste",
+      "name": "Pet waste removal",
+      "cadence": "Weekly",
+      "summary": "Yard scooped, gate closed behind.",
+      "status": "coming_soon"
+    },
+    {
+      "key": "house_cleaning",
+      "name": "House cleaning",
+      "cadence": "Every two weeks",
+      "summary": "Kitchen, bathrooms, dusting and floors.",
+      "status": "coming_soon"
+    }
+  ]
+}

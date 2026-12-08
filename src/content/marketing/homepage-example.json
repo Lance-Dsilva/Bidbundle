@@ -1,8 +1,27 @@
 {
-  "service": "Pool cleaning",
+  "service": "Weekly pool care",
   "currency": "USD",
-  "soloMonthlyCents": 18000,
-  "groupMonthlyCents": 15000,
-  "participatingHomes": 20,
-  "providerBids": 4
+  "startHomes": 3,
+  "tiers": [
+    {
+      "minHomes": 3,
+      "maxHomes": 5,
+      "monthlyCents": 17000
+    },
+    {
+      "minHomes": 6,
+      "maxHomes": 9,
+      "monthlyCents": 15500
+    },
+    {
+      "minHomes": 10,
+      "maxHomes": 19,
+      "monthlyCents": 13500
+    },
+    {
+      "minHomes": 20,
+      "maxHomes": null,
+      "monthlyCents": 11500
+    }
+  ]
 }

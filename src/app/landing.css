@@ -1519,3 +1519,89 @@
     gap: 0 23px;
   }
 }
+.landing-shell .example-tiers {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  gap: 12px;
+  margin: 10px 0;
+}
+.landing-shell .example-tiers dt {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.landing-shell .example-tiers dd {
+  margin: 3px 0 0;
+  line-height: 1.3;
+}
+.landing-shell .example-tiers strong {
+  display: block;
+  font-size: 24px;
+  letter-spacing: -.5px;
+  font-weight: 600;
+}
+.landing-shell .example-tiers span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.landing-shell .catalog {
+  padding-top: 65px;
+  padding-bottom: 68px;
+}
+.landing-shell .catalog-list {
+  display: grid;
+  grid-template-columns: repeat(5,minmax(0,1fr));
+  gap: 16px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.landing-shell .catalog-item {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 18px 18px 20px;
+  background: #fffdf8;
+}
+.landing-shell .catalog-item.status-launching,.landing-shell .catalog-item.status-live {
+  border-color: var(--teal);
+  box-shadow: inset 0 0 0 1px var(--teal);
+}
+.landing-shell .catalog-status {
+  display: inline-block;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.landing-shell .status-launching .catalog-status,.landing-shell .status-live .catalog-status {
+  color: var(--teal);
+}
+.landing-shell .catalog-item h3 {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: 21px;
+  line-height: 1.2;
+  margin-bottom: 6px;
+}
+.landing-shell .catalog-cadence {
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+.landing-shell .catalog-item p:last-child {
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+@media (max-width: 1279px) {
+  .landing-shell .catalog-list { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+@media (max-width: 760px) {
+  .landing-shell .catalog-list { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
+  .landing-shell .catalog { padding-top: 48px; padding-bottom: 48px; }
+  .landing-shell .example-tiers { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 359px) {
+  .landing-shell .catalog-list { grid-template-columns: minmax(0,1fr); }
+}

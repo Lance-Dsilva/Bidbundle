@@ -20,7 +20,7 @@ const NAVIGATION = [
   ["Sign in", "/sign-in"],
 ] as const;
 const AUDIENCES = [
-  { name: "HOA", Page: HomePage, heading: "Better prices. Stronger communities.", action: "Bring Bundleen to your community", href: "/community-onboarding" },
+  { name: "HOA", Page: HomePage, heading: "Home services, better together.", action: "Bring Bundleen to your community", href: "/community-onboarding" },
   { name: "resident", Page: ResidentsPage, heading: "Your neighbors. Your next service.", action: "Open my community", href: "/app/homeowner/community" },
   { name: "provider", Page: ProvidersPage, heading: "Nearby homes. Better routes.", action: "Apply as a provider", href: "/get-started?role=provider" },
 ] as const;
@@ -87,7 +87,7 @@ describe("audience-specific entry points", () => {
   it("keeps provider applications on the supported route and avoids resident pricing promises", () => {
     render(<ProvidersPage />);
     expect(screen.getAllByRole("link", { name: "Apply as a provider" }).every((link) => link.getAttribute("href") === "/get-started?role=provider")).toBe(true);
-    expect(screen.queryByText("Example · Pool cleaning")).not.toBeInTheDocument();
+    expect(screen.queryByText("Example · Weekly pool care")).not.toBeInTheDocument();
     expect(screen.getByRole("main")).not.toHaveTextContent(/prepaid jobs|guaranteed work|guaranteed volume/i);
     expect(screen.getByRole("main")).toHaveTextContent("creating a profile alone does not establish verification");
   });
@@ -109,16 +109,15 @@ describe("qualified examples and planned terms", () => {
   it.each(AUDIENCES.slice(0, 2))("retains the complete illustrative pricing example on the $name page", ({ Page }) => {
     render(<Page />);
     const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
-    const example = within(hero).getByText("Example · Pool cleaning").parentElement!;
-    const solo = within(example).getByText("On your own").parentElement!;
-    const group = within(example).getByText("With 20 homes").parentElement!;
-    expect(within(solo).getByText("$180")).toBeInTheDocument();
-    expect(within(group).getByText("$150")).toBeInTheDocument();
-    for (const price of [solo, group]) expect(within(price).getByText("/month per home")).toBeInTheDocument();
-    expect(example).toHaveTextContent("Save $30/month per home — about 17% in this example.");
-    expect(example).toHaveTextContent("Illustrative request: 20 homes joined · 4 competing provider bids.");
-    expect(example).toHaveTextContent("Example pricing. Your community’s price is set by real provider bids.");
-    expect(screen.getAllByText("Example pricing. Your community’s price is set by real provider bids.")).toHaveLength(1);
+    const example = within(hero).getByText("Example · Weekly pool care").parentElement!;
+    for (const [homes, price] of [["3–5 homes", "$170"], ["6–9 homes", "$155"], ["10–19 homes", "$135"], ["20+ homes", "$115"]]) {
+      const tier = within(example).getByText(homes).parentElement!;
+      expect(within(tier).getByText(price)).toBeInTheDocument();
+      expect(within(tier).getByText("/month per home")).toBeInTheDocument();
+    }
+    expect(example).toHaveTextContent("Service starts at 3 homes. The price drops as more neighbors join.");
+    expect(example).toHaveTextContent("Example pricing. Your community’s price is set by real provider quotes.");
+    expect(screen.getAllByText("Example pricing. Your community’s price is set by real provider quotes.")).toHaveLength(1);
     expect(document.body).not.toHaveTextContent(/not guaranteed|opportunity for better pricing/i);
   });
 
@@ -134,12 +133,33 @@ describe("qualified examples and planned terms", () => {
 
   it.each(AUDIENCES)("makes no fabricated numeric proof or operational promises on the $name page", ({ Page }) => {
     render(<Page />);
-    const example = screen.queryByText("Example · Pool cleaning")?.parentElement;
+    const example = screen.queryByText("Example · Weekly pool care")?.parentElement;
     const planned = screen.getByRole("heading", { name: "Planned pilot terms" }).parentElement!;
     const text = (document.body.textContent ?? "").replace(example?.textContent ?? "", "").replace(planned.textContent!, "");
     expect(text).not.toMatch(/\d+\s?%|\$\d|\d(?:\.\d)?\s?[★⭐]/);
     for (const phrase of ["guaranteed volume", "zero marketing", "48-hour opt-out", "without lifting a finger", "do almost nothing", "pre-qualified", "auto-enrolled", "background-checked", "vetted providers", "guaranteed savings", "prepaid jobs", "book now", "join for free"]) {
       expect(text.toLowerCase()).not.toContain(phrase);
+    }
+  });
+});
+
+describe("service catalog", () => {
+  it("lists recurring services from the catalog data with pool care launching first", () => {
+    render(<HomePage />);
+    const catalog = section("services");
+    const items = within(catalog).getAllByRole("listitem");
+    expect(items.length).toBeGreaterThanOrEqual(4);
+    const pool = items.find((item) => within(item).queryByRole("heading", { name: "Pool care" }))!;
+    expect(pool).toHaveTextContent("Launching first");
+    for (const item of items.filter((entry) => entry !== pool)) expect(item).toHaveTextContent("Coming soon");
+    expect(catalog.querySelector("a,button,input,select,form")).toBeNull();
+  });
+
+  it("keeps the catalog off the resident and provider pages", () => {
+    for (const Page of [ResidentsPage, ProvidersPage]) {
+      render(<Page />);
+      expect(document.getElementById("services")).toBeNull();
+      cleanup();
     }
   });
 });
