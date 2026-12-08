@@ -63,8 +63,8 @@ function RevenueShareContent({ communityId, admin }: { communityId: string; admi
       <button type="button" className="bb-btn bb-btn-secondary min-h-11" disabled={busy} onClick={() => void act({ action: "connect" })}>Set up association payouts</button>
       <button type="button" className="bb-btn bb-btn-secondary min-h-11" disabled={busy} onClick={() => void act({ action: "refresh" })}>Refresh payout status</button>
       {admin ? <div className="grid gap-4 sm:grid-cols-2">
-        <form onSubmit={event => { event.preventDefault(); const bps = Math.round(Number(rate) * 100); if (!Number.isFinite(bps) || bps < 0 || bps > 1000) { setError("Enter a share from 0% to 10%, within the platform fee."); return; } void act({ action: "rate", rateBps: bps }); }}>
-          <label className="block">Association share (%)<input className="bb-input mt-1 w-full" type="number" min="0" max="10" step="0.01" required value={rate} disabled={busy} onChange={event => setRate(event.target.value)} /></label>
+        <form onSubmit={event => { event.preventDefault(); const bps = Math.round(Number(rate) * 100); if (!Number.isFinite(bps) || bps < 0 || bps > 200) { setError("Enter a share from 0% to 2%. It is paid from Bundleen’s fee."); return; } void act({ action: "rate", rateBps: bps }); }}>
+          <label className="block">Association share (%)<input className="bb-input mt-1 w-full" type="number" min="0" max="2" step="0.01" required value={rate} disabled={busy} onChange={event => setRate(event.target.value)} /></label>
           <p className="text-sm">Applies only to new payments. Existing payment shares stay unchanged.</p>
           <button className="bb-btn bb-btn-secondary mt-2 min-h-11" disabled={busy}>Save share rate</button>
         </form>

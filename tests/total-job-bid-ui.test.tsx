@@ -24,6 +24,7 @@ describe("whole-job price presentation", () => {
     expect(screen.getByText(/whole-job total/)).toHaveTextContent("$100.01");
     expect(screen.getByText(/per home for the full job/)).toHaveTextContent("≈ $33.34");
     expect(screen.getByText(/per home per visit/)).toHaveTextContent("≈ $8.33");
+    expect(screen.getByText("Provider price. Residents pay this plus Bundleen’s fee, shown to them before they join.")).toBeInTheDocument();
     expect(screen.getByText(/3 homes × 4 visits each/)).toHaveTextContent(/approximate/);
   });
   it.each(["per_home", "per_visit"] as const)("keeps legacy %s amount and units without invented total helpers", (pricingBasis) => {

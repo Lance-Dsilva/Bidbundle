@@ -47,6 +47,7 @@ export function BidPrice({ bid, homeCount, totalOccurrences }: {
   return (
     <div className="space-y-1 text-xs" style={{ color: "var(--ink-700, #334e68)" }}>
       <p><strong>{currencyAmount(bid.amountCents, bid.currency)}</strong> whole-job total ({bid.currency.toUpperCase()})</p>
+      <p>Provider price. Residents pay this plus Bundleen’s fee, shown to them before they join.</p>
       {breakdown.perHomeCents !== null ? (
         <p>≈ {currencyAmount(breakdown.perHomeCents, bid.currency)} per home for the full job</p>
       ) : null}
