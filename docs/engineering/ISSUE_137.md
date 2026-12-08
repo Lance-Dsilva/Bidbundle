@@ -43,10 +43,10 @@ A $15.00 visit: 10% is 150, so the $2.00 minimum applies and the fee is 200.
 
 When one monthly charge covers several visits, the fee is worked out once on the monthly provider total, then spread across the visit lines by `allocateFeeAcrossLines`. The spread is proportional to each line's provider cents, uses largest remainder, and breaks ties toward the earliest line. The per-line fees always sum exactly to the charge's fee.
 
-## Open questions (owner)
+## Owner answers (2026-12-07)
 
-- Who collects and remits California sales tax if a future service is taxable: Bundleen or the provider?
-- Can referral credit pay for the Bundleen fee, or only the provider part?
+- **Sales tax:** Bundleen collects and remits sales tax when a service is taxable. Tax is charged to the resident as its own line and is never taken from the provider's price.
+- **Referral credit:** credit can only reduce the Bundleen fee, never the provider's part. The provider is always paid 100%, and a credit larger than the fee carries over to the next charge. PR 2 applies credit against `feeCents` and checks Stripe's 50¢ minimum on the remaining total.
 
 ## Verification (PR 1)
 
