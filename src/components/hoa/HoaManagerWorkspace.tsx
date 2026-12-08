@@ -512,7 +512,7 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
             </label>
             {requestKind === "optional_group" && templateForCategory && (
               <label className="flex min-h-11 items-start gap-2 text-sm text-[#334e68] md:col-span-2">
-                <input aria-describedby="standard-service-summary" checked={useTemplate} name="useTemplate" onChange={(event) => { setUseTemplate(event.target.checked); if (event.target.checked) setPoolEnabled(false); }} type="checkbox" />
+                <input aria-controls="standard-service-summary" aria-describedby={templateChosen ? "standard-service-summary" : undefined} checked={useTemplate} name="useTemplate" onChange={(event) => { setUseTemplate(event.target.checked); if (event.target.checked) setPoolEnabled(false); }} type="checkbox" />
                 <span>Use Bundleen’s standard {templateForCategory.displayName} (recommended). Providers quote one price per group size; residents join after you choose a provider.</span>
               </label>
             )}

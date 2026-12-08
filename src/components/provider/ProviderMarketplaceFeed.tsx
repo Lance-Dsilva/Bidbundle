@@ -555,6 +555,8 @@ export function PoolQuoteForm({ item, disabled, onSubmit }: { item: ProviderFeed
   </form>;
 }
 
+/** A rate-card error tied to the input that caused it. */
+class FieldError extends Error { constructor(message: string, readonly field: string) { super(message); } }
 const centsToInput = (cents: number | undefined) => cents === undefined ? "" : (cents / 100).toFixed(2);
 
 /**
@@ -569,7 +571,6 @@ export function RateCardForm({ item, disabled, onSubmit }: { item: ProviderFeedI
   const id = useId();
   const unit = PRICE_UNIT_LABELS[template.priceUnit];
   const invalid = (name: string) => error?.field === name ? { "aria-invalid": true as const, "aria-describedby": `${id}-error` } : {};
-  class FieldError extends Error { constructor(message: string, readonly field: string) { super(message); } }
   const validity = item.myBid?.validUntil ? new Date(new Date(item.myBid.validUntil).getTime() - new Date(item.myBid.validUntil).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : "";
 
   function submit(event: FormEvent<HTMLFormElement>) {

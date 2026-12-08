@@ -10,12 +10,11 @@ import "server-only";
  */
 import { createHash } from "node:crypto";
 import { HoaWorkflowError } from "@/lib/server/hoa";
-import { getServiceTemplate } from "@/lib/service-templates/catalog";
 import { cadenceLabel, neighborTierLabel, templateDisplay } from "@/lib/service-templates/display";
-import { SERVICE_TEMPLATES } from "@/lib/service-templates/catalog";
+import { SERVICE_TEMPLATES, getServiceTemplate } from "@/lib/service-templates/catalog";
+import { NEIGHBOR_TIERS, parseRateCard, serviceTemplateSchema, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
 
 export { cadenceLabel };
-import { NEIGHBOR_TIERS, parseRateCard, serviceTemplateSchema, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
 
 /** Off by default until resident joining (#122 part 2) and billing (part 3) land. */
 export function serviceTemplateRequestsEnabled(env: Record<string, string | undefined> = process.env) {
