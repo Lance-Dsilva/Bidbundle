@@ -32,12 +32,15 @@ export function providerPriceCents(
     if (!answer) throw new RangeError(`Answer needed for: ${question.label}`);
     if (!answer.baseline) {
       const price = rateCard.adjustmentCents[question.key]?.[answer.key];
-      if (!Number.isSafeInteger(price) || price < 0) throw new RangeError("Rate card is missing a price for this answer");
+      if (!Number.isSafeInteger(price) || price < 0 || price > MAX_PRICE_CENTS) throw new RangeError("Rate card is missing a valid price for this answer");
       adjustmentCents += price;
     }
   }
 
+  // Rate cards loaded from storage may not have been through parseRateCard.
   const tierCents = rateCard.tierCents[tier.key];
+  if (tierCents === undefined) throw new RangeError(`Rate card has no price for ${tier.key} homes`);
+  if (!Number.isSafeInteger(tierCents) || tierCents < 1 || tierCents > MAX_PRICE_CENTS) throw new RangeError("Rate card tier price is invalid");
   const providerCents = tierCents + adjustmentCents;
   if (!Number.isSafeInteger(providerCents) || providerCents > MAX_PRICE_CENTS) throw new RangeError("Price is too large");
   return { serviceKey: template.serviceKey, tierKey: tier.key, tierCents, adjustmentCents, providerCents, priceUnit: template.priceUnit };

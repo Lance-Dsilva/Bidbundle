@@ -3,9 +3,9 @@ import { neighborTierFor, providerPriceCents } from "@/lib/service-templates/pri
 import { parseRateCard } from "@/lib/service-templates/schema";
 import { getServiceTemplate } from "@/lib/service-templates/catalog";
 
-const pool = getServiceTemplate("pool_weekly")!;
+const pool = getServiceTemplate("pool_care")!;
 const rateCard = parseRateCard(pool, {
-  serviceKey: "pool_weekly",
+  serviceKey: "pool_care",
   tierCents: { "3_5": 17_000, "6_9": 15_500, "10_19": 13_500, "20_plus": 11_500 },
   adjustmentCents: { pool_size: { large: 2_500 }, spa: { yes: 1_500 } },
 });
@@ -27,7 +27,7 @@ describe("neighborTierFor", () => {
 describe("providerPriceCents (#121)", () => {
   it("is the tier price for a standard home", () => {
     expect(providerPriceCents(pool, rateCard, 4, basic)).toEqual({
-      serviceKey: "pool_weekly", tierKey: "3_5", tierCents: 17_000, adjustmentCents: 0, providerCents: 17_000, priceUnit: "per_home_per_month",
+      serviceKey: "pool_care", tierKey: "3_5", tierCents: 17_000, adjustmentCents: 0, providerCents: 17_000, priceUnit: "per_home_per_month",
     });
   });
 
@@ -58,11 +58,13 @@ describe("providerPriceCents (#121)", () => {
     expect(() => providerPriceCents(pool, { ...rateCard, serviceKey: "lawn_weekly" }, 4, basic)).toThrow(RangeError);
   });
 
-  it("returns integer cents that compose with a fee added on top", () => {
-    const { providerCents } = providerPriceCents(pool, rateCard, 7, { pool_size: "large", spa: "no" });
-    expect(Number.isSafeInteger(providerCents)).toBe(true);
-    // Shape check only: the real fee helper lives in #137 (src/lib/resident-price.ts).
-    const feeCents = Math.max(Math.round(providerCents / 10), 200);
-    expect(providerCents + feeCents).toBe(19_800);
+  it("refuses an unchecked rate card with a negative, missing or oversized price", () => {
+    const negative = { ...rateCard, tierCents: { ...rateCard.tierCents, "3_5": -5_000 } };
+    expect(() => providerPriceCents(pool, negative, 4, basic)).toThrow("tier price is invalid");
+    const missing = { ...rateCard, tierCents: { ...rateCard.tierCents } } as typeof rateCard;
+    delete (missing.tierCents as Partial<typeof rateCard.tierCents>)["3_5"];
+    expect(() => providerPriceCents(pool, missing, 4, basic)).toThrow("no price for 3_5 homes");
+    const badAnswer = { ...rateCard, adjustmentCents: { ...rateCard.adjustmentCents, spa: { yes: -1 } } };
+    expect(() => providerPriceCents(pool, badAnswer, 4, { pool_size: "standard", spa: "yes" })).toThrow("valid price for this answer");
   });
 });

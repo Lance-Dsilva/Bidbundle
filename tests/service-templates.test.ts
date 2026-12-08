@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { SERVICE_CATEGORIES } from "@/lib/service-categories";
-import { NEIGHBOR_TIERS, parseRateCard, serviceTemplateSchema } from "@/lib/service-templates/schema";
+import { HOME_DETAILS, NEIGHBOR_TIERS, parseRateCard, serviceTemplateSchema } from "@/lib/service-templates/schema";
 import { SERVICE_TEMPLATES, getServiceTemplate } from "@/lib/service-templates/catalog";
 
-const pool = () => structuredClone(getServiceTemplate("pool_weekly")!);
+const pool = () => structuredClone(getServiceTemplate("pool_care")!);
 
 describe("neighbor tiers (#121)", () => {
   it("are the same four bands for every service, starting at 3 homes", () => {
@@ -18,9 +18,9 @@ describe("neighbor tiers (#121)", () => {
 
 describe("service template catalog", () => {
   it("stores pool care as data that passes the shared schema", () => {
-    const template = getServiceTemplate("pool_weekly");
+    const template = getServiceTemplate("pool_care");
     expect(template).toMatchObject({
-      version: 1, serviceKey: "pool_weekly", displayName: "Weekly pool care", category: "pool_care",
+      version: 1, serviceKey: "pool_care", displayName: "Weekly pool care", category: "pool_care",
       frequency: { cadence: "weekly", season: "year_round" }, priceUnit: "per_home_per_month",
     });
     expect(template!.priceQuestions.map((q) => q.key)).toEqual(["pool_size", "spa"]);
@@ -36,6 +36,12 @@ describe("service template catalog", () => {
   it("has unique service keys", () => {
     const keys = SERVICE_TEMPLATES.map((t) => t.serviceKey);
     expect(new Set(keys).size).toBe(keys.length);
+  });
+
+  it("cannot be changed by a caller", () => {
+    const template = getServiceTemplate("pool_care")!;
+    expect(() => (template.scope as string[]).push("Free pizza")).toThrow(TypeError);
+    expect(getServiceTemplate("pool_care")!.scope).not.toContain("Free pizza");
   });
 
   it("returns undefined for an unknown service", () => {
@@ -56,10 +62,34 @@ describe("serviceTemplateSchema", () => {
     ["an unknown extra field", (t: ReturnType<typeof pool>) => { (t as Record<string, unknown>).discountCode = "x"; }],
     ["a bad service key", (t: ReturnType<typeof pool>) => { t.serviceKey = "Pool Weekly!"; }],
     ["an invalid season", (t: ReturnType<typeof pool>) => { (t.frequency as { season: unknown }).season = { startMonth: 0, endMonth: 13 }; }],
+    ["a one-month season", (t: ReturnType<typeof pool>) => { t.frequency = { cadence: "monthly", season: { startMonth: 4, endMonth: 4 } }; }],
+    ["a home detail asked differently from the shared list", (t: ReturnType<typeof pool>) => { t.priceQuestions[0].answers[1] = { ...t.priceQuestions[0].answers[1], key: "big" }; }],
+    ["an unknown home detail", (t: ReturnType<typeof pool>) => { t.priceQuestions[1] = { ...t.priceQuestions[1], key: "garage" }; }],
   ])("rejects %s", (_name, mutate) => {
     const template = pool();
     mutate(template);
     expect(serviceTemplateSchema.safeParse(template).success).toBe(false);
+  });
+
+  it("accepts a season that wraps the new year", () => {
+    const template = pool();
+    template.frequency = { cadence: "monthly", season: { startMonth: 11, endMonth: 2 } };
+    expect(serviceTemplateSchema.safeParse(template).success).toBe(true);
+  });
+
+  it("lets a service detail use its own key", () => {
+    const template = pool();
+    template.priceQuestions[1] = { ...template.priceQuestions[1], key: "heater_check", label: "Heater check", kind: "service_detail" };
+    expect(serviceTemplateSchema.safeParse(template).success).toBe(true);
+  });
+
+  it("asks every home detail the same way in every template", () => {
+    for (const template of SERVICE_TEMPLATES) for (const question of template.priceQuestions) {
+      if (question.kind !== "home_detail") continue;
+      const shared = HOME_DETAILS[question.key as keyof typeof HOME_DETAILS];
+      expect(question.label).toBe(shared.label);
+      expect(question.answers.map((a) => a.key)).toEqual([...shared.answers]);
+    }
   });
 
   it("accepts a seasonal service", () => {
@@ -71,7 +101,7 @@ describe("serviceTemplateSchema", () => {
 
 describe("parseRateCard", () => {
   const card = () => ({
-    serviceKey: "pool_weekly",
+    serviceKey: "pool_care",
     tierCents: { "3_5": 17_000, "6_9": 15_500, "10_19": 13_500, "20_plus": 11_500 },
     adjustmentCents: { pool_size: { large: 2_500 }, spa: { yes: 1_500 } },
   });

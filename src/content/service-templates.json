@@ -1,7 +1,7 @@
 [
   {
     "version": 1,
-    "serviceKey": "pool_weekly",
+    "serviceKey": "pool_care",
     "displayName": "Weekly pool care",
     "category": "pool_care",
     "scope": [

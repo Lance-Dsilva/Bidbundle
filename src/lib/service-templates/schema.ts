@@ -50,6 +50,18 @@ const priceQuestionSchema = z.strictObject({
   }
 });
 
+/**
+ * Home details are saved to the home and reused across services (#118), so
+ * every template that asks one must ask it the same way: same key, label and
+ * answers. Add a detail here before a template uses it.
+ */
+export const HOME_DETAILS = {
+  pool_size: { label: "Pool size", answers: ["standard", "large"] },
+  spa: { label: "Attached spa", answers: ["no", "yes"] },
+  lot_size: { label: "Lot size", answers: ["under_8000_sqft", "over_8000_sqft"] },
+  stories: { label: "Stories", answers: ["one", "two"] },
+} as const satisfies Record<string, { label: string; answers: readonly string[] }>;
+
 const month = z.number().int().min(1).max(12);
 
 export const serviceTemplateSchema = z.strictObject({
@@ -62,7 +74,11 @@ export const serviceTemplateSchema = z.strictObject({
   notIncluded: textList,
   frequency: z.strictObject({
     cadence: z.enum(["weekly", "every_2_weeks", "monthly", "every_2_months", "quarterly"]),
-    season: z.union([z.literal("year_round"), z.strictObject({ startMonth: month, endMonth: month })]),
+    /** A season may wrap the new year (startMonth 11, endMonth 2 = Nov through Feb). */
+    season: z.union([
+      z.literal("year_round"),
+      z.strictObject({ startMonth: month, endMonth: month }).refine((s) => s.startMonth !== s.endMonth, "Use year_round or a range of at least two months"),
+    ]),
   }),
   priceUnit: z.enum(["per_home_per_month", "per_home_per_visit"]),
   priceQuestions: z.array(priceQuestionSchema).min(1).max(4),
@@ -72,6 +88,14 @@ export const serviceTemplateSchema = z.strictObject({
 }).superRefine((template, ctx) => {
   const keys = template.priceQuestions.map((question) => question.key);
   if (new Set(keys).size !== keys.length) ctx.addIssue({ code: "custom", message: "Question keys must be unique" });
+  for (const question of template.priceQuestions) {
+    if (question.kind !== "home_detail") continue;
+    const shared = HOME_DETAILS[question.key as keyof typeof HOME_DETAILS];
+    const answers = question.answers.map((answer) => answer.key);
+    if (!shared || shared.label !== question.label || JSON.stringify(answers) !== JSON.stringify(shared.answers)) {
+      ctx.addIssue({ code: "custom", message: `Home detail "${question.key}" must match the shared HOME_DETAILS entry` });
+    }
+  }
 });
 
 export type ServiceTemplate = z.infer<typeof serviceTemplateSchema>;
