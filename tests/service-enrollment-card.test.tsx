@@ -65,7 +65,21 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
     fail503(fail(503, "Prices are temporarily unavailable."));
     expect((await screen.findByRole("alert")).textContent).toBe("Prices are temporarily unavailable.");
     expect(screen.queryByText(/\$187\.00/)).toBeNull();
+    expect(screen.getByText("Price unavailable.")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Join" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("switches to the home's saved answers when a housemate joined meanwhile", async () => {
+    const homes = { pool_size: "standard", spa: "yes" };
+    fetchMock
+      .mockResolvedValueOnce(ok(view()))
+      .mockResolvedValueOnce(ok(view({ joined: true, joinedByYou: false, answers: homes, quote: quote(4, 18_500), quotedAnswers: homes })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    await answerLarge();
+    expect(await screen.findByText("Another resident of your home joined. Only they can leave this service.")).toBeTruthy();
+    expect((screen.getByLabelText("Standard") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Yes") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText(/Provider \$185\.00/)).toBeTruthy();
   });
 
   it("tells a co-resident their home joined, with no leave button", async () => {

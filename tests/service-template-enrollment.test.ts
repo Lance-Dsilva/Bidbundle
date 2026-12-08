@@ -97,7 +97,7 @@ describe("standard service enrollment (#122 part 2)", () => {
   it("refuses requests that are finished or cancelled, even with an agreement", async () => {
     for (const status of ["completed", "cancelled", "failed"]) {
       m.request.mockResolvedValue({ ...awarded(), status });
-      await expect(getServiceEnrollment("resident-1", "request-1")).rejects.toMatchObject({ status: 409 });
+      await expect(getServiceEnrollment("resident-1", "request-1")).rejects.toMatchObject({ status: 409, message: "This service has ended." });
     }
   });
 

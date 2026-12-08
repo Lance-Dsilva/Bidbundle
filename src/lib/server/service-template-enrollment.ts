@@ -84,6 +84,7 @@ async function load(client: Client, userId: string, requestId: string) {
   if (!request || !request.serviceTemplateKey || request.communityId !== membership.communityId) throw new HoaWorkflowError("Service not found.", 404);
   const template = requestTemplate(request)!;
   const agreement = request.agreement;
+  if (["completed", "cancelled", "failed"].includes(request.status)) throw new HoaWorkflowError("This service has ended.", 409);
   if (!SERVICE_ENROLLMENT_STATUSES.includes(request.status) || !agreement || agreement.status !== "active" || !agreement.rateCard) {
     throw new HoaWorkflowError("You can join once your HOA has chosen a provider.", 409);
   }

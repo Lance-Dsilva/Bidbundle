@@ -74,7 +74,12 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
     const seq = ++quoteSeq.current;
     try {
       const quoted = await call(path, "POST", { action: "quote", answers: next });
-      if (seq === quoteSeq.current) { setView(quoted); setError(null); }
+      if (seq === quoteSeq.current) {
+        setView(quoted);
+        // Someone in the home joined meanwhile: show the home's own answers.
+        if (quoted.joined) setAnswers(quoted.answers ?? {});
+        setError(null);
+      }
     } catch (caught) {
       if (seq === quoteSeq.current) setError((caught as Error).message);
     }
@@ -112,7 +117,10 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
     const left = await call(path, "DELETE");
     const kept = left.answers ?? answers;
     if (!left.questions.every((question) => kept[question.key])) return left;
-    return call(path, "POST", { action: "quote", answers: kept }).catch(() => left);
+    return call(path, "POST", { action: "quote", answers: kept }).catch(() => {
+      setError("You left this service, but your price could not be refreshed.");
+      return left;
+    });
   }
 
   if (!view) {
@@ -165,7 +173,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
             <p className="text-xs text-[var(--muted)]">Your price changes if the group moves to another size band.</p>
           </>
         ) : answered ? (
-          <p className="text-xs text-[var(--muted)]">Updating your price…</p>
+          <p className="text-xs text-[var(--muted)]">{error ? "Price unavailable." : "Updating your price…"}</p>
         ) : (
           <p className="text-xs text-[var(--muted)]">Answer the questions to see your price.</p>
         )}
