@@ -35,7 +35,7 @@ export function BidPrice({ bid, homeCount, totalOccurrences }: {
       <p className="font-semibold">Provider’s rate card ({unit})</p>
       <ul>{summary.tiers.map((tier) => <li key={tier.label}>{tier.label}: <strong>{currencyAmount(tier.cents, bid.currency)}</strong></li>)}</ul>
       {summary.options.length > 0 && <ul>{summary.options.map((option) => <li key={option.label}>{option.label}: +{currencyAmount(option.cents, bid.currency)}</li>)}</ul>}
-      <p>The price drops as more homes join.</p>
+      <p>The price never rises as more homes join.</p>
     </div>;
   }
   if (bid.priceLadder?.length && bid.pricingBasis === "per_home" && bid.perHomeCents != null) return <div className="space-y-1 text-xs"><p><strong>{currencyAmount(bid.perHomeCents, bid.currency)}</strong> per home for the full service term</p><p>{currencyAmount(bid.amountCents, bid.currency)} total for the locked enrolled homes. Provider-backed group price.</p></div>;

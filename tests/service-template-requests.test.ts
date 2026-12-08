@@ -49,7 +49,14 @@ describe("service-template requests (#122)", () => {
     expect(templateHash({ ...pool, displayName: "Pool care" })).not.toBe(templateHash(pool));
   });
 
+  it("pause every existing template request when the flag is turned off", () => {
+    const stored = { serviceTemplateKey: "pool_care", serviceTemplateSnapshot: structuredClone(pool), serviceTemplateHash: templateHash(pool) };
+    expect(() => requestTemplate(stored)).toThrow(expect.objectContaining({ status: 409 }));
+    expect(requestTemplate({ serviceTemplateKey: null, serviceTemplateSnapshot: null, serviceTemplateHash: null })).toBeNull();
+  });
+
   it("read back the stored template, and refuse a snapshot that was altered", () => {
+    vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", "1");
     const stored = { serviceTemplateKey: "pool_care", serviceTemplateSnapshot: structuredClone(pool), serviceTemplateHash: templateHash(pool) };
     expect(requestTemplate(stored)).toEqual(pool);
     expect(requestTemplate({ serviceTemplateKey: null, serviceTemplateSnapshot: null, serviceTemplateHash: null })).toBeNull();

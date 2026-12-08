@@ -41,11 +41,27 @@
 - **`ServiceAgreementRateCard`** (immutable): it must equal the accepted bid version's card and the request's snapshot, on a `rate_card` agreement with 0 locked homes. At commit, a template award must have it.
 - **`bundleen_validate_service_bid_mutation`** is replaced with its exact current body plus one branch: an accepted bid may be `rate_card` when its card for that version exists. The diff against the previous definition is that branch only. Whole-job, per-home, ladder and v1 pool rules are unchanged.
 
-`tests/postgres/service-template-requests.sql` checks all of this on a disposable database (28 cases, including the unchanged whole-job and per-home rules).
+`tests/postgres/service-template-requests.sql` checks all of this on a disposable database: 31 cases, including the unchanged whole-job and per-home rules, and the full award order (request, winning and losing bids, agreement, frozen card, board finalization) in one transaction. Only the provider-credential trigger is switched off, because it needs uploaded licence and insurance documents.
+
+## Review follow-ups in this PR
+
+- **Flag:** turning `SERVICE_TEMPLATE_REQUESTS` off pauses every template request at publish, bid and award (409), not just creation.
+- **Ending the service:** an awarded template service cannot be marked complete (409). It runs until cancelled; part 3 defines how it ends.
+- **Rate-card prices are never shown or added up as totals:**
+  - the manager's agreement line reads "Rate card from $X per home (3–5 homes)";
+  - the provider's pending total leaves rate cards out;
+  - the AI bid tool labels the amount;
+  - rate-card bids stay out of board rounds (and so out of board minutes) until the board screen shows rate cards.
+- **Database:** template requests carry no enrollment window or home limits.
+- **Price ladder:** a price ladder on a template request is refused in the app (409) as well as in the database.
+- **Bid input:** rate-card bids cannot send their own scope, exclusions or cadence.
 
 ## Not in this PR
 
 - **Manager and provider screens** for choosing a template and entering a rate card. The `BidPrice` display is included. The forms are follow-up UI work, and the flag stays off until they land.
-- **Board review:** a board approves a bid version, and that version's card is frozen, so the approval covers exactly that card. The board screen does not show the card yet (UI follow-up).
+- **Board review:** rate-card bids are kept out of board rounds for now, so an HOA with a board approval policy cannot award a template service until the board screen shows rate cards (UI follow-up). When they are added, a board approves a bid version and that version's card is frozen, so the approval covers exactly that card.
+- **Proof per visit:** before and after photos plus chlorine and pH readings (#122 acceptance) come with visits, in part 3 or a #54 follow-up.
+- **Domain tests with a real database:** the `hoa-market` request, publish, bid and award paths need Prisma-backed tests (round-trip hash check, revisions, withdraw and resubmit, invited vendors, and the v1, compulsory, neighbourhood, ladder and vendor award regressions). The Prisma client cannot be generated in the environment this was written in.
+- **Merge order:** after #150, #147 and #148 (whose migration sorts earlier), each with its approved schema reference.
 - **`provider-bid-invitations.ts`** still hard-codes v1 pool invitations; template invitations come with the provider UI.
 - **Release gate:** with `VERIFY_STRIPE_BETA_RELEASE=1`, a legacy production history needs an approved schema reference that includes these migrations before merge. `tests/stripe-beta-release.test.ts` pins this behaviour.

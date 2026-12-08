@@ -948,6 +948,10 @@ export async function transitionHoaRequest(
       if (!request.agreement) {
         throw new HoaWorkflowError("This request has no agreement to complete.");
       }
+      // #122: a template service runs until cancelled; how it ends is defined with billing (part 3).
+      if (request.serviceTemplateKey) {
+        throw new HoaWorkflowError("This service runs until it is cancelled, so it cannot be marked complete.", 409);
+      }
       const unresolved = await db.serviceOccurrence.count({
         where: {
           agreementId: request.agreement.id,
@@ -2434,7 +2438,9 @@ export async function awardBid(
           email: provider.email,
           kind: "award",
           title: "Your bid was accepted",
-          body: `${request.community.name} accepted your bid for “${request.title}”. Plan your visits in the provider portal.`,
+          body: serviceTemplate
+            ? `${request.community.name} chose your rate card for “${request.title}”. Visits are scheduled as residents join.`
+            : `${request.community.name} accepted your bid for “${request.title}”. Plan your visits in the provider portal.`,
           linkPath: "/app/provider/schedule",
           dedupeKey: `award:${request.id}:${bid.providerUserId}`,
         },

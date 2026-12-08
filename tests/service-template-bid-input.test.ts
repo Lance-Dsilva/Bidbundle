@@ -18,6 +18,8 @@ describe("bid input for service-template requests (#122)", () => {
     ["no rate card", { ...rateCardBid, rateCard: undefined }],
     ["a whole-job total as well", { ...rateCardBid, amountCents: 100 }],
     ["no expiry date", { ...rateCardBid, validUntil: null }],
+    ["the provider's own scope", { ...rateCardBid, scope: "Skim only" }],
+    ["the provider's own exclusions", { ...rateCardBid, exclusions: "Everything" }],
   ])("refuses a rate-card bid with %s", (_name, input) => {
     expect(bidSubmitSchema.safeParse(input).success).toBe(false);
   });

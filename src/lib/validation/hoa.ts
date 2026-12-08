@@ -406,6 +406,10 @@ export const bidSubmitSchema = z
       if (value.rateCard == null) context.addIssue({ code: "custom", path: ["rateCard"], message: "Enter your price for each group size." });
       if (value.amountCents !== undefined || value.poolQuote) context.addIssue({ code: "custom", path: ["amountCents"], message: "A rate card has no whole-job total." });
       if (!value.validUntil) context.addIssue({ code: "custom", path: ["validUntil"], message: "Set when these prices expire." });
+      // The scope, exclusions and cadence come from the service template, so every provider quotes the same work.
+      for (const field of ["scope", "exclusions", "cadenceLabel"] as const) {
+        if (value[field]) context.addIssue({ code: "custom", path: [field], message: "This service's scope comes from its template." });
+      }
       return;
     }
     if (value.rateCard != null) context.addIssue({ code: "custom", path: ["rateCard"], message: "Rate cards are only for service-template requests." });

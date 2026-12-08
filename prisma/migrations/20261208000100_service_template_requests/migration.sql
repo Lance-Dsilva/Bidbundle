@@ -28,6 +28,7 @@ ALTER TABLE "HoaServiceRequest"
       AND "poolTemplate" IS NULL
       AND "kind" = 'optional_group'
       AND "stripeTestEnrollmentRequired" = false
+      AND "enrollmentClosesAt" IS NULL AND "minHomes" IS NULL AND "maxHomes" IS NULL
       AND "status" <> 'collecting_interest', false));
 
 CREATE FUNCTION bundleen_service_template_request_guard() RETURNS trigger LANGUAGE plpgsql AS $$

@@ -49,6 +49,8 @@ export function templateRequestFields(serviceKey: string, input: { category: str
 /** The template a request was created with. A stored snapshot that no longer parses needs review. */
 export function requestTemplate(request: { serviceTemplateKey: string | null; serviceTemplateSnapshot: unknown; serviceTemplateHash: string | null }) {
   if (!request.serviceTemplateKey) return null;
+  // Turning the flag off pauses every template request at publish, bid and award.
+  if (!serviceTemplateRequestsEnabled()) throw new HoaWorkflowError("Service templates are paused.", 409);
   const parsed = serviceTemplateSchema.safeParse(request.serviceTemplateSnapshot);
   if (!parsed.success || parsed.data.serviceKey !== request.serviceTemplateKey || templateHash(parsed.data) !== request.serviceTemplateHash) {
     throw new HoaWorkflowError("This request's service details need review before it can continue.", 409);

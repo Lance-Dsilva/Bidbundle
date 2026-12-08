@@ -17,7 +17,7 @@ export async function commitPriceLadder(actorId: string, communityId: string, in
     const actor = await tx.user.findUnique({ where: { id: actorId }, include: { adminAccess: true } });
     if (actor?.role !== "admin" || !actor.isVerified || actor.adminAccess?.status !== "active" || actor.adminAccess.isStaffAccount || actor.adminAccess.level !== "owner" || actor.adminAccess.email !== actor.email.toLowerCase()) throw new HoaWorkflowError("Primary admin access required.", 403);
     const request = await tx.hoaServiceRequest.findFirst({ where: { id: input.requestId, communityId, community: { status: "active" } }, include: { _count: { select: { participations: true } } } });
-    if (!request || request.kind !== "optional_group" || !["draft", "collecting_interest"].includes(request.status) || request.poolTemplate || request.participantsLockedAt || request._count.participations) throw new HoaWorkflowError("Choose an optional request before enrollment starts.", 409);
+    if (!request || request.kind !== "optional_group" || !["draft", "collecting_interest"].includes(request.status) || request.poolTemplate || request.serviceTemplateKey || request.participantsLockedAt || request._count.participations) throw new HoaWorkflowError("Choose an optional request before enrollment starts.", 409);
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "User" WHERE "id"=${input.providerUserId} FOR SHARE`);
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "ProviderProfile" WHERE "userId"=${input.providerUserId} FOR SHARE`);
     const provider = await tx.user.findUnique({ where: { id: input.providerUserId }, include: { providerProfile: true } });

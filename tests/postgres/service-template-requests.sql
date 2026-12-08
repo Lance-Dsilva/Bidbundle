@@ -3,14 +3,15 @@
 -- Every line printed must start with PASS. Exercises the #122 rules with minimal rows.
 \set ON_ERROR_STOP 0
 SET client_min_messages = notice;
--- Unrelated rules (creator role, provider credential evidence) are covered by their own suites.
-ALTER TABLE "HoaServiceRequest" DISABLE TRIGGER "HoaServiceRequest_validate_creator";
+-- Provider credential evidence (licence and insurance uploads) is covered by its own suite.
+
 ALTER TABLE "ServiceBid" DISABLE TRIGGER "zz_ServiceBid_credential_award_guard";
 INSERT INTO "User"("id","clerkUserId","email","fullName","role","isVerified","updatedAt") VALUES
- ('mgr','c_mgr','mgr@x.invalid','Manager','homeowner',true,now()),('prov','c_prov','prov@x.invalid','Provider','provider',true,now());
+ ('mgr','c_mgr','mgr@x.invalid','Manager','hoa_staff',true,now()),('prov','c_prov','prov@x.invalid','Provider','provider',true,now());
 INSERT INTO "ProviderProfile"("id","userId","accountStatus","updatedAt") VALUES ('pp','prov','active',now());
 INSERT INTO "Community"("id","name","type","status","updatedAt") VALUES ('hoa','Test HOA','hoa','active',now());
 INSERT INTO "HoaProfile"("id","communityId","legalName","addressLine1","locality","region","postalCode","totalHomes","updatedAt") VALUES ('hp','hoa','Test HOA','1 Main','Irvine','CA','92618',50,now());
+INSERT INTO "CommunityStaffAssignment"("id","communityId","userId","role") VALUES ('sa','hoa','mgr','hoa_manager');
 
 CREATE OR REPLACE FUNCTION expect_ok(label TEXT, stmt TEXT) RETURNS VOID LANGUAGE plpgsql AS $$
 BEGIN EXECUTE stmt; SET CONSTRAINTS ALL IMMEDIATE; SET CONSTRAINTS ALL DEFERRED; RAISE NOTICE 'PASS ok: %', label;
@@ -68,4 +69,22 @@ SELECT expect_err('frozen card that differs from the bid', format($q$INSERT INTO
 SELECT expect_ok('award with the frozen card', format($q$INSERT INTO "ServiceAgreement"("id","requestId","bidId","communityId","providerUserId","amountCents","pricingBasis","perHomeCents","scope","lockedHomeCount","updatedAt") VALUES ('a2','rq','b1','hoa','prov',17000,'rate_card',17000,'s',0,now());
   INSERT INTO "ServiceAgreementRateCard"("agreementId","bidId","bidVersion","serviceKey","templateHash","templateSnapshot","rateCard") SELECT 'a2','b1',1,'pool_care',%s,%L::jsonb,"rateCard" FROM "ServiceBidRateCard" WHERE "id"='c1'$q$, :'hash', :'snap'));
 SELECT expect_err('frozen card cannot change', $q$UPDATE "ServiceAgreementRateCard" SET "serviceKey"='x' WHERE "agreementId"='a2'$q$, 'cannot change');
-SELECT expect_err('rate-card award on a normal request', $q$INSERT INTO "HoaServiceRequest"("id","communityId","createdByUserId","title","category","description","kind","status","updatedAt") VALUES ('rz','hoa','mgr','Z','pool_care','d','optional_group','awarded',now()); INSERT INTO "ServiceAgreement"("id","requestId","bidId","communityId","providerUserId","amountCents","pricingBasis","perHomeCents","scope","lockedHomeCount","updatedAt") VALUES ('az','rz','bw','hoa','prov',1,'rate_card',1,'s',0,now())$q$, '');
+-- A rate-card agreement on a normal request is stopped by the existing award guard (it needs the
+-- accepted rate-card bid, which only a template request can have) before the deferred check runs.
+SELECT expect_err('rate-card award on a normal request', $q$INSERT INTO "HoaServiceRequest"("id","communityId","createdByUserId","title","category","description","kind","status","updatedAt") VALUES ('rz','hoa','mgr','Z','pool_care','d','optional_group','awarded',now()); INSERT INTO "ServiceAgreement"("id","requestId","bidId","communityId","providerUserId","amountCents","pricingBasis","perHomeCents","scope","lockedHomeCount","updatedAt") VALUES ('az','rz','bw','hoa','prov',1,'rate_card',1,'s',0,now())$q$, 'accepted bid');
+
+-- The real award order in one transaction: request, winning and losing bids, agreement, frozen card, board finalization.
+INSERT INTO "HoaServiceRequest"("id","communityId","createdByUserId","title","category","description","kind","status","serviceTemplateKey","serviceTemplateSnapshot","serviceTemplateHash","participantsLockedAt","biddingClosesAt","updatedAt")
+  VALUES ('r5','hoa','mgr','Pool 2','pool_care','d','optional_group','open_for_bids','pool_care',:'snap',:hash,now(),now()+interval '7 days',now());
+SELECT expect_ok('two providers bid rate cards', format($q$
+  INSERT INTO "ServiceBid"("id","requestId","providerUserId","amountCents","pricingBasis","perHomeCents","scope","status","updatedAt") VALUES ('b51','r5','prov',17000,'rate_card',17000,'s','submitted',now()),('b52','r5','prov2',16000,'rate_card',16000,'s','submitted',now());
+  INSERT INTO "ServiceBidRateCard"("id","bidId","bidVersion","serviceKey","templateHash","rateCard") VALUES ('c51','b51',1,'pool_care',%s,%L),('c52','b52',1,'pool_care',%s,%L)$q$,
+  :'hash', :'card', :'hash', replace(:'card','"3_5":17000','"3_5":16000')));
+SELECT expect_ok('full award sequence with board finalization', format($q$
+  UPDATE "HoaServiceRequest" SET "status"='awarded',"awardedAt"=now() WHERE "id"='r5';
+  UPDATE "ServiceBid" SET "status"='accepted' WHERE "id"='b52';
+  UPDATE "ServiceBid" SET "status"='rejected' WHERE "id"='b51';
+  INSERT INTO "ServiceAgreement"("id","requestId","bidId","communityId","providerUserId","awardedByUserId","amountCents","pricingBasis","perHomeCents","scope","lockedHomeCount","updatedAt") VALUES ('a5','r5','b52','hoa','prov2','mgr',16000,'rate_card',16000,'s',0,now());
+  INSERT INTO "ServiceAgreementRateCard"("agreementId","bidId","bidVersion","serviceKey","templateHash","templateSnapshot","rateCard") SELECT 'a5','b52',1,'pool_care',"templateHash",%L::jsonb,"rateCard" FROM "ServiceBidRateCard" WHERE "id"='c52';
+  SELECT bundleen_finalize_board_award('r5','b52','mgr')$q$, :'snap'));
+SELECT expect_err('template request with home limits', format($q$INSERT INTO "HoaServiceRequest"("id","communityId","createdByUserId","title","category","description","kind","minHomes","serviceTemplateKey","serviceTemplateSnapshot","serviceTemplateHash","updatedAt") VALUES ('r6','hoa','mgr','P','pool_care','d','optional_group',3,'pool_care',%L,%s,now())$q$, :'snap', :'hash'), 'service_template_shape');
