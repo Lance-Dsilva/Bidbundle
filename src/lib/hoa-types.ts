@@ -160,8 +160,12 @@ export type BidSummary = {
   status: BidStatusValue;
   amountCents: number;
   currency: string;
-  pricingBasis: "total" | "per_home" | "per_visit";
+  pricingBasis: "total" | "per_home" | "per_visit" | "rate_card";
   perHomeCents: number | null;
+  /** Service-template rate card for this bid version (#122); prices are the provider's. */
+  rateCard?: import("@/lib/service-templates/schema").RateCard | null;
+  /** Labelled rate-card prices from the request's frozen template, for display. */
+  rateCardSummary?: import("@/lib/server/service-template-requests").RateCardSummary | null;
   /** Joined homes and service rounds from the authorized request context. */
   homeCount?: number;
   totalOccurrences?: number;
@@ -183,6 +187,8 @@ export type BidSummary = {
 };
 
 export type HoaRequestSummary = {
+  /** Shared service template the request was created from (#122), if any. */
+  serviceTemplateKey?: string | null;
   stripeTestEnrollmentRequired?: boolean;
   priceLadderPending?: boolean;
   priceLadder?: { tiers: import("@/lib/price-ladder").PriceLadderTier[]; guaranteedPerHomeCents: number } | null;
@@ -229,7 +235,7 @@ export type AgreementSummary = {
   providerCompany: string | null;
   amountCents: number;
   currency: string;
-  pricingBasis: "total" | "per_home" | "per_visit";
+  pricingBasis: "total" | "per_home" | "per_visit" | "rate_card";
   perHomeCents: number | null;
   scope: string;
   cadenceLabel: string | null;

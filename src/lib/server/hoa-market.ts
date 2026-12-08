@@ -17,6 +17,9 @@ import { calculatePoolTotal, computePoolOccurrenceDates, computePoolTermEnd, isP
 import { redactPoolBidIdentity } from "@/lib/pool-bid-privacy";
 import { buildVisitReviewPromptData } from "@/lib/server/visit-review-prompts";
 import { requireInvitedBidGrant } from "@/lib/server/vendor-bid-grants";
+import { cadenceLabel as templateCadenceLabel, rateCardBidTerms, rateCardSummary, requestTemplate, templateRequestFields } from "@/lib/server/service-template-requests";
+import { serviceTemplateSchema } from "@/lib/service-templates/schema";
+import type { RateCard } from "@/lib/service-templates/schema";
 import { normalizeServiceCategory, normalizeServiceTrades, serviceCategoryLabel } from "@/lib/service-categories";
 import type {
   AgreementSummary,
@@ -134,6 +137,7 @@ type RequestRow = {
   recurrenceIntervalDays: number | null;
   totalOccurrences: number;
   poolTemplate?: unknown;
+  serviceTemplateKey?: string | null;
   requiresAfterPhoto?: boolean;
   stripeTestEnrollmentRequired?: boolean;
   status: HoaRequestSummary["status"];
@@ -174,6 +178,7 @@ function serializeRequest(row: RequestRow, viewerUserId?: string, reviews?: Revi
     recurrenceIntervalDays: row.recurrenceIntervalDays,
     totalOccurrences: row.totalOccurrences,
     poolTemplate: parsePoolTemplate(row.poolTemplate),
+    serviceTemplateKey: row.serviceTemplateKey ?? null,
     tierCounts: poolTierCounts(row.participations),
     viewerPoolTier: isPoolTier(viewerRow?.poolTier) ? viewerRow.poolTier : null,
     requiresAfterPhoto: row.requiresAfterPhoto ?? false,
@@ -218,10 +223,12 @@ type BidRow = {
   version: number;
   submittedAt: Date;
   poolQuote?: unknown;
+  rateCards?: Array<{ bidVersion: number; rateCard: unknown }>;
   revisions?: Array<{ version: number; amountCents: number; currency: string; submittedAt: Date; poolQuote: unknown }>;
   request?: {
     totalOccurrences: number;
     poolTemplate?: unknown;
+    serviceTemplateSnapshot?: unknown;
     participations?: Array<{ poolTier?: string | null }>;
     _count: { participations: number };
   };
@@ -242,6 +249,7 @@ const bidInclude = {
     select: {
       totalOccurrences: true,
       poolTemplate: true,
+      serviceTemplateSnapshot: true,
       participations: { where: { response: "joined" }, select: { poolTier: true } },
       _count: { select: { participations: { where: { response: "joined" } } } },
     },
@@ -255,6 +263,7 @@ const bidInclude = {
     },
   },
   revisions: { orderBy: { version: "asc" }, select: { version: true, amountCents: true, currency: true, submittedAt: true, poolQuote: true } },
+  rateCards: { orderBy: { bidVersion: "desc" }, take: 1, select: { bidVersion: true, rateCard: true } },
 } satisfies Prisma.ServiceBidInclude;
 
 type ReviewStats = { average: number | null; count: number };
@@ -288,6 +297,8 @@ async function requestReviewStats(requestIds: string[]): Promise<Map<string, Rev
 
 function serializeBid(row: BidRow, reviews?: ReviewStats): BidSummary {
   const founded = row.provider.providerProfile?.businessStartedYear;
+  const rateCard = (row.rateCards?.find((card) => card.bidVersion === row.version)?.rateCard as RateCard | undefined) ?? null;
+  const snapshot = serviceTemplateSchema.safeParse(row.request?.serviceTemplateSnapshot);
   return {
     id: row.id,
     requestId: row.requestId,
@@ -315,6 +326,9 @@ function serializeBid(row: BidRow, reviews?: ReviewStats): BidSummary {
     version: row.version,
     submittedAt: row.submittedAt.toISOString(),
     poolQuote: parsePoolQuote(row.poolQuote),
+    // Only the card for this exact version; the database keeps one per version.
+    rateCard,
+    rateCardSummary: rateCard && snapshot.success ? rateCardSummary(snapshot.data, rateCard) : null,
     poolTemplate: parsePoolTemplate(row.request?.poolTemplate),
     tierCounts: poolTierCounts(row.request?.participations ?? []),
     revisions: (row.revisions ?? []).map((revision) => ({ ...revision, submittedAt: revision.submittedAt.toISOString(), poolQuote: parsePoolQuote(revision.poolQuote) })),
@@ -435,8 +449,18 @@ export async function createHoaRequest(
   if (poolTemplate && (normalizeServiceCategory(input.category) !== "pool_care" || input.kind !== "optional_group")) {
     throw new HoaWorkflowError("The pool template requires an optional pool-care request.", 400);
   }
+  // #122: the template's terms come from the catalog, never from the browser.
+  const templateFields = input.serviceTemplateKey
+    ? templateRequestFields(input.serviceTemplateKey, { category: normalizeServiceCategory(input.category) ?? input.category, kind: input.kind, poolTemplate: input.poolTemplate })
+    : null;
+  const template = templateFields?.serviceTemplateSnapshot ?? null;
+  if (template && input.publish && !input.biddingClosesAt) {
+    throw new HoaWorkflowError("Set the bidding deadline before publishing.", 400);
+  }
   const isCompulsory = input.kind === "compulsory_recurring";
-  const publishStatus = isCompulsory ? "open_for_bids" : "collecting_interest";
+  // Template services go straight to bidding; residents join after the award.
+  const opensForBids = isCompulsory || Boolean(template);
+  const publishStatus = opensForBids ? "open_for_bids" : "collecting_interest";
   const status = input.publish ? publishStatus : "draft";
 
   const audience =
@@ -452,14 +476,16 @@ export async function createHoaRequest(
         kind: "request",
         title: isCompulsory
           ? `${community.name}: new community service out for bids`
-          : `${community.name}: optional service — join by the deadline`,
+          : template
+            ? `${community.name}: ${template.displayName} out for bids — join once a provider is chosen`
+            : `${community.name}: optional service — join by the deadline`,
         body: input.title,
         linkPath: "/app/homeowner/community",
         dedupeKey: `request-open:${requestId}:${user.id}`,
       }))
     : [];
   const providerIntents =
-    input.publish && isCompulsory
+    input.publish && opensForBids
       ? await eligibleProviderIntentsForRequest({
           requestId,
           communityId,
@@ -480,19 +506,23 @@ export async function createHoaRequest(
         category: input.category,
         description: input.description,
         kind: input.kind,
-        recurrenceLabel: input.recurrenceLabel,
-        recurrenceIntervalDays: poolTemplate ? null : input.recurrenceIntervalDays ?? null,
-        totalOccurrences: poolTemplate ? poolTemplate.serviceMonths * poolTemplate.visitsPerMonth : input.totalOccurrences,
+        recurrenceLabel: template ? templateCadenceLabel(template) : input.recurrenceLabel,
+        recurrenceIntervalDays: poolTemplate || template ? null : input.recurrenceIntervalDays ?? null,
+        // Template services run until cancelled; visits are scheduled monthly after residents join.
+        totalOccurrences: poolTemplate ? poolTemplate.serviceMonths * poolTemplate.visitsPerMonth : template ? 1 : input.totalOccurrences,
         ...(poolTemplate ? { poolTemplate } : {}),
+        ...(templateFields ?? {}),
         status,
         opensAt: input.publish ? now : null,
-        enrollmentClosesAt: input.enrollmentClosesAt ? new Date(input.enrollmentClosesAt) : null,
+        // Template services have no enrollment window or home limits: residents join after the award.
+        enrollmentClosesAt: !template && input.enrollmentClosesAt ? new Date(input.enrollmentClosesAt) : null,
         biddingClosesAt: input.biddingClosesAt ? new Date(input.biddingClosesAt) : null,
         startDate: input.startDate ? new Date(input.startDate) : null,
-        minHomes: input.minHomes ?? null,
-        maxHomes: input.maxHomes ?? null,
-        // Compulsory audiences are locked the moment they are snapshotted.
-        participantsLockedAt: input.publish && isCompulsory ? now : null,
+        minHomes: template ? null : input.minHomes ?? null,
+        maxHomes: template ? null : input.maxHomes ?? null,
+        // Compulsory audiences are locked the moment they are snapshotted. Template
+        // services have no pre-award audience: residents join the awarded service.
+        participantsLockedAt: input.publish && opensForBids ? now : null,
       },
     }),
     ...(input.publish && isCompulsory
@@ -783,10 +813,13 @@ export async function transitionHoaRequest(
         throw new HoaWorkflowError("Only a draft request can be published.");
       }
       const isCompulsory = request.kind === "compulsory_recurring";
-      if (isCompulsory && !request.biddingClosesAt && !input.biddingClosesAt) {
+      // #122: template services go straight to bidding; residents join after the award.
+      const isTemplate = Boolean(request.serviceTemplateKey);
+      const opensForBids = isCompulsory || isTemplate;
+      if (opensForBids && !request.biddingClosesAt && !input.biddingClosesAt) {
         throw new HoaWorkflowError("Set the bidding deadline before publishing.", 400);
       }
-      if (!isCompulsory && !request.enrollmentClosesAt) {
+      if (!opensForBids && !request.enrollmentClosesAt) {
         throw new HoaWorkflowError("Set the enrollment deadline before publishing.", 400);
       }
       const audience = isCompulsory ? await compulsoryAudience(request.communityId) : [];
@@ -799,12 +832,14 @@ export async function transitionHoaRequest(
         kind: "request",
         title: isCompulsory
           ? `${community.name}: new community service out for bids`
-          : `${community.name}: optional service — join by the deadline`,
+          : isTemplate
+            ? `${community.name}: new service out for bids — join once a provider is chosen`
+            : `${community.name}: optional service — join by the deadline`,
         body: request.title,
         linkPath: residentLinkPath,
         dedupeKey: `request-open:${request.id}:${user.id}`,
       }));
-      const providerIntents = isCompulsory
+      const providerIntents = opensForBids
         ? await eligibleProviderIntentsForRequest({
             requestId: request.id,
             communityId: request.communityId,
@@ -829,10 +864,10 @@ export async function transitionHoaRequest(
               agreement: { is: null },
             },
             data: {
-              status: isCompulsory ? "open_for_bids" : "collecting_interest",
-              ...(!isCompulsory && !isNeighborhood && process.env.STRIPE_TEST_PAYMENTS === "1" && request.priceCommitment?.acceptedAt ? { stripeTestEnrollmentRequired: true } : {}),
+              status: opensForBids ? "open_for_bids" : "collecting_interest",
+              ...(!opensForBids && !isNeighborhood && process.env.STRIPE_TEST_PAYMENTS === "1" && request.priceCommitment?.acceptedAt ? { stripeTestEnrollmentRequired: true } : {}),
               opensAt: request.opensAt ?? now,
-              participantsLockedAt: isCompulsory ? now : null,
+              participantsLockedAt: opensForBids ? now : null,
               ...(input.biddingClosesAt ? { biddingClosesAt: new Date(input.biddingClosesAt) } : {}),
             },
           }),
@@ -850,7 +885,7 @@ export async function transitionHoaRequest(
                 }),
               ]
             : []),
-          audit(isCompulsory ? "open_for_bids" : "collecting_interest"),
+          audit(opensForBids ? "open_for_bids" : "collecting_interest"),
           ...(await buildPreferenceAwareNotificationOps([...intents, ...providerIntents])),
         ]);
       } catch (error) {
@@ -1701,7 +1736,7 @@ async function submitBidCore(providerUserId: string, requestId: string, input: B
   const gate = invitationId ? await requireInvitedBidGrant(providerUserId, requestId, invitationId) : await requireProvider(providerUserId);
   const now = new Date();
 
-  if (input.pricingBasis !== "total" || input.perHomeCents != null) {
+  if (!["total", "rate_card"].includes(input.pricingBasis) || input.perHomeCents != null) {
     throw new HoaWorkflowError("Quote the total price for the whole job. Per-home and per-visit amounts are calculated for comparison.", 400);
   }
 
@@ -1715,6 +1750,9 @@ async function submitBidCore(providerUserId: string, requestId: string, input: B
       status: true,
       biddingClosesAt: true,
       poolTemplate: true,
+      serviceTemplateKey: true,
+      serviceTemplateSnapshot: true,
+      serviceTemplateHash: true,
       participantsLockedAt: true,
       community: { select: { type: true, status: true, name: true } },
       participations: { where: { response: "joined" }, select: { id: true, poolTier: true } },
@@ -1731,8 +1769,21 @@ async function submitBidCore(providerUserId: string, requestId: string, input: B
   }
   const poolTemplate = parsePoolTemplate(request.poolTemplate);
   const poolQuote = parsePoolQuote(input.poolQuote);
+  // #122: a service-template request takes rate cards only, priced against its frozen template.
+  const serviceTemplate = requestTemplate(request);
+  if (Boolean(serviceTemplate) !== (input.pricingBasis === "rate_card")) {
+    throw new HoaWorkflowError(serviceTemplate
+      ? "Enter your price for each group size for this service."
+      : "Rate cards are only for service-template requests.", 400);
+  }
+  const rateCardTerms = serviceTemplate ? rateCardBidTerms(serviceTemplate, input.rateCard) : null;
   let amountCents: number;
-  if (poolTemplate) {
+  if (rateCardTerms) {
+    if (input.poolQuote != null || input.amountCents !== undefined || !input.validUntil) {
+      throw new HoaWorkflowError("Enter your rate card and when these prices expire.", 400);
+    }
+    amountCents = rateCardTerms.amountCents;
+  } else if (poolTemplate) {
     if (!poolQuote || !input.validUntil || !request.participantsLockedAt ||
         request.participations.some((home) => !isPoolTier(home.poolTier) || !poolTemplate.tiers.includes(home.poolTier))) {
       throw new HoaWorkflowError("Complete the structured pool quote and validity date against a locked set of pool sizes.", 400);
@@ -1782,7 +1833,7 @@ async function submitBidCore(providerUserId: string, requestId: string, input: B
   if (existing && !["submitted", "withdrawn", "draft"].includes(existing.status)) {
     throw new HoaWorkflowError("This bid has already been decided.");
   }
-  if (existing && ((poolTemplate && input.expectedBidVersion === undefined) ||
+  if (existing && (((poolTemplate || serviceTemplate) && input.expectedBidVersion === undefined) ||
       (input.expectedBidVersion !== undefined && existing.version !== input.expectedBidVersion))) {
     throw new HoaWorkflowError("This quote changed since you opened it. Refresh before revising.", 409);
   }
@@ -1793,14 +1844,15 @@ async function submitBidCore(providerUserId: string, requestId: string, input: B
   const data = {
     status: "submitted" as const,
     amountCents,
-    pricingBasis: "total" as const,
-    perHomeCents: null,
+    pricingBasis: rateCardTerms ? "rate_card" as const : "total" as const,
+    perHomeCents: rateCardTerms?.perHomeCents ?? null,
     proposedStartDate: poolQuote ? new Date(poolQuote.earliestStartDate) : input.proposedStartDate ? new Date(input.proposedStartDate) : null,
     ...(poolQuote ? { poolQuote } : {}),
     estimatedDurationLabel: input.estimatedDurationLabel,
-    scope: input.scope,
-    exclusions: input.exclusions,
-    cadenceLabel: input.cadenceLabel,
+    // Rate-card bids quote the template's own scope, so every provider prices the same work.
+    scope: rateCardTerms?.scope ?? input.scope ?? "",
+    exclusions: rateCardTerms?.exclusions ?? input.exclusions,
+    cadenceLabel: rateCardTerms?.cadenceLabel ?? input.cadenceLabel,
     validUntil: input.validUntil ? new Date(input.validUntil) : null,
     submittedAt: now,
     withdrawnAt: null,
@@ -1836,6 +1888,13 @@ async function submitBidCore(providerUserId: string, requestId: string, input: B
         : db.serviceBid.create({
             data: { id: bidId, requestId, providerUserId, ...(invitationId ? { vendorInvitationId: invitationId } : {}), ...data },
           }),
+      // The rate card for exactly this new bid version; the database checks it at commit.
+      ...(rateCardTerms ? [db.serviceBidRateCard.create({
+        data: {
+          id: randomUUID(), bidId, bidVersion: (existing?.version ?? 0) + 1,
+          serviceKey: serviceTemplate!.serviceKey, templateHash: request.serviceTemplateHash!, rateCard: rateCardTerms.rateCard,
+        },
+      })] : []),
       ...(invitationId ? [db.vendorRequestInvitation.update({ where: { id: invitationId, claimedProviderUserId: providerUserId }, data: { submittedAt: now } })] : []),
       ...(await buildPreferenceAwareNotificationOps(
         recipients.map((recipient) => ({
@@ -2094,6 +2153,11 @@ export async function awardBid(
   if (poolTemplate && input.expectedBidVersion === undefined) {
     throw new HoaWorkflowError("Review the current pool quote version before confirming this award.", 409);
   }
+  // #122: template services are awarded on a rate card before any resident joins.
+  const serviceTemplate = requestTemplate(request);
+  if (serviceTemplate && input.expectedBidVersion === undefined) {
+    throw new HoaWorkflowError("Review the current rate card version before confirming this award.", 409);
+  }
   if (!["open_for_bids", "bidding_closed"].includes(request.status)) {
     throw new HoaWorkflowError("This request is not ready for an award.");
   }
@@ -2117,7 +2181,16 @@ export async function awardBid(
   const ladderCommitment = request.priceCommitment;
   const isLadderBid = ladderCommitment && bid.id === `ladder:${ladderCommitment.id}`;
   if (ladderCommitment && !isLadderBid) throw new HoaWorkflowError("Award the provider commitment residents enrolled against.", 409);
-  if (bid.pricingBasis !== "total" && !isLadderBid) {
+  if (serviceTemplate && bid.pricingBasis !== "rate_card") {
+    throw new HoaWorkflowError("This service is awarded on a rate card. Ask the provider to re-submit their prices.", 409);
+  }
+  const awardedRateCard = serviceTemplate
+    ? await db.serviceBidRateCard.findUnique({ where: { bidId_bidVersion: { bidId: bid.id, bidVersion: bid.version } } })
+    : null;
+  if (serviceTemplate && (!awardedRateCard || awardedRateCard.templateHash !== request.serviceTemplateHash)) {
+    throw new HoaWorkflowError("This rate card no longer matches the service. Ask the provider to re-submit.", 409);
+  }
+  if (bid.pricingBasis !== "total" && !isLadderBid && !serviceTemplate) {
     throw new HoaWorkflowError(
       request.status === "open_for_bids"
         ? "This legacy quote uses unit pricing and cannot be awarded. Ask the provider for a whole-job total while bidding is open."
@@ -2155,14 +2228,17 @@ export async function awardBid(
   // list the manager can act on, rather than producing an agreement whose
   // locked home count exceeds the homes that can actually be served.
   let targets: ServiceTarget[];
-  if (isNeighborhood) {
+  if (serviceTemplate) {
+    // Nobody has joined yet; residents join the awarded service (#122 part 2).
+    targets = [];
+  } else if (isNeighborhood) {
     const resolution = await homeownerTargets(request.participations);
     if (!resolution.ok) throw new MissingParticipantAddressError(resolution.missing);
     targets = resolution.targets;
   } else {
     targets = unitTargets(request.participations);
   }
-  if (targets.length === 0) {
+  if (targets.length === 0 && !serviceTemplate) {
     throw new HoaWorkflowError("This request has no participating homes.");
   }
 
@@ -2186,15 +2262,16 @@ export async function awardBid(
       }),
     };
   }
-  const startDate = poolTemplate
+  const startDate = poolTemplate || serviceTemplate
     ? new Date(Math.max(bid.proposedStartDate?.getTime() ?? 0, request.startDate?.getTime() ?? 0, now.getTime() + 86_400_000))
     : bid.proposedStartDate ?? request.startDate ?? new Date(now.getTime() + 7 * 24 * 60 * 60 * 1_000);
-  const occurrenceDates = poolTemplate ? computePoolOccurrenceDates(startDate, poolTemplate) : computeOccurrenceDates({
+  // Template services schedule visits month by month once residents join, never up front.
+  const occurrenceDates = serviceTemplate ? [] : poolTemplate ? computePoolOccurrenceDates(startDate, poolTemplate) : computeOccurrenceDates({
     startDate,
     intervalDays: request.recurrenceIntervalDays,
     count: request.totalOccurrences,
   });
-  const endDate = poolTemplate ? computePoolTermEnd(startDate, poolTemplate) : occurrenceDates[occurrenceDates.length - 1] ?? startDate;
+  const endDate = serviceTemplate ? null : poolTemplate ? computePoolTermEnd(startDate, poolTemplate) : occurrenceDates[occurrenceDates.length - 1] ?? startDate;
 
   const agreementId = randomUUID();
   const occurrenceRows = occurrenceDates.map((serviceDate, index) => ({
@@ -2323,6 +2400,13 @@ export async function awardBid(
           endDate,
         },
       }),
+      // Freeze the awarded template and rate card; the database checks they match the bid version.
+      ...(serviceTemplate && awardedRateCard ? [db.serviceAgreementRateCard.create({
+        data: {
+          agreementId, bidId: bid.id, bidVersion: bid.version, serviceKey: awardedRateCard.serviceKey,
+          templateHash: awardedRateCard.templateHash, templateSnapshot: request.serviceTemplateSnapshot!, rateCard: awardedRateCard.rateCard!,
+        },
+      })] : []),
       db.$executeRaw`SELECT bundleen_finalize_board_award(${request.id},${bid.id},${userId})`,
       db.serviceOccurrence.createMany({ data: occurrenceRows }),
       db.serviceVisit.createMany({ data: visitRows }),

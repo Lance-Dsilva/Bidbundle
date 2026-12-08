@@ -201,6 +201,8 @@ export const hoaRequestCreateSchema = z
     recurrenceIntervalDays: z.union([z.number().int().min(1).max(365), z.null()]).optional(),
     totalOccurrences: z.number().int().min(1).max(104).default(1),
     poolTemplate: poolTemplateSchema.nullable().optional(),
+    /** A shared service template (#122). The server loads its terms from the catalog. */
+    serviceTemplateKey: z.string().regex(/^[a-z][a-z0-9_]{1,39}$/).optional(),
     startDate: optionalDateTime,
     enrollmentClosesAt: optionalDateTime,
     biddingClosesAt: optionalDateTime,
@@ -210,6 +212,9 @@ export const hoaRequestCreateSchema = z
   })
   .strict()
   .superRefine((value, context) => {
+    if (value.serviceTemplateKey && (value.poolTemplate || value.kind !== "optional_group")) {
+      context.addIssue({ code: "custom", path: ["serviceTemplateKey"], message: "A service template is an optional service residents join, without a v1 pool template." });
+    }
     if (value.poolTemplate && (value.category !== "pool_care" || value.kind !== "optional_group")) {
       context.addIssue({ code: "custom", path: ["poolTemplate"], message: "The pool template requires an optional pool-care request so each resident can select their pool size." });
     }
@@ -381,19 +386,30 @@ export type ServiceAreaInput = z.infer<typeof serviceAreaSchema>;
 export const bidSubmitSchema = z
   .object({
     amountCents: z.number().int().min(0).max(MAX_BID_AMOUNT_CENTS).optional(),
-    pricingBasis: z.literal("total"),
+    pricingBasis: z.enum(["total", "rate_card"]),
     // Averages are display-only, never separately supplied contract terms.
     perHomeCents: z.null().optional(),
     proposedStartDate: optionalDateTime,
     estimatedDurationLabel: boundedText(120),
-    scope: z.string().trim().min(1, "Describe the work included.").max(MAX_BID_TEXT_LENGTH),
+    // Optional only for rate cards, whose scope comes from the service template.
+    scope: z.string().trim().min(1, "Describe the work included.").max(MAX_BID_TEXT_LENGTH).optional(),
     exclusions: boundedText(MAX_BID_TEXT_LENGTH),
     cadenceLabel: boundedText(MAX_HOA_RECURRENCE_LENGTH),
     validUntil: optionalDateTime,
     poolQuote: poolQuoteSchema.nullable().optional(),
+    /** Service-template rate card (#122); checked against the request's template on the server. */
+    rateCard: z.unknown().optional(),
     expectedBidVersion: z.number().int().positive().optional(),
   })
   .strict().superRefine((value, context) => {
+    if (value.pricingBasis === "rate_card") {
+      if (value.rateCard == null) context.addIssue({ code: "custom", path: ["rateCard"], message: "Enter your price for each group size." });
+      if (value.amountCents !== undefined || value.poolQuote) context.addIssue({ code: "custom", path: ["amountCents"], message: "A rate card has no whole-job total." });
+      if (!value.validUntil) context.addIssue({ code: "custom", path: ["validUntil"], message: "Set when these prices expire." });
+      return;
+    }
+    if (value.rateCard != null) context.addIssue({ code: "custom", path: ["rateCard"], message: "Rate cards are only for service-template requests." });
+    if (!value.scope) context.addIssue({ code: "custom", path: ["scope"], message: "Describe the work included." });
     if (!value.poolQuote && value.amountCents === undefined) {
       context.addIssue({ code: "custom", path: ["amountCents"], message: "Enter the whole-job total." });
     }

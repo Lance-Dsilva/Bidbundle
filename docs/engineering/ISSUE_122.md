@@ -1,0 +1,51 @@
+# Issue #122: Pool care on the shared template format
+
+## Owner decisions (2026-12-08)
+
+- Residents join **after** the manager picks a provider. There is no interest stage before bidding.
+- Service **starts even with 1–2 homes**, at the 3–5 home price.
+- Residents can **cancel any time**. This replaces the 30-day notice in the recurring billing rules (#56), so it needs Lance's review in part 3.
+- There are no real customers yet. Existing v1 pool requests are test data and keep the old path.
+
+## Plan (three PRs, behind `SERVICE_TEMPLATE_REQUESTS=1`, off by default)
+
+1. **This PR: requests, rate-card bids and award.**
+2. **Residents join.** A resident answers pool size and spa once, sees the price for the current tier plus Bundleen's fee (#137), and joins. Nothing is charged. This needs a new enrollment table, because `HoaRequestParticipation` rejects joins after the request is locked. The pricing must treat 1–2 homes as the 3–5 tier (owner decision above; `neighborTierFor` refuses under 3 today).
+3. **Monthly billing.** Monthly charges at the current tier price (#130), with cancel any time. Builds on #148 and #56, with Lance.
+
+## This PR
+
+- **Request.** A manager creates an optional request with `serviceTemplateKey`. The server copies the template from the catalog (never from the browser), stores a snapshot and its sha256 hash (canonical, sorted keys), and sets the cadence label. Template requests have:
+  - one placeholder occurrence (they run until cancelled);
+  - no enrollment window and no home limits.
+
+  Publishing goes **draft → open for bids** with a bidding deadline. Providers are notified, and residents are told they can join once a provider is chosen.
+- **Bid.** A provider submits `pricingBasis: "rate_card"` with one price per group size plus a price per option, checked against the request's frozen template (`parseRateCard`).
+  - The bid row stores the 3–5 home price as `amountCents`/`perHomeCents`. That is a per-home price, never a whole-job total.
+  - The bid's scope, exclusions and cadence come from the template, so every provider quotes the same work.
+  - Each bid version stores its card in `ServiceBidRateCard`. A revision needs the version it was read at, as with v1 pool quotes.
+- **Award.** The manager confirms the exact bid version.
+  - The agreement has no homes, visits or end date yet, and `pricingBasis = rate_card`.
+  - The template and card are frozen in `ServiceAgreementRateCard`.
+- **Display.** Bids include a labelled `rateCardSummary` built on the server from the frozen template. `BidPrice` lists each group size and option price and never calls it a whole-job total.
+
+## Database (`20261208000000_rate_card_pricing_basis`, `20261208000100_service_template_requests`)
+
+- The enum value `rate_card` is in its own migration, because PostgreSQL cannot use a new enum value in the transaction that adds it.
+- `HoaServiceRequest_service_template_shape` (CHECK): the key, snapshot and hash are set together. The snapshot's key and category match, and the hash is 64 hex characters. The request is `optional_group`, has no v1 `poolTemplate`, has no capped enrollment and never enters `collecting_interest`. The second branch is wrapped in `COALESCE(..., false)`, because a CHECK that evaluates to NULL passes. A test caught this.
+- **Template fixed at creation.** The template fields cannot change after creation, and a template request cannot get a price ladder.
+- **`ServiceBidRateCard`** (append only):
+  - The card must match the exact current bid version, its request's template key and hash, and `perHomeCents = amountCents` = the 3–5 tier.
+  - Tier prices are whole cents from 1 to 50,000,000 and never rise. Option prices are checked by the application against the template.
+- **Checked at commit.** A template request takes only rate-card bids, and every submitted or accepted version has its card. No other request takes rate-card bids.
+- **`ServiceAgreementRateCard`** (immutable): it must equal the accepted bid version's card and the request's snapshot, on a `rate_card` agreement with 0 locked homes. At commit, a template award must have it.
+- **`bundleen_validate_service_bid_mutation`** is replaced with its exact current body plus one branch: an accepted bid may be `rate_card` when its card for that version exists. The diff against the previous definition is that branch only. Whole-job, per-home, ladder and v1 pool rules are unchanged.
+
+`tests/postgres/service-template-requests.sql` checks all of this on a disposable database (28 cases, including the unchanged whole-job and per-home rules).
+
+## Not in this PR
+
+- **Manager and provider screens** for choosing a template and entering a rate card. The `BidPrice` display is included. The forms are follow-up UI work, and the flag stays off until they land.
+- **Board review:** a board approves a bid version, and that version's card is frozen, so the approval covers exactly that card. The board screen does not show the card yet (UI follow-up).
+- **`provider-bid-invitations.ts`** still hard-codes v1 pool invitations; template invitations come with the provider UI.
+- **Release gate:** with `VERIFY_STRIPE_BETA_RELEASE=1`, a legacy production history needs an approved schema reference that includes these migrations before merge. `tests/stripe-beta-release.test.ts` pins this behaviour.
