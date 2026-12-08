@@ -5,9 +5,19 @@ import { createHash } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
+import { bundleenFeeCents, type FeeConfig } from "@/lib/resident-price";
+import { feeTermsFingerprint } from "@/lib/fee-on-top-amounts";
+import { chargeFeeConfig } from "@/lib/server/charge-fee-config";
 
-const TERMS_VERSION = "completed-visit-charge-v1";
-const TERMS = "If I add a card for this service, I authorize Bundleen to charge that card the amount shown for each visit after that visit is completed.";
+/**
+ * v2 (#137): amounts shown include Bundleen's fee. The fee settings are part of
+ * the stored version, so a later fee change makes this consent stale and the
+ * resident must accept again before any charge.
+ */
+export function visitConsentTermsVersion(config: FeeConfig) {
+  return `completed-visit-charge-v2;${feeTermsFingerprint(config)}`;
+}
+const TERMS = "If I add a card for this service, I authorize Bundleen to charge that card the amount shown for each visit, which includes the provider's price and Bundleen's fee, after that visit is completed.";
 
 async function readBillingOffer(
   client: Prisma.TransactionClient,
@@ -49,11 +59,13 @@ async function readBillingOffer(
     throw new HoaWorkflowError("No billing offer is available.", 404);
   }
 
-  const prices = visits.map((visit) => ({
-    id: visit.id,
-    visitNumber: visit.occurrence.sequence,
-    amountCents: visit.allocatedVisitCents!,
-  }));
+  const feeConfig = chargeFeeConfig();
+  const TERMS_VERSION = visitConsentTermsVersion(feeConfig);
+  const prices = visits.map((visit) => {
+    const providerCents = visit.allocatedVisitCents!;
+    const feeCents = bundleenFeeCents(providerCents, feeConfig);
+    return { id: visit.id, visitNumber: visit.occurrence.sequence, providerCents, feeCents, amountCents: providerCents + feeCents };
+  });
   const termsToken = createHash("sha256")
     .update(JSON.stringify([TERMS_VERSION, TERMS, agreementId, payerUserId, unitId, agreement.currency, prices]))
     .digest("hex");
@@ -63,6 +75,7 @@ async function readBillingOffer(
   });
 
   return {
+    termsVersion: TERMS_VERSION,
     unitId,
     membershipId: membership.id,
     alreadyCompleted: visits.some((visit) => visit.completedAt !== null),
@@ -71,7 +84,7 @@ async function readBillingOffer(
       termsToken,
       currency: agreement.currency,
       totalCents: prices.reduce((sum, visit) => sum + visit.amountCents, 0),
-      visits: prices.map(({ visitNumber, amountCents }) => ({ visitNumber, amountCents })),
+      visits: prices.map(({ visitNumber, providerCents, feeCents, amountCents }) => ({ visitNumber, providerCents, feeCents, amountCents })),
       terms: TERMS,
       acceptedAt: consent?.termsToken === termsToken && consent.termsVersion === TERMS_VERSION
         ? consent.acceptedAt.toISOString() : null,
@@ -109,7 +122,7 @@ export async function acceptVisitBillingOffer(
     if (snapshot.membershipId !== prepared.membershipId || snapshot.unitId !== prepared.unitId ||
         snapshot.offer.termsToken !== termsToken ||
         (snapshot.consent && (snapshot.consent.termsToken !== termsToken ||
-          snapshot.consent.termsVersion !== TERMS_VERSION))) {
+          snapshot.consent.termsVersion !== snapshot.termsVersion))) {
       throw new HoaWorkflowError("The billing offer has changed. Review the current prices before accepting.", 409);
     }
     if (snapshot.consent) return snapshot.offer;
@@ -123,14 +136,14 @@ export async function acceptVisitBillingOffer(
     // before the locks were granted. Capture the server's time after the checks.
     const [{ now }] = await tx.$queryRaw<Array<{ now: Date }>>`SELECT clock_timestamp() AS now`;
     await tx.visitBillingConsent.createMany({
-      data: { agreementId, payerUserId, unitId, termsToken, termsVersion: TERMS_VERSION, acceptedAt: now },
+      data: { agreementId, payerUserId, unitId, termsToken, termsVersion: snapshot.termsVersion, acceptedAt: now },
       skipDuplicates: true,
     });
     const consent = await tx.visitBillingConsent.findUniqueOrThrow({
       where: { agreementId_payerUserId_unitId: { agreementId, payerUserId, unitId } },
       select: { termsToken: true, termsVersion: true, acceptedAt: true },
     });
-    if (consent.termsToken !== termsToken || consent.termsVersion !== TERMS_VERSION) {
+    if (consent.termsToken !== termsToken || consent.termsVersion !== snapshot.termsVersion) {
       throw new HoaWorkflowError("The billing offer has changed. Review the current prices before accepting.", 409);
     }
     return { ...snapshot.offer, acceptedAt: consent.acceptedAt.toISOString() };

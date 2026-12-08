@@ -1,3 +1,4 @@
+import { MAX_HOA_SHARE_BPS } from "@/lib/fee-on-top-amounts";
 import "server-only";
 import Stripe from "stripe";
 import { randomUUID } from "node:crypto";
@@ -69,8 +70,9 @@ export async function getHoaShareDashboard(actor: string, communityId: string): 
   });
 }
 export async function setHoaShareRate(actor: string, communityId: string, bps: number) {
-  enabled(); const fee = Number(process.env.PLATFORM_FEE_BPS ?? "1000");
-  if (!Number.isInteger(bps) || bps < 0 || bps > Math.min(1000, fee) || !Number.isInteger(fee)) throw new HoaWorkflowError("HOA share must fit within the platform fee.", 400);
+  // Owner decision (#137): the HOA share is at most 2%, funded from Bundleen's fee.
+  enabled();
+  if (!Number.isInteger(bps) || bps < 0 || bps > MAX_HOA_SHARE_BPS) throw new HoaWorkflowError("HOA share must be between 0% and 2%.", 400);
   await db.$transaction(async tx => { const old = await access(tx, actor, communityId, true); await tx.community.update({ where: { id: communityId }, data: { hoaRevenueShareBps: bps } }); await audit(tx, actor, communityId, "hoa_share_rate", { previousBps: old.hoaRevenueShareBps, rateBps: bps }); });
   return getHoaShareDashboard(actor, communityId);
 }

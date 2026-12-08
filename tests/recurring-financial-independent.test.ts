@@ -66,9 +66,11 @@ vi.mock('server-only',()=>({}));
 vi.mock('@/lib/server/db',()=>({db:dispatchMocks.db}));
 vi.mock('@/lib/server/stripe-test-refunds',()=>({requireStripeRefundOwner:dispatchMocks.owner}));
 vi.mock('stripe',()=>({default:class{static errors={StripeCardError:class extends Error{}};setupIntents={create:dispatchMocks.setupCreate,retrieve:dispatchMocks.setupRetrieve,list:dispatchMocks.setupList};refunds={create:dispatchMocks.refundCreate,retrieve:dispatchMocks.refundRetrieve,list:dispatchMocks.refundList};charges={retrieve:dispatchMocks.chargeRetrieve};accounts={retrieve:dispatchMocks.accountRetrieve};transfers={create:dispatchMocks.transferCreate,retrieve:dispatchMocks.transferRetrieve,list:dispatchMocks.transferList,createReversal:dispatchMocks.reversalCreate,retrieveReversal:dispatchMocks.reversalRetrieve,listReversals:dispatchMocks.reversalList};paymentIntents={create:dispatchMocks.create,retrieve:dispatchMocks.retrieve,confirm:dispatchMocks.confirm};}}));
-import { beforeEach, vi } from 'vitest';
+import { afterEach, beforeEach, vi } from 'vitest';
 vi.mock('@/lib/server/referral-credits',()=>({reserveReferralCredit:vi.fn().mockResolvedValue(null),recordReferralPaymentSuccess:vi.fn(),recordReferralPaymentRefund:vi.fn()}));
 import { chargeRecurringSource, prepareRecurringCharge, getRecurringReceipt } from '@/lib/server/recurring-payments';
+import { recurringConsentToken } from '@/lib/server/recurring-plans';
+import { reserveReferralCredit } from '@/lib/server/referral-credits';
 let durable:any;
 const remote=(status='requires_confirmation',extra={})=>({id:'pi_owned',status,livemode:false,amount:1001,currency:'usd',customer:'cus_original',payment_method:'pm_original',receipt_email:'original@example.invalid',metadata:{bundleenRecurringChargeId:'charge'},latest_charge:null,...extra});
 beforeEach(()=>{
@@ -122,27 +124,45 @@ describe('independent recurring dispatcher replay and ownership',()=>{
 });
 
 describe('independent new recurring reservation',()=>{
+ afterEach(()=>{vi.unstubAllEnvs();});
  const authorizedAt=new Date('2026-01-01'),completedAt=new Date('2026-01-10');
  function reservation(gross=1001){
   dispatchMocks.tx.recurringCharge.findUnique.mockResolvedValue(null);
   dispatchMocks.tx.recurringMonthlyBill.findUnique.mockResolvedValue({id:'bill',subscriptionId:'sub',month:'2026-01',amountCents:gross});
-  dispatchMocks.tx.recurringSubscription.findUniqueOrThrow.mockResolvedValue({id:'sub',planId:'plan',payerUserId:'original',unitId:'unit',customerId:'cus_original',paymentMethodId:'pm_original',receiptEmail:'frozen@example.invalid',termsToken:'accepted-terms',acceptedAt:authorizedAt,cardVerifiedAt:authorizedAt});
-  dispatchMocks.tx.recurringPlan.findUniqueOrThrow.mockResolvedValue({id:'plan',agreementId:'agreement',communityId:'community',providerUserId:'provider',acceptedAt:authorizedAt,billingMode:'monthly',currency:'usd'});
+  const accepted=recurringConsentToken('plan-terms','original','membership','unit','2026-01-01',gross);
+  dispatchMocks.tx.recurringSubscription.findUniqueOrThrow.mockResolvedValue({id:'sub',planId:'plan',payerUserId:'original',unitId:'unit',membershipId:'membership',startDate:'2026-01-01',monthlyCapCents:gross,customerId:'cus_original',paymentMethodId:'pm_original',receiptEmail:'frozen@example.invalid',termsToken:accepted,acceptedAt:authorizedAt,cardVerifiedAt:authorizedAt});
+  dispatchMocks.tx.recurringPlan.findUniqueOrThrow.mockResolvedValue({id:'plan',agreementId:'agreement',communityId:'community',providerUserId:'provider',acceptedAt:authorizedAt,billingMode:'monthly',currency:'usd',termsToken:'plan-terms'});
   dispatchMocks.tx.recurringBillLine.findMany.mockResolvedValue([{visitId:'visit',amountCents:gross}]);
   dispatchMocks.tx.serviceVisit.findMany.mockResolvedValue([{id:'visit',recurringSubscriptionId:'sub',unitId:'unit',billingPayerUserId:'original',redoOfVisitId:null,status:'completed',completedAt,allocatedVisitCents:gross,recurringMonth:'2026-01',occurrence:{recurringPlanId:'plan',agreementId:'agreement',recurringLocalDate:'2026-01-10'}}]);
   dispatchMocks.tx.user.findUniqueOrThrow.mockResolvedValue({isVerified:true,stripeTestCustomerId:'cus_original',email:'current@example.invalid'});
   dispatchMocks.tx.providerProfile.findUnique.mockResolvedValue({accountStatus:'active',stripeTestPayoutStatus:'active',stripeTestAccountId:'acct_original'});
-  dispatchMocks.tx.community.findUniqueOrThrow.mockResolvedValue({hoaRevenueShareBps:500});
+  dispatchMocks.tx.community.findUniqueOrThrow.mockResolvedValue({hoaRevenueShareBps:200});
   dispatchMocks.tx.recurringCharge.create.mockImplementation(async({data}:any)=>({id:'new-charge',...data}));
  }
  it('freezes original receipt/card/account and line cents rather than current email',async()=>{
   reservation();const charge=await prepareRecurringCharge({monthlyBillId:'bill'});
-  expect(charge).toMatchObject({payerUserId:'original',receiptEmail:'frozen@example.invalid',paymentMethodId:'pm_original',providerAccountId:'acct_original',amountCents:1001,platformFeeCents:100,providerAmountCents:901,hoaShareCents:50,monthlyBillId:'bill',sourceVisitId:null});
-  expect(dispatchMocks.tx.recurringChargeLine.createMany).toHaveBeenCalledWith({data:[{chargeId:charge.id,visitId:'visit',localDate:'2026-01-10',grossCents:1001,feeCents:100,providerCents:901,hoaCents:50}]});expect(dispatchMocks.create).not.toHaveBeenCalled();
+  expect(charge).toMatchObject({payerUserId:'original',receiptEmail:'frozen@example.invalid',paymentMethodId:'pm_original',providerAccountId:'acct_original',amountCents:1201,platformFeeCents:200,providerAmountCents:1001,hoaShareCents:24,feeBps:1000,monthlyBillId:'bill',sourceVisitId:null});
+  expect(dispatchMocks.tx.recurringChargeLine.createMany).toHaveBeenCalledWith({data:[{chargeId:charge.id,visitId:'visit',localDate:'2026-01-10',grossCents:1201,feeCents:200,providerCents:1001,hoaCents:24}]});expect(dispatchMocks.create).not.toHaveBeenCalled();
  });
- it('holds a lawful subminimum monthly remainder without rounding it up',async()=>{reservation(49);expect(await prepareRecurringCharge({monthlyBillId:'bill'})).toMatchObject({amountCents:49,reconciliationHoldReason:'below_minimum'});expect(dispatchMocks.create).not.toHaveBeenCalled();});
+ it('holds a lawful subminimum monthly remainder without rounding it up',async()=>{vi.stubEnv('BUNDLEEN_FEE_BPS','0');vi.stubEnv('BUNDLEEN_FEE_MIN_CENTS','0');reservation(49);expect(await prepareRecurringCharge({monthlyBillId:'bill'})).toMatchObject({amountCents:49,reconciliationHoldReason:'below_minimum'});expect(dispatchMocks.create).not.toHaveBeenCalled();});
  it.each([{billingPayerUserId:'new-occupant'},{recurringSubscriptionId:'other'},{unitId:'other'},{redoOfVisitId:'original-visit'},{status:'skipped'},{completedAt:new Date('2025-12-31')}])('rejects mismatched or pre-consent constituent %j',async change=>{
   reservation();const visits=await dispatchMocks.tx.serviceVisit.findMany();dispatchMocks.tx.serviceVisit.findMany.mockResolvedValue([{...visits[0],...change}]);await expect(prepareRecurringCharge({monthlyBillId:'bill'})).rejects.toThrow('does not match recurring authorization');expect(dispatchMocks.tx.recurringCharge.create).not.toHaveBeenCalled();
+ });
+ it('charges the sealed provider total plus the fee on a monthly pool plan',async()=>{
+  reservation(13_000);
+  expect(await prepareRecurringCharge({monthlyBillId:'bill'})).toMatchObject({amountCents:14_300,platformFeeCents:1_300,providerAmountCents:13_000});
+ });
+ it('limits referral credit to the Bundleen fee',async()=>{
+  vi.mocked(reserveReferralCredit).mockClear();reservation(13_000);await prepareRecurringCharge({monthlyBillId:'bill'});
+  expect(vi.mocked(reserveReferralCredit).mock.calls[0].slice(2)).toEqual(['original','community',14_300,1_300]);
+ });
+ it('needs the resident to accept again after the fee settings change',async()=>{
+  reservation();vi.stubEnv('BUNDLEEN_FEE_BPS','900');
+  await expect(prepareRecurringCharge({monthlyBillId:'bill'})).rejects.toMatchObject({status:409});expect(dispatchMocks.tx.recurringCharge.create).not.toHaveBeenCalled();
+ });
+ it('stops for review when an HOA share above 2% is configured',async()=>{
+  reservation();dispatchMocks.tx.community.findUniqueOrThrow.mockResolvedValue({hoaRevenueShareBps:500});
+  await expect(prepareRecurringCharge({monthlyBillId:'bill'})).rejects.toMatchObject({status:409});expect(dispatchMocks.tx.recurringCharge.create).not.toHaveBeenCalled();
  });
  it('rejects source under monthly plan when invoked as per-visit',async()=>{reservation();dispatchMocks.tx.serviceVisit.findUnique.mockResolvedValue({id:'visit',recurringSubscriptionId:'sub'});await expect(prepareRecurringCharge({visitId:'visit'})).rejects.toThrow('authorization is incomplete');expect(dispatchMocks.tx.recurringCharge.create).not.toHaveBeenCalled();});
  it('rejects replacement of the original customer before first reservation',async()=>{reservation();dispatchMocks.tx.user.findUniqueOrThrow.mockResolvedValue({isVerified:true,stripeTestCustomerId:'cus_replacement'});await expect(prepareRecurringCharge({monthlyBillId:'bill'})).rejects.toThrow('Original payer customer');expect(dispatchMocks.tx.recurringCharge.create).not.toHaveBeenCalled();});

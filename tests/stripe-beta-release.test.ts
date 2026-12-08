@@ -171,11 +171,14 @@ it('rejects checksum drift in the additive finite redo migration before catalog 
  await expect(verifyStripeBetaRelease(f)).rejects.toThrow('history');expect(f.collectCommunitySchema).not.toHaveBeenCalled();
 });
 
+// #137 fee-on-top migration: pending after the Chatty release80 catalog.
+const feeOnTopMigration='20261207000000_fee_on_top_charges';
 const combined79Hash='8861c2c52c3c1cc3e699a4a84f4fb15e0218282a5ca94a26cef95b4619f16368';
 async function combinedReleaseFixture(applied:72|79,legacy=true){
  const f=await finiteRedoReleaseFixture(72);
  f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
  f.manifest.delete('20261205000000_chatty_public_workspace');
+ f.manifest.delete(feeOnTopMigration);
  expect(f.manifest.size).toBe(79);
  expect(createHash('sha256').update(JSON.stringify([...f.manifest].sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex')).toBe(combined79Hash);
  if(applied===79)f.data.history=[...f.manifest].map(([migration_name,checksum])=>({migration_name,checksum:legacy&&migration_name==='20260812120000_community_roles_admin_portal'?'ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215e435389':checksum,finished_at:new Date()}));
@@ -213,10 +216,27 @@ it('pins release79 catalog generation to the already approved release72 PostgreS
 it.each([false,true])('checks the exact scoped catalog before and after the Chatty upgrade (applied=%s)',async applied=>{
  const f=await combinedReleaseFixture(79,false);
  f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
+ f.manifest.delete(feeOnTopMigration);
  const name='20261205000000_chatty_public_workspace';
  if(applied)f.data.history.push({migration_name:name,checksum:f.manifest.get(name)!,finished_at:new Date()});
  expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:applied?80:79,pending:applied?0:1});
  expect(f.collectCommunitySchema).toHaveBeenCalledOnce();
  f.collectCommunitySchema.mockResolvedValue(null);
  await expect(verifyStripeBetaRelease(f)).rejects.toThrow('does not match');
+});
+
+it.each([false,true])('handles the #137 fee-on-top migration after the Chatty release (applied=%s)',async applied=>{
+ const f=await combinedReleaseFixture(79,false);
+ f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
+ for(const name of ['20261205000000_chatty_public_workspace',...(applied?[feeOnTopMigration]:[])])f.data.history.push({migration_name:name,checksum:f.manifest.get(name)!,finished_at:new Date()});
+ const result=await verifyStripeBetaRelease(f).then(r=>r,(e:Error)=>e.message);
+ expect(result).toEqual({skipped:false,applied:applied?81:80,pending:applied?0:1});
+});
+it('requires an approved release81 schema reference before the fee-on-top migration ships to a legacy history',async()=>{
+ // With VERIFY_STRIPE_BETA_RELEASE=1, production must add an approved catalog
+ // reference for this history (as for Chatty release80) before merging #137 part 2.
+ const f=await combinedReleaseFixture(79,true);
+ f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
+ for(const name of ['20261205000000_chatty_public_workspace',feeOnTopMigration])f.data.history.push({migration_name:name,checksum:f.manifest.get(name)!,finished_at:new Date()});
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow('No unique approved schema reference for legacy history');
 });

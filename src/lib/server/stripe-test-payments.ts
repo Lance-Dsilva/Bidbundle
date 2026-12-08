@@ -8,7 +8,9 @@ import Stripe from "stripe";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
-import { calculateStripePaymentAmounts } from "@/lib/stripe-payment-amounts";
+import { visitChargeAmounts } from "@/lib/fee-on-top-amounts";
+import { chargeFeeConfig, withFeeReview } from "@/lib/server/charge-fee-config";
+import { visitConsentTermsVersion } from "@/lib/server/visit-billing-consent";
 
 
 function client() {
@@ -36,36 +38,37 @@ export async function prepareStripeTestPayment(visitId: string) {
     const provider = agreement.provider;
     if (provider.role !== "provider" || provider.providerProfile?.accountStatus !== "active" ||
         provider.providerProfile.stripeTestPayoutStatus !== "active" || !provider.providerProfile.stripeTestAccountId) throw new HoaWorkflowError("The provider must finish sandbox payout setup before charging.", 409);
+    const feeConfig = chargeFeeConfig();
     const key = { agreementId: agreement.id, payerUserId: visit.billingPayerUserId, unitId: visit.unitId };
     await lockConsent(tx, key);
     const exactConsent = await tx.visitBillingConsent.findUnique({ where: { agreementId_payerUserId_unitId: key }, include: { testCard: true } });
     const enrollment = agreement.request.stripeTestEnrollmentRequired ? await readEnrollmentAuthorization(tx, agreement.id, key.payerUserId, key.unitId) : null;
     const consent = enrollment ? { termsToken: enrollment.termsToken, acceptedAt: enrollment.acceptedAt, testCard: enrollment.card } : exactConsent;
-    if (!consent?.testCard || (!enrollment && exactConsent?.termsVersion !== "completed-visit-charge-v1") || consent.acceptedAt > visit.completedAt || consent.testCard.verifiedAt > visit.completedAt ||
+    if (!consent?.testCard || (!enrollment && exactConsent?.termsVersion !== visitConsentTermsVersion(feeConfig)) || consent.acceptedAt > visit.completedAt || consent.testCard.verifiedAt > visit.completedAt ||
         (agreement.request.stripeTestEnrollmentRequired && !enrollment)) throw new HoaWorkflowError("The resident must accept prices and save a card before service completion.", 409);
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${visit.billingPayerUserId} FOR SHARE`;
     const payer = await tx.user.findUnique({ where: { id: visit.billingPayerUserId }, select: { stripeTestCustomerId: true, email: true, isVerified: true } });
     if (payer?.stripeTestCustomerId !== consent.testCard.customerId) throw new HoaWorkflowError("The saved card customer has changed.", 409);
     const receiptEmail = payer?.email.trim().toLowerCase();
     if (!payer?.isVerified || !z.string().email().max(254).safeParse(receiptEmail).success) throw new HoaWorkflowError("The original payer must verify their account email before payment.", 409);
-    const configuredFee = process.env.PLATFORM_FEE_BPS ?? "1000";
-    if (!/^\d+$/.test(configuredFee) || Number(configuredFee) > 1000) throw new HoaWorkflowError("Platform fee must preserve the provider's 90% share.", 503);
     await tx.$queryRaw`SELECT "id" FROM "Community" WHERE "id"=${agreement.communityId} FOR UPDATE`;
     const shareCommunity = await tx.community.findUniqueOrThrow({ where: { id: agreement.communityId } });
     const rate = shareCommunity.hoaRevenueShareBps;
-    if (rate > Number(configuredFee)) throw new HoaWorkflowError("HOA share exceeds the platform fee.", 409);
-    const split = calculateStripePaymentAmounts(visit.allocatedVisitCents, Number(configuredFee), rate);
+    // Resident pays provider price + Bundleen fee; the provider is paid its full price (#137).
+    const split = withFeeReview(() => visitChargeAmounts(visit.allocatedVisitCents!, feeConfig, rate));
     const count = agreement.request.totalOccurrences;
     const capAllocation = enrollment && count > 0 ? Math.floor(enrollment.maximumCents / count) + (visit.occurrence.sequence <= enrollment.maximumCents % count ? 1 : 0) : visit.allocatedVisitCents;
-    const residentSavingsCents = Math.max(0, capAllocation - visit.allocatedVisitCents);
-    const referral = await reserveReferralCredit(tx, {kind:"visit",id:visitId}, visit.billingPayerUserId, agreement.communityId, visit.allocatedVisitCents);
+    // Savings compare the provider's price with the guaranteed price; the fee is separate.
+    const residentSavingsCents = Math.max(0, capAllocation - split.providerAmountCents);
+    // Referral credit may only reduce Bundleen's fee, never the provider's price (#137).
+    const referral = await reserveReferralCredit(tx, {kind:"visit",id:visitId}, visit.billingPayerUserId, agreement.communityId, split.amountCents, split.platformFeeCents);
     return tx.stripeTestPayment.create({ data: {
       ...(referral ? {cashAmountCents:referral.cashCents,referralCreditCents:referral.creditCents} : {}),
       visitId, receiptEmail, enrollmentAuthorizationId: enrollment?.id ?? null, requestId: agreement.requestId, agreementId: agreement.id, communityId: agreement.communityId,
       residentUserId: visit.billingPayerUserId, providerUserId: agreement.providerUserId, unitId: visit.unitId,
       customerId: consent.testCard.customerId, paymentMethodId: consent.testCard.paymentMethodId,
       providerAccountId: provider.providerProfile.stripeTestAccountId, termsToken: consent.termsToken,
-      amountCents: visit.allocatedVisitCents, platformFeeCents: split.platformFeeCents, hoaShareCents: split.hoaShareCents, hoaRevenueShareBps: rate, residentSavingsCents,
+      amountCents: split.amountCents, platformFeeCents: split.platformFeeCents, hoaShareCents: split.hoaShareCents, hoaRevenueShareBps: rate, residentSavingsCents,
       providerAmountCents: split.providerAmountCents, currency: "usd",
     } });
   });

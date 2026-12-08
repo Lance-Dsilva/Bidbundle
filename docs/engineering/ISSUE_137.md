@@ -5,24 +5,36 @@
 - Residents pay provider price + Bundleen fee + sales tax (if any). The provider is paid 100% of their rate-card price.
 - Fee: 10% of the provider price, minimum $2.00 per charge. Round to the nearest cent, half up.
 - Card processing is absorbed by Bundleen and is never shown as a separate line.
-- HOA revenue share: default 0, capped at 2% of the provider price, paid out of the Bundleen fee.
+- HOA revenue share: default 0, capped at 2%, paid out of the Bundleen fee (stored as 2% of the resident total, about 2.2% of the provider price).
 - All current users are test users, so existing test payments and consents do not need to be migrated.
 
 ## Delivery plan (three PRs)
 
 1. **PR 1 (this one): pure pricing and config. Nothing calls it yet.**
    - `src/lib/resident-price.ts`: `bundleenFeeCents`, `priceCharge`, `allocateFeeAcrossLines`. Integer cents; BigInt for products.
-   - `src/lib/server/fee-config.ts`: `readFeeConfig()` reads `BUNDLEEN_FEE_BPS` (default 1000, max 2000) and `BUNDLEEN_FEE_MIN_CENTS` (default 200, max 1000). An invalid value throws `FeeConfigError` (status 503); there is no silent fallback.
+   - `src/lib/server/fee-config.ts`: `readFeeConfig()` reads `BUNDLEEN_FEE_BPS` (default 1000, max 1000 in PR 2, matching the stored recurring-charge rule) and `BUNDLEEN_FEE_MIN_CENTS` (default 200, max 1000). An invalid value throws `FeeConfigError` (status 503); there is no silent fallback.
    - Behaviour in production is unchanged.
-2. **PR 2: charge paths switch to fee-on-top in one change.**
-   - Move `stripe-test-payments`, `recurring-payments` and `hoa-revenue-share` from `PLATFORM_FEE_BPS` (fee deducted from the provider price) to `readFeeConfig()`. Remove `PLATFORM_FEE_BPS` in the same PR so the two models never run side by side.
-   - Save `feeBps` and `feeMinCents` with each consent and plan. A charge uses the saved values, not the current env, so a resident is never charged a fee they did not see.
-   - Translate `FeeConfigError` into `HoaWorkflowError` (503) in routes.
-   - Compare consent caps against the all-in total (provider + fee + tax). Bump `VISIT_BILLING_CONSENT_VERSION` ("capped-completed-visit-v1") and the recurring plan terms version.
-   - Use `totalCents` for Stripe's 50¢ minimum and for referral credit limits.
-   - HOA share: cap at 2%, default 0, taken from the fee.
-   - Update the tests that encode the deducted model: `stripe-payment-amounts`, `recurring-financial-amounts`, `recurring-financial-independent`.
-   - Conflicts with PR #116 in `stripe-test-payments.ts`; rebase after whichever lands first.
+2. **PR 2: charge paths switch to fee-on-top in one change (done).**
+   - Single visits, capped enrollments and recurring charges all charge provider price + Bundleen fee. The provider amount on every payment row is the provider's full price. `PLATFORM_FEE_BPS` is retired and ignored.
+   - Pure amounts: `src/lib/fee-on-top-amounts.ts` (`visitChargeAmounts`, `recurringChargeLines`, `enrollmentMaximumWithFee`, `feeTermsFingerprint`). For recurring charges the fee and its $2.00 minimum are worked out once per charge and spread across the visit lines.
+   - Consent binds the fee rule:
+     - Exact-price visits: terms `completed-visit-charge-v2;<fee settings>`. Offers show provider price, fee and all-in amount per visit.
+     - Capped enrollment: terms `capped-completed-visit-v2;<fee settings>`. Offers add `maximumTotalCents` (the maximum with fees).
+     - Recurring: the database pins the version, so the fee settings go into the consent token, and charges recompute it.
+     - Any fee change, and any consent from before this change, stops the charge (409) until the resident accepts again.
+   - `FeeConfigError` becomes `HoaWorkflowError` 503 via `src/lib/server/charge-fee-config.ts`.
+   - Referral credit is capped at the charge's fee (`reserveReferralCredit(..., maxCreditCents)`).
+   - HOA share: setting capped at 200 bps. The database computes it as `floor(resident total x bps / 10000)`, so at 2% it is about 2.2% of the provider price and always inside the fee.
+   - Resident savings compare the provider price with the guaranteed price. The fee is separate.
+   - `BUNDLEEN_FEE_BPS` max is 1000, matching the stored recurring-charge rule.
+   - Migration `20261207000000_fee_on_top_charges` (additive review required, runs on production at merge):
+     - single-visit rule `fee x 10 <= amount` becomes `fee <= amount`, so the $2 minimum works on small visits;
+     - enrollment, HOA-savings and recurring guards compare the visit price with `providerAmountCents` / `providerCents` instead of the resident total;
+     - recurring lines no longer require `fee = floor(gross x feeBps)` per line (charge-level sums are still enforced);
+     - enrollment consent also accepts the v2 terms.
+     Old enrollment payment rows still pass on later status updates.
+   - **Release gate:** with `VERIFY_STRIPE_BETA_RELEASE=1`, a legacy production history needs an approved schema reference for the 81-migration history (as Chatty release80 had) before this merges. `tests/stripe-beta-release.test.ts` pins this.
+   - Not run here (no generated Prisma client): `tests/postgres/*` integration suites and the enrollment unit tests that import the client. The migration was applied to a fresh local database built from all 81 migrations, and the changed constraints were checked with good and bad rows.
 3. **PR 3: UI and copy.**
    - Show provider price, Bundleen fee and total in EnrollmentBilling, ResidentBillingCard, PriceLadder, BidPrice, PaymentHistory and provider earnings.
    - Update `providers/page.tsx` ("10% platform fee only on paid work") and the homepage test that pins it.

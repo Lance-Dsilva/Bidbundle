@@ -7,7 +7,10 @@ import { reserveReferralCredit, recordReferralPaymentSuccess } from "@/lib/serve
 import type { Prisma, RecurringCharge } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
-import { recurringLineEntitlements, recurringLineRefundBalance } from "@/lib/recurring-financial-amounts";
+import { recurringLineRefundBalance } from "@/lib/recurring-financial-amounts";
+import { recurringChargeLines } from "@/lib/fee-on-top-amounts";
+import { chargeFeeConfig, withFeeReview } from "@/lib/server/charge-fee-config";
+import { recurringConsentToken } from "@/lib/server/recurring-plans";
 
 function enabled() {
   if (process.env.RECURRING_PLANS !== "1" || process.env.RECURRING_TEST_PAYMENTS !== "1" || process.env.STRIPE_TEST_PAYMENTS !== "1") throw new HoaWorkflowError("Recurring sandbox payments are unavailable.",503);
@@ -47,13 +50,18 @@ export async function prepareRecurringCharge(source: { monthlyBillId: string } |
     if (provider?.accountStatus!=="active" || provider.stripeTestPayoutStatus!=="active" || !provider.stripeTestAccountId) throw new HoaWorkflowError("Provider sandbox payouts must be active.",409);
     await tx.$queryRaw`SELECT "id" FROM "Community" WHERE "id"=${plan.communityId} FOR UPDATE`;
     const community=await tx.community.findUniqueOrThrow({where:{id:plan.communityId}});
-    const feeBps=Number(process.env.PLATFORM_FEE_BPS??"1000");
-    const lines=visits.map(v=>({visitId:v.id,localDate:v.occurrence.recurringLocalDate!,...recurringLineEntitlements(v.allocatedVisitCents!,feeBps,community.hoaRevenueShareBps)}));
+    // Fee on top (#137): the resident pays the sealed provider total plus one
+    // Bundleen fee for the charge, spread across its visit lines.
+    const feeConfig=chargeFeeConfig();
+    if (sub.termsToken!==recurringConsentToken(plan.termsToken,sub.payerUserId,sub.membershipId,sub.unitId,sub.startDate,sub.monthlyCapCents)) throw new HoaWorkflowError("Recurring terms changed. The resident must accept the current terms.",409);
+    const amounts=withFeeReview(()=>recurringChargeLines(visits.map(v=>v.allocatedVisitCents!),feeConfig,community.hoaRevenueShareBps));
+    const lines=visits.map((v,i)=>({visitId:v.id,localDate:v.occurrence.recurringLocalDate!,...amounts[i]}));
     const sum=(field:"grossCents"|"feeCents"|"providerCents"|"hoaCents")=>lines.reduce((n,l)=>n+l[field],0);
-    if (bill && sum("grossCents")!==bill.amountCents) throw new HoaWorkflowError("Sealed monthly total changed.",409);
+    if (bill && sum("providerCents")!==bill.amountCents) throw new HoaWorkflowError("Sealed monthly total changed.",409);
     const chargeId=randomUUID();
-    const credit=sum("grossCents")>=50?await reserveReferralCredit(tx,{kind:"recurring",id:chargeId},sub.payerUserId,plan.communityId,sum("grossCents")):null;
-    const charge=await tx.recurringCharge.create({data:{id:chargeId,...(credit?{cashAmountCents:credit.cashCents,referralCreditCents:credit.creditCents}:{}),monthlyBillId:bill?.id??null,sourceVisitId:bill?null:sourceVisit!.id,planId:plan.id,subscriptionId:sub.id,agreementId:plan.agreementId,communityId:plan.communityId,payerUserId:sub.payerUserId,providerUserId:plan.providerUserId,unitId:sub.unitId,localMonth:bill?.month??visits[0].recurringMonth!,customerId:sub.customerId,paymentMethodId:sub.paymentMethodId,receiptEmail:sub.receiptEmail,providerAccountId:provider.stripeTestAccountId,termsToken:sub.termsToken,currency:plan.currency,amountCents:sum("grossCents"),platformFeeCents:sum("feeCents"),providerAmountCents:sum("providerCents"),hoaShareCents:sum("hoaCents"),feeBps,hoaBps:community.hoaRevenueShareBps,reconciliationHoldReason:sum("grossCents")<50?"below_minimum":null}});
+    // Referral credit may only reduce Bundleen's fee, never the provider's price.
+    const credit=sum("grossCents")>=50?await reserveReferralCredit(tx,{kind:"recurring",id:chargeId},sub.payerUserId,plan.communityId,sum("grossCents"),sum("feeCents")):null;
+    const charge=await tx.recurringCharge.create({data:{id:chargeId,...(credit?{cashAmountCents:credit.cashCents,referralCreditCents:credit.creditCents}:{}),monthlyBillId:bill?.id??null,sourceVisitId:bill?null:sourceVisit!.id,planId:plan.id,subscriptionId:sub.id,agreementId:plan.agreementId,communityId:plan.communityId,payerUserId:sub.payerUserId,providerUserId:plan.providerUserId,unitId:sub.unitId,localMonth:bill?.month??visits[0].recurringMonth!,customerId:sub.customerId,paymentMethodId:sub.paymentMethodId,receiptEmail:sub.receiptEmail,providerAccountId:provider.stripeTestAccountId,termsToken:sub.termsToken,currency:plan.currency,amountCents:sum("grossCents"),platformFeeCents:sum("feeCents"),providerAmountCents:sum("providerCents"),hoaShareCents:sum("hoaCents"),feeBps:feeConfig.feeBps,hoaBps:community.hoaRevenueShareBps,reconciliationHoldReason:sum("grossCents")<50?"below_minimum":null}});
     await tx.recurringChargeLine.createMany({data:lines.map(({grossCents,feeCents,providerCents,hoaCents,visitId,localDate})=>({chargeId:charge.id,visitId,localDate,grossCents,feeCents,providerCents,hoaCents}))});
     return charge;
   });

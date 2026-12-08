@@ -150,7 +150,7 @@ it("keeps attribution pending until actual completed paid evidence and earns onc
 });
 async function reserveOwn(f:Awaited<ReturnType<typeof fixture>>) {
  return first.$transaction(async tx=>{
-  const a=await reserveReferralCredit(tx,{kind:"visit",id:f.ownVisit.id},f.residents[0].user.id,f.community.id,1001);
+  const a=await reserveReferralCredit(tx,{kind:"visit",id:f.ownVisit.id},f.residents[0].user.id,f.community.id,1001,1001);
   if(!a)throw Error("Expected earned credit reservation");
   await tx.stripeTestPayment.create({data:{visitId:f.ownVisit.id,requestId:f.requestId,agreementId:f.agreementId,communityId:f.community.id,residentUserId:f.residents[0].user.id,providerUserId:f.provider.id,unitId:f.residents[0].unit.id,customerId:`cus_${f.ownVisit.id}`,paymentMethodId:`pm_${f.ownVisit.id}`,providerAccountId:`acct_${f.tag}`,termsToken:"synthetic-referral",amountCents:1001,cashAmountCents:a.cashCents,referralCreditCents:a.creditCents,platformFeeCents:100,providerAmountCents:901,hoaShareCents:0,currency:"usd",status:"pending"}});
   return a;
@@ -175,13 +175,13 @@ it("rejects legacy null-cash refund evidence through direct SQL",async()=>{
 it("reserves only once and preserves gross provider allocation for fully credited payment",async()=>{
  const f=await fixture(false);await succeed(f);const a=await reserveOwn(f);
  expect(a).toMatchObject({grossCents:1001,creditCents:1001,cashCents:0});
- const again=await first.$transaction(tx=>reserveReferralCredit(tx,{kind:"visit",id:f.ownVisit.id},f.residents[0].user.id,f.community.id,1001));expect(again?.id).toBe(a.id);
+ const again=await first.$transaction(tx=>reserveReferralCredit(tx,{kind:"visit",id:f.ownVisit.id},f.residents[0].user.id,f.community.id,1001,1001));expect(again?.id).toBe(a.id);
  expect(await first.referralCreditAllocation.count({where:{applicationId:a.id}})).toBe(1);
  expect(await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:f.ownVisit.id}})).toMatchObject({amountCents:1001,providerAmountCents:901,referralCreditCents:1001,cashAmountCents:0});
 });
 it("rejects application with fabricated source despite otherwise balanced allocations",async()=>{
  const f=await fixture(false);await succeed(f);
- await expect(first.$transaction(tx=>reserveReferralCredit(tx,{kind:"visit",id:randomUUID()},f.residents[0].user.id,f.community.id,1001))).rejects.toThrow(/matching payment source/);
+ await expect(first.$transaction(tx=>reserveReferralCredit(tx,{kind:"visit",id:randomUUID()},f.residents[0].user.id,f.community.id,1001,1001))).rejects.toThrow(/matching payment source/);
  expect(await first.referralCreditAllocation.count({where:{creditId:f.credit.id}})).toBe(0);
 });
 it("rejects settlement before source payment and restores only authoritative refunds",async()=>{
@@ -223,7 +223,7 @@ it("rejects direct source snapshot rewrites and unsettled paid applications",asy
 });
 it("rolls back unmatched allocation restoration and forbids spending pending credits",async()=>{
  const f=await fixture(false);
- expect(await first.$transaction(tx=>reserveReferralCredit(tx,{kind:"visit",id:f.ownVisit.id},f.residents[0].user.id,f.community.id,1001))).toBeNull();
+ expect(await first.$transaction(tx=>reserveReferralCredit(tx,{kind:"visit",id:f.ownVisit.id},f.residents[0].user.id,f.community.id,1001,1001))).toBeNull();
  await succeed(f);const a=await reserveOwn(f);
  await first.$transaction(async tx=>{await tx.stripeTestPayment.update({where:{visitId:f.ownVisit.id},data:{status:"succeeded",creditSettledAt:new Date(),stripeTransferId:`tr_fixture_${f.ownVisit.id}`,transferAmountCents:901,transferRefundedBeforeCents:0,transferAttemptedAt:new Date()}});await recordReferralPaymentSuccess(tx,{kind:"visit",id:f.ownVisit.id});});
  await expect(first.referralCreditAllocation.update({where:{applicationId_creditId:{applicationId:a.id,creditId:f.credit.id}},data:{restoredCents:1}})).rejects.toThrow(/reconcile/);
