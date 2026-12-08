@@ -239,7 +239,7 @@ export const hoaRequestCreateSchema = z
       if (value.publish && !value.biddingClosesAt) {
         context.addIssue({ code: z.ZodIssueCode.custom, path: ["biddingClosesAt"], message: "Set the bidding deadline before publishing." });
       }
-      if (value.enrollmentClosesAt || value.minHomes || value.maxHomes) {
+      if (value.enrollmentClosesAt != null || value.minHomes != null || value.maxHomes != null) {
         context.addIssue({ code: z.ZodIssueCode.custom, path: ["enrollmentClosesAt"], message: "A standard service has no enrollment window or home limits." });
       }
       return;

@@ -15,7 +15,7 @@ import { BidPrice, LegacyBidNotice } from "@/components/ui/BidPrice";
 import { VerifiedProviderBadge } from "@/components/ui/VerifiedProviderBadge";
 import { ProviderPolicyEditor } from "@/components/hoa/ProviderPolicyEditor";
 import { PoolTemplateFields } from "@/components/hoa/PoolTemplateFields";
-import type { ServiceTemplateDisplay } from "@/lib/service-templates/display";
+import { NEIGHBOR_TIER_SUMMARY, type ServiceTemplateDisplay } from "@/lib/service-templates/display";
 
 /** Standard services a manager can open (#122), with the category providers are matched on. */
 export type ManagerServiceTemplate = ServiceTemplateDisplay & { category: string };
@@ -111,10 +111,11 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
   const validConfirmation = Boolean(confirmation && currentRequest && currentRequest.status === confirmation.status && currentRequest.title === confirmation.title &&
     (confirmation.action === "award"
       ? ["open_for_bids", "bidding_closed"].includes(currentRequest.status) &&
-        currentRequest.joinedCount === confirmation.joinedCount && currentRequest.totalOccurrences === confirmation.totalOccurrences && currentBid?.status === "submitted" && (currentBid.pricingBasis === "total" || Boolean(currentBid.priceLadder?.length)) &&
+        currentRequest.joinedCount === confirmation.joinedCount && currentRequest.totalOccurrences === confirmation.totalOccurrences && currentBid?.status === "submitted" && (currentBid.pricingBasis === "total" || currentBid.pricingBasis === "rate_card" || Boolean(currentBid.priceLadder?.length)) &&
         currentBid.version === confirmation.bid?.version && currentBid.amountCents === confirmation.bid.amountCents && currentBid.currency === confirmation.bid.currency &&
         currentBid.providerUserId === confirmation.bid.providerUserId &&
         JSON.stringify(currentBid.poolQuote ?? null) === JSON.stringify(confirmation.bid.poolQuote ?? null) &&
+        JSON.stringify(currentBid.rateCard ?? null) === JSON.stringify(confirmation.bid.rateCard ?? null) &&
         JSON.stringify(currentRequest.poolTemplate ?? null) === JSON.stringify(confirmation.poolTemplate ?? null) &&
         JSON.stringify(currentRequest.tierCounts ?? null) === JSON.stringify(confirmation.tierCounts ?? null) &&
         currentBid.homeCount === confirmation.bid.homeCount && currentBid.totalOccurrences === confirmation.bid.totalOccurrences && !community.bidsByRequest[confirmation.requestId]?.some((bid) => bid.status === "accepted")
@@ -482,14 +483,15 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
         <h2 className="mt-1 text-xl font-bold text-[#102a43]">Create a service request</h2>
         <p className="mt-2 text-sm text-[#64748b]">
           Choose whether every active home receives the service automatically or residents choose
-          to join. When residents choose, collect their interest and confirm participants before bidding.
+          to join. When residents choose, collect their interest and confirm participants before bidding,
+          or use a Bundleen standard service where providers bid first and residents join after you choose.
         </p>
         <form className="mt-5" onSubmit={submitRequest}>
           <fieldset className="grid min-w-0 gap-3 md:grid-cols-2" disabled={requestState.busy}>
             <Field name="title" label="Request title" placeholder="Biweekly gardening" />
             <label>
               <span className="mb-1 block text-xs font-semibold text-[#334e68]">Service category</span>
-              <select className={inputClass} name="category" value={requestCategory} onChange={(event) => { setRequestCategory(event.target.value); if (event.target.value !== "pool_care") setPoolEnabled(false); }} required>
+              <select className={inputClass} name="category" value={requestCategory} onChange={(event) => { setRequestCategory(event.target.value); setUseTemplate(false); if (event.target.value !== "pool_care") setPoolEnabled(false); }} required>
                 <option value="" disabled>Choose a service category</option>
                 {SERVICE_CATEGORIES.map((category) => (
                   <option key={category} value={category}>{CATEGORY_LABELS[category]}</option>
@@ -508,6 +510,12 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
                 <option value="optional_group">Residents choose to join</option>
               </select>
             </label>
+            {requestKind === "optional_group" && templateForCategory && (
+              <label className="flex min-h-11 items-start gap-2 text-sm text-[#334e68] md:col-span-2">
+                <input aria-describedby="standard-service-summary" checked={useTemplate} name="useTemplate" onChange={(event) => { setUseTemplate(event.target.checked); if (event.target.checked) setPoolEnabled(false); }} type="checkbox" />
+                <span>Use Bundleen’s standard {templateForCategory.displayName} (recommended). Providers quote one price per group size; residents join after you choose a provider.</span>
+              </label>
+            )}
             <Field name="startDate" label="First service date" type="date" required={false} />
             {requestKind === "compulsory_recurring" ? (
               <>
@@ -550,15 +558,10 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
                 {!poolEnabled && <Field name="totalOccurrences" label="How many visits" type="number" placeholder="1" required={false} min={1} max={104} step={1} value={requestVisits} onChange={setRequestVisits} />}
               </>
             )}
-            {requestKind === "optional_group" && templateForCategory && (
-              <label className="flex min-h-11 items-start gap-2 text-sm text-[#334e68] md:col-span-2">
-                <input checked={useTemplate} name="useTemplate" onChange={(event) => { setUseTemplate(event.target.checked); if (event.target.checked) setPoolEnabled(false); }} type="checkbox" />
-                <span>Use Bundleen’s standard {templateForCategory.displayName} (recommended). Providers quote one price per group size; residents join after you choose a provider.</span>
-              </label>
-            )}
             {requestCategory === "pool_care" && requestKind === "optional_group" && !templateChosen && <PoolTemplateFields enabled={poolEnabled} onEnabled={setPoolEnabled} />}
             <label className="md:col-span-2">
-              <span className="mb-1 block text-xs font-semibold text-[#334e68]">Scope shown to residents and providers</span>
+              <span className="mb-1 block text-xs font-semibold text-[#334e68]">{templateChosen ? "Notes for residents and providers" : "Scope shown to residents and providers"}</span>
+              {templateChosen && <span className="mb-1 block text-xs text-[#64748b]">Providers price the standard scope shown above; notes don’t change it.</span>}
               <textarea
                 className={`${inputClass} min-h-24 py-3`}
                 name="description"
@@ -749,7 +752,7 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
             <p>Award “{confirmation.title}” to {confirmation.bid.providerCompany ?? confirmation.bid.providerName} (quote version {confirmation.bid.version})?</p>
             {confirmation.poolTemplate && confirmation.bid.poolQuote ? <div className="space-y-1"><p><strong>{money(confirmation.bid.amountCents, confirmation.bid.currency)}</strong> whole-job total for {confirmation.poolTemplate.serviceMonths} calendar months.</p>{confirmation.poolTemplate.tiers.map((tier) => <p key={tier}>{POOL_TIER_LABELS[tier]}: {money(confirmation.bid!.poolQuote!.monthlyCents[tier]!, confirmation.bid!.currency)} /home/month × {confirmation.tierCounts?.[tier] ?? 0} locked homes.</p>)}<p>{confirmation.bid.poolQuote.chemicalsIncluded ? "Chemicals included" : "Chemicals excluded"}; equipment repairs excluded; {confirmation.bid.poolQuote.cancellationNoticeDays} days’ cancellation notice.</p></div> : <BidPrice bid={confirmation.bid} />}
             {confirmation.bid.pricingBasis === "rate_card" ?
-              <p>Residents join after you confirm and pay the price for the current number of homes. No visits are created until residents join.</p>
+              <p>Residents can join after you confirm. Each home pays this provider’s price for the current group size, plus any options and Bundleen’s fee. No visits are created until residents join.</p>
             : <p>Current request scope: {confirmation.joinedCount} {confirmation.joinedCount === 1 ? "joined home" : "joined homes"}; {confirmation.totalOccurrences} {confirmation.totalOccurrences === 1 ? "visit" : "visits"} per home.</p>}
             <p>{confirmation.status === "open_for_bids" ? "Awarding now ends bidding immediately. No more quotes can be submitted." : "Bidding is already closed."} This choice cannot be undone here.</p>
             <p>This accepts this quote, rejects other submitted quotes, and creates the agreement{confirmation.bid.pricingBasis === "rate_card" ? "" : " and service visits"}. The provider, affected residents and other bidders may be notified according to their preferences.</p>
@@ -1136,13 +1139,14 @@ function StatusButton({
 /** What a standard service covers, shown before the manager publishes it (#122). */
 function TemplateSummary({ template }: { template: ManagerServiceTemplate }) {
   return (
-    <div className="rounded-xl bg-[#f6faf9] p-3 text-xs text-[#334e68] md:col-span-2">
+    <div aria-live="polite" className="rounded-xl bg-[#f6faf9] p-3 text-xs text-[#334e68] md:col-span-2" id="standard-service-summary">
       <p className="font-semibold text-[#102a43]">{template.displayName} · {template.cadenceLabel}</p>
       <p className="mt-2 font-semibold">Included</p>
       <ul className="list-disc pl-5">{template.scope.map((item) => <li key={item}>{item}</li>)}</ul>
       <p className="mt-2 font-semibold">Not included</p>
       <ul className="list-disc pl-5">{template.notIncluded.map((item) => <li key={item}>{item}</li>)}</ul>
-      <p className="mt-2">Every provider quotes this same scope, with one price per group size (3–5, 6–9, 10–19, 20+ homes){template.options.length ? ` plus a price for ${template.options.map((option) => option.label.toLowerCase()).join(" and ")}` : ""}.</p>
+      <p className="mt-2">Every provider quotes this same scope, with one price per group size ({NEIGHBOR_TIER_SUMMARY}).</p>
+      {template.options.length > 0 && <><p className="mt-2 font-semibold">Options priced separately</p><ul className="list-disc pl-5">{template.options.map((option) => <li key={`${option.questionKey}-${option.answerKey}`}>{option.label}</li>)}</ul></>}
     </div>
   );
 }

@@ -3,7 +3,7 @@
  * provider prices. Safe for the browser; built from the request's frozen
  * snapshot on the server, never from the live catalog.
  */
-import { serviceTemplateSchema, type ServiceTemplate } from "@/lib/service-templates/schema";
+import { NEIGHBOR_TIERS, serviceTemplateSchema, type NeighborTierKey, type ServiceTemplate } from "@/lib/service-templates/schema";
 
 const CADENCE_LABELS: Record<ServiceTemplate["frequency"]["cadence"], string> = {
   weekly: "Weekly",
@@ -54,3 +54,13 @@ export const PRICE_UNIT_LABELS: Record<ServiceTemplate["priceUnit"], string> = {
   per_home_per_month: "per home per month",
   per_home_per_visit: "per home per visit",
 };
+
+/** "3–5 homes", "20+ homes": built from NEIGHBOR_TIERS so every screen agrees. */
+export function neighborTierLabel(tier: { minHomes: number; maxHomes: number | null }) {
+  return tier.maxHomes === null ? `${tier.minHomes}+ homes` : `${tier.minHomes}–${tier.maxHomes} homes`;
+}
+export const NEIGHBOR_TIER_LABELS = Object.fromEntries(NEIGHBOR_TIERS.map((tier) => [tier.key, neighborTierLabel(tier)])) as Record<NeighborTierKey, string>;
+export const NEIGHBOR_TIER_SUMMARY = NEIGHBOR_TIERS.map((tier) => neighborTierLabel(tier).replace(" homes", "")).join(", ") + " homes";
+
+/** Shown wherever a provider's price appears before a resident's total exists. */
+export const RESIDENT_FEE_NOTE = "Provider’s price. Bundleen’s fee is added to each resident’s share and shown before anyone joins.";

@@ -73,6 +73,9 @@
   It refuses prices that rise for a larger group and missing option prices. A revision is prefilled with the current card and sends the version it was read at.
 - **Validation:** a standard-service request needs a bidding deadline to publish and must not carry an enrollment window or home limits.
 - **Data:** requests and provider feed items carry `serviceTemplate`, a display summary built on the server from the request's frozen snapshot (`src/lib/service-templates/display.ts`).
+- **Award dialog:** accepts rate-card bids. It is disabled if the card changes after it opens, and says each home pays the provider's price for the current group size plus any options and Bundleen's fee.
+- **Provider job card:** for a standard service it shows the service and frequency, and that residents join after a provider is chosen, instead of placeholder homes, budget and visit counts.
+- **Fee wording:** for providers, the wording says only that Bundleen's fee is added to each resident's share and shown before anyone joins. It doesn't depend on whether #147–#149 have merged.
 - **Invited vendors:** the invited-vendor proposal page (`VendorBidProposal`) and its invitations still use the v1 pool flow, so invitations for standard services come later.
 
 ## Not in this PR

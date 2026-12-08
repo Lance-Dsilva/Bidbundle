@@ -11,7 +11,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { getServiceTemplate } from "@/lib/service-templates/catalog";
-import { cadenceLabel } from "@/lib/service-templates/display";
+import { cadenceLabel, neighborTierLabel, templateDisplay } from "@/lib/service-templates/display";
+import { SERVICE_TEMPLATES } from "@/lib/service-templates/catalog";
 
 export { cadenceLabel };
 import { NEIGHBOR_TIERS, parseRateCard, serviceTemplateSchema, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
@@ -98,11 +99,16 @@ export function rateCardSummary(template: ServiceTemplate, rateCard: RateCard): 
   return {
     priceUnit: template.priceUnit,
     tiers: NEIGHBOR_TIERS.map((tier) => ({
-      label: tier.maxHomes === null ? `${tier.minHomes}+ homes` : `${tier.minHomes}–${tier.maxHomes} homes`,
+      label: neighborTierLabel(tier),
       cents: rateCard.tierCents[tier.key],
     })),
     options: template.priceQuestions.flatMap((question) => question.answers
       .filter((answer) => !answer.baseline)
       .map((answer) => ({ label: `${question.label}: ${answer.label}`, cents: rateCard.adjustmentCents[question.key]?.[answer.key] ?? 0 }))),
   };
+}
+
+/** Standard services a manager may open, or none while the flag is off. */
+export function managerServiceTemplates(env: Record<string, string | undefined> = process.env) {
+  return serviceTemplateRequestsEnabled(env) ? SERVICE_TEMPLATES.map((template) => ({ ...templateDisplay(template), category: template.category })) : [];
 }

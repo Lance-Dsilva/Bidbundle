@@ -3,9 +3,10 @@ vi.mock("@/lib/server/hoa", () => ({
   HoaWorkflowError: class extends Error { constructor(message: string, readonly status = 400) { super(message); } },
 }));
 import {
-  cadenceLabel, rateCardBidTerms, rateCardSummary, requestTemplate, serviceTemplateRequestsEnabled, templateHash, templateRequestFields,
+  cadenceLabel, managerServiceTemplates, rateCardBidTerms, rateCardSummary, requestTemplate, serviceTemplateRequestsEnabled, templateHash, templateRequestFields,
 } from "@/lib/server/service-template-requests";
 import { getServiceTemplate } from "@/lib/service-templates/catalog";
+import { snapshotDisplay } from "@/lib/service-templates/display";
 
 const pool = getServiceTemplate("pool_care")!;
 const optional = { category: "pool_care", kind: "optional_group" };
@@ -104,5 +105,21 @@ describe("rateCardSummary", () => {
       ],
       options: [{ label: "Pool size: Large", cents: 2_500 }, { label: "Attached spa: Yes", cents: 1_500 }],
     });
+  });
+});
+
+describe("display data", () => {
+  it("offers managers the standard services only while the flag is on", () => {
+    expect(managerServiceTemplates({})).toEqual([]);
+    expect(managerServiceTemplates({ SERVICE_TEMPLATE_REQUESTS: "1" })).toEqual([expect.objectContaining({ serviceKey: "pool_care", category: "pool_care", displayName: "Weekly pool care" })]);
+  });
+
+  it("shows nothing for a stored snapshot that does not parse, rather than guessing", () => {
+    expect(snapshotDisplay({ ...structuredClone(pool), priceQuestions: [] })).toBeNull();
+    expect(snapshotDisplay(null)).toBeNull();
+    expect(snapshotDisplay(structuredClone(pool))).toMatchObject({ serviceKey: "pool_care", options: [
+      { questionKey: "pool_size", answerKey: "large", label: "Pool size: Large" },
+      { questionKey: "spa", answerKey: "yes", label: "Attached spa: Yes" },
+    ] });
   });
 });

@@ -59,14 +59,35 @@ describe("manager: standard service requests (#122)", () => {
     expect(hoaRequestCreateSchema.safeParse(body).success).toBe(true);
   });
 
-  it("refuses to publish without a bidding deadline", async () => {
+  it("keeps the plain optional flow unchanged when the standard service is not chosen", async () => {
     render(<HoaManagerWorkspace dashboard={dashboard()} serviceTemplates={templates} />);
     choosePoolOptional();
-    fireEvent.click(screen.getByLabelText(/Use Bundleen’s standard Weekly pool care/));
-    fireEvent.change(screen.getByLabelText("Bidding deadline"), { target: { value: "" } });
+    expect(screen.getByLabelText(/Use Bundleen’s standard Weekly pool care/)).not.toBeChecked();
+    expect(screen.getByLabelText("Enrollment deadline")).toBeInTheDocument();
+    change("Enrollment deadline", "2027-01-25T12:00");
+    change("Minimum homes", "3");
     fireEvent.submit(screen.getByLabelText("Request title").closest("form")!);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(state.fetch).not.toHaveBeenCalled();
+    await waitFor(() => expect(state.fetch).toHaveBeenCalledTimes(1));
+    const body = JSON.parse(state.fetch.mock.calls[0][1].body as string);
+    expect(body).toMatchObject({ kind: "optional_group", enrollmentClosesAt: new Date("2027-01-25T12:00").toISOString(), minHomes: 3 });
+    expect(body).not.toHaveProperty("serviceTemplateKey");
+  });
+
+  it("brings back the v1 pool fields when the standard service is unticked, and resets it on a category change", () => {
+    render(<HoaManagerWorkspace dashboard={dashboard()} serviceTemplates={templates} />);
+    choosePoolOptional();
+    const box = screen.getByLabelText(/Use Bundleen’s standard Weekly pool care/);
+    fireEvent.click(box);
+    expect(screen.queryByLabelText(/pool bidding template/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Notes for residents and providers")).toBeInTheDocument();
+    fireEvent.click(box);
+    expect(screen.getByLabelText("Enrollment deadline")).toBeInTheDocument();
+    expect(screen.getByText("Scope shown to residents and providers")).toBeInTheDocument();
+    fireEvent.click(box);
+    const category = screen.getByRole("combobox", { name: "Service category" });
+    fireEvent.change(category, { target: { value: (within(category).getByRole("option", { name: "Landscaping" }) as HTMLOptionElement).value } });
+    fireEvent.change(category, { target: { value: (within(category).getByRole("option", { name: "Pool care" }) as HTMLOptionElement).value } });
+    expect(screen.getByLabelText(/Use Bundleen’s standard Weekly pool care/)).not.toBeChecked();
   });
 
   const rateCardBid: BidSummary = {
@@ -75,6 +96,7 @@ describe("manager: standard service requests (#122)", () => {
     proposedStartDate: null, estimatedDurationLabel: null, scope: pool.scope.join("; "), exclusions: null, cadenceLabel: pool.cadenceLabel,
     validUntil: "2099-12-31T12:00:00.000Z", version: 2, submittedAt: "2026-12-08T00:00:00Z", providerYearsInBusiness: null, providerRating: null, providerReviewCount: 0, revisions: [],
     rateCardSummary: { priceUnit: "per_home_per_month", tiers: [{ label: "3–5 homes", cents: 17_000 }, { label: "20+ homes", cents: 11_500 }], options: [{ label: "Pool size: Large", cents: 2_500 }] },
+    rateCard: { serviceKey: "pool_care", tierCents: { "3_5": 17_000, "6_9": 15_500, "10_19": 13_500, "20_plus": 11_500 }, adjustmentCents: { pool_size: { large: 2_500 }, spa: { yes: 1_500 } } },
   } as BidSummary;
   const templateRequest = {
     id: "request-1", communityId: "hoa-1", title: "Pool care", category: "pool_care", description: "Weekly", kind: "optional_group", recurrenceLabel: pool.cadenceLabel,
@@ -91,7 +113,22 @@ describe("manager: standard service requests (#122)", () => {
     const award = screen.getByRole("button", { name: "Accept bid" });
     expect(award).toBeEnabled();
     fireEvent.click(award);
-    expect(await screen.findByText(/No visits are created until residents join/)).toBeInTheDocument();
+    expect(await screen.findByText(/Each home pays this provider’s price for the current group size, plus any options and Bundleen’s fee/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Award provider" }));
+    await waitFor(() => expect(state.fetch).toHaveBeenCalled());
+    const [url, init] = state.fetch.mock.calls.at(-1)!;
+    expect(url).toBe("/api/hoa/requests/request-1/award");
+    expect(JSON.parse(init.body as string)).toEqual({ bidId: "bid-a", expectedBidVersion: 2 });
+    expect(await screen.findByText("Provider chosen — residents can join next.")).toBeInTheDocument();
+  });
+
+  it("blocks the award if the rate card changed after the dialog opened", async () => {
+    const { rerender } = render(<HoaManagerWorkspace dashboard={dashboard([templateRequest], [rateCardBid])} serviceTemplates={templates} />);
+    fireEvent.click(screen.getByRole("button", { name: "Accept bid" }));
+    expect(await screen.findByRole("button", { name: "Award provider" })).toBeEnabled();
+    const revised = { ...rateCardBid, rateCard: { ...rateCardBid.rateCard!, adjustmentCents: { pool_size: { large: 9_900 }, spa: { yes: 1_500 } } } } as BidSummary;
+    rerender(<HoaManagerWorkspace dashboard={dashboard([templateRequest], [revised])} serviceTemplates={templates} />);
+    expect(screen.getByRole("button", { name: "Award provider" })).toBeDisabled();
   });
 });
 
@@ -131,6 +168,8 @@ describe("provider: rate card form (#122)", () => {
     fireEvent.submit(screen.getByRole("button", { name: "Submit rate card" }).closest("form")!);
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("A larger group can’t cost more per home");
+    expect(screen.getByLabelText(/^10–19 homes/)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(/^10–19 homes/)).toHaveFocus();
   });
 
   it("refuses a missing option price", () => {
@@ -140,6 +179,7 @@ describe("provider: rate card form (#122)", () => {
     fireEvent.submit(screen.getByRole("button", { name: "Submit rate card" }).closest("form")!);
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent("Attached spa: Yes");
+    expect(screen.getByLabelText(/^Attached spa: Yes/)).toHaveFocus();
   });
 
   it("prefills a revision with the current card and sends the version it was read at", () => {
