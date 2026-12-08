@@ -89,3 +89,44 @@ SELECT expect_ok('full award sequence with board finalization', format($q$
   INSERT INTO "ServiceAgreementRateCard"("agreementId","bidId","bidVersion","serviceKey","templateHash","templateSnapshot","rateCard") SELECT 'a5','b52',1,'pool_care',"templateHash",%L::jsonb,"rateCard" FROM "ServiceBidRateCard" WHERE "id"='c52';
   SELECT bundleen_finalize_board_award('r5','b52','mgr')$q$, :'snap'));
 SELECT expect_err('template request with home limits', format($q$INSERT INTO "HoaServiceRequest"("id","communityId","createdByUserId","title","category","description","kind","minHomes","serviceTemplateKey","serviceTemplateSnapshot","serviceTemplateHash","updatedAt") VALUES ('r6','hoa','mgr','P','pool_care','d','optional_group',3,'pool_care',%L,%s,now())$q$, :'snap', :'hash'), 'service_template_shape');
+
+-- #122 part 2: residents join an awarded standard service.
+\set snap2 '{"version":1,"serviceKey":"pool_care","category":"pool_care","displayName":"Weekly pool care","priceQuestions":[{"key":"pool_size","answers":[{"key":"standard","baseline":true},{"key":"large"}]},{"key":"spa","answers":[{"key":"no","baseline":true},{"key":"yes"}]}]}'
+\set hash2 '''dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd'''
+INSERT INTO "User"("id","clerkUserId","email","fullName","role","isVerified","updatedAt") VALUES
+ ('res1','c_res1','res1@x.invalid','Resident One','homeowner',true,now()),('res2','c_res2','res2@x.invalid','Resident Two','homeowner',true,now());
+INSERT INTO "CommunityUnit"("id","communityId","label","updatedAt") VALUES ('u1','hoa','Home 1',now()),('u2','hoa','Home 2',now());
+INSERT INTO "CommunityMembership"("id","communityId","userId","unitId","status","updatedAt") VALUES ('m1','hoa','res1','u1','active',now()),('m2','hoa','res2','u2','active',now());
+INSERT INTO "HoaServiceRequest"("id","communityId","createdByUserId","title","category","description","kind","status","serviceTemplateKey","serviceTemplateSnapshot","serviceTemplateHash","participantsLockedAt","biddingClosesAt","updatedAt")
+  VALUES ('r7','hoa','mgr','Pool 3','pool_care','d','optional_group','open_for_bids','pool_care',:'snap2',:hash2,now(),now()+interval '7 days',now());
+BEGIN;
+INSERT INTO "ServiceBid"("id","requestId","providerUserId","amountCents","pricingBasis","perHomeCents","scope","status","updatedAt") VALUES ('b7','r7','prov',17000,'rate_card',17000,'s','submitted',now());
+INSERT INTO "ServiceBidRateCard"("id","bidId","bidVersion","serviceKey","templateHash","rateCard") VALUES ('c7x','b7',1,'pool_care',:hash2,:'card');
+UPDATE "HoaServiceRequest" SET "status"='awarded',"awardedAt"=now() WHERE "id"='r7';
+UPDATE "ServiceBid" SET "status"='accepted' WHERE "id"='b7';
+INSERT INTO "ServiceAgreement"("id","requestId","bidId","communityId","providerUserId","awardedByUserId","amountCents","pricingBasis","perHomeCents","scope","lockedHomeCount","updatedAt") VALUES ('a7','r7','b7','hoa','prov','mgr',17000,'rate_card',17000,'s',0,now());
+INSERT INTO "ServiceAgreementRateCard"("agreementId","bidId","bidVersion","serviceKey","templateHash","templateSnapshot","rateCard") SELECT 'a7','b7',1,'pool_care',:hash2,:'snap2'::jsonb,"rateCard" FROM "ServiceBidRateCard" WHERE "id"='c7x';
+COMMIT;
+
+\set join 'INSERT INTO "ServiceTemplateEnrollment"("id","agreementId","requestId","communityId","unitId","membershipId","payerUserId","answers","templateHash") VALUES '
+SELECT expect_ok('resident joins with valid answers', format(:'join' || $q$('e1','a7','r7','hoa','u1','m1','res1','{"pool_size":"large","spa":"no"}',%L)$q$, :hash2));
+SELECT expect_err('same home joins twice', format(:'join' || $q$('e2','a7','r7','hoa','u1','m1','res1','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'one_active_per_home');
+SELECT expect_err('missing answer', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard"}',%L)$q$, :hash2), 'valid answers');
+SELECT expect_err('unknown answer', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"olympic","spa":"no"}',%L)$q$, :hash2), 'valid answers');
+SELECT expect_err('extra answer', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no","heater":"yes"}',%L)$q$, :hash2), 'valid answers');
+SELECT expect_err('another template version', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no"}',%L)$q$, repeat('e',64)), 'valid answers');
+SELECT expect_err('someone else''s home', format(:'join' || $q$('e3','a7','r7','hoa','u1','m2','res2','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'valid answers');
+SELECT expect_err('a non-member paying', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res1','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'valid answers');
+SELECT expect_err('a cancelled membership', format($q$UPDATE "CommunityMembership" SET "status"='removed' WHERE "id"='m2'; $q$ || :'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'valid answers');
+SELECT expect_err('answers change after joining', $q$UPDATE "ServiceTemplateEnrollment" SET "answers"='{"pool_size":"standard","spa":"no"}' WHERE "id"='e1'$q$, 'only be cancelled');
+SELECT expect_err('enrollments are never deleted', $q$DELETE FROM "ServiceTemplateEnrollment" WHERE "id"='e1'$q$, 'never deleted');
+SELECT expect_err('cancel without a time', $q$UPDATE "ServiceTemplateEnrollment" SET "status"='cancelled' WHERE "id"='e1'$q$, 'only be cancelled');
+SELECT expect_ok('resident cancels any time', $q$UPDATE "ServiceTemplateEnrollment" SET "status"='cancelled',"cancelledAt"=now() WHERE "id"='e1'$q$);
+SELECT expect_err('cancelled stays cancelled', $q$UPDATE "ServiceTemplateEnrollment" SET "status"='active',"cancelledAt"=NULL WHERE "id"='e1'$q$, 'only be cancelled');
+SELECT expect_ok('the home can join again after cancelling', format(:'join' || $q$('e4','a7','r7','hoa','u1','m1','res1','{"pool_size":"standard","spa":"yes"}',%L)$q$, :hash2));
+-- A whole-job agreement on a normal request (created with its own award rules in one transaction).
+BEGIN;
+UPDATE "HoaServiceRequest" SET "awardedAt"=now() WHERE "id"='rv';
+INSERT INTO "ServiceAgreement"("id","requestId","bidId","communityId","providerUserId","awardedByUserId","amountCents","pricingBasis","scope","lockedHomeCount","updatedAt") VALUES ('aw','rv','bw','hoa','prov','mgr',50000,'total','s',1,now());
+COMMIT;
+SELECT expect_err('joining a whole-job agreement', format(:'join' || $q$('e5','aw','rv','hoa','u1','m1','res1','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'valid answers');

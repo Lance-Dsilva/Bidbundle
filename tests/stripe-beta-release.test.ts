@@ -172,7 +172,7 @@ it('rejects checksum drift in the additive finite redo migration before catalog 
 });
 
 // #122 service-template migrations: pending after the Chatty release80 catalog.
-const serviceTemplateMigrations=['20261208000000_rate_card_pricing_basis','20261208000100_service_template_requests'];
+const serviceTemplateMigrations=['20261208000000_rate_card_pricing_basis','20261208000100_service_template_requests','20261208000200_service_template_enrollments'];
 const combined79Hash='8861c2c52c3c1cc3e699a4a84f4fb15e0218282a5ca94a26cef95b4619f16368';
 async function combinedReleaseFixture(applied:72|79,legacy=true){
  const f=await finiteRedoReleaseFixture(72);
@@ -238,6 +238,6 @@ it('accepts the #122 migrations as pending or applied for a non-legacy history',
   const f=await combinedReleaseFixture(79,false);
   f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
   for(const name of ['20261205000000_chatty_public_workspace',...(applied?serviceTemplateMigrations:[])])f.data.history.push({migration_name:name,checksum:f.manifest.get(name)!,finished_at:new Date()});
-  expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:applied?82:80,pending:applied?0:2});
+  expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:applied?80+serviceTemplateMigrations.length:80,pending:applied?0:serviceTemplateMigrations.length});
  }
 });

@@ -1,0 +1,141 @@
+import "server-only";
+/**
+ * Residents join an awarded standard service (#122 part 2).
+ *
+ * A resident answers the service's price questions (pool size, spa) and sees
+ * the all-in price for the current group size: the provider's rate card plus
+ * Bundleen's fee (#137). Joining and cancelling charge nothing; monthly billing
+ * is part 3. The database re-checks every join (ServiceTemplateEnrollment guard).
+ */
+import { randomUUID } from "node:crypto";
+import type { Prisma } from "@/generated/prisma/client";
+import { db } from "@/lib/server/db";
+import { HoaWorkflowError, requireActiveResident } from "@/lib/server/hoa";
+import { FeeConfigError, readFeeConfig } from "@/lib/server/fee-config";
+import { requestTemplate } from "@/lib/server/service-template-requests";
+import { templateDisplay, type ServiceTemplateDisplay } from "@/lib/service-templates/display";
+import { baselineAnswers, residentQuote, type ResidentQuote } from "@/lib/service-templates/resident-quote";
+import type { RateCard, ServiceTemplate } from "@/lib/service-templates/schema";
+
+export type ServiceEnrollmentView = {
+  requestId: string;
+  service: ServiceTemplateDisplay;
+  questions: Array<{ key: string; label: string; answers: Array<{ key: string; label: string }> }>;
+  /** Homes joined now, not counting a home that has not joined. */
+  homesJoined: number;
+  joined: boolean;
+  joinedAt: string | null;
+  answers: Record<string, string> | null;
+  /** Price for the resident's home at the group size they would be (or are) part of. */
+  quote: ResidentQuote;
+  /** True when `quote` uses the cheapest answers because the resident has not answered yet. */
+  startingPrice: boolean;
+};
+
+type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment">;
+
+function feeConfig() {
+  try {
+    return readFeeConfig();
+  } catch (error) {
+    if (error instanceof FeeConfigError) throw new HoaWorkflowError("Prices are temporarily unavailable.", 503);
+    throw error;
+  }
+}
+
+/** Accepts only the template's own question and answer keys. */
+export function parseAnswers(template: ServiceTemplate, input: unknown): Record<string, string> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new HoaWorkflowError("Answer each question about your home.", 400);
+  const answers = input as Record<string, unknown>;
+  const keys = Object.keys(answers);
+  if (keys.length !== template.priceQuestions.length) throw new HoaWorkflowError("Answer each question about your home.", 400);
+  for (const question of template.priceQuestions) {
+    const value = answers[question.key];
+    if (typeof value !== "string" || !question.answers.some((answer) => answer.key === value)) {
+      throw new HoaWorkflowError(`Choose an answer for “${question.label}”.`, 400);
+    }
+  }
+  return answers as Record<string, string>;
+}
+
+async function load(client: Client, userId: string, requestId: string) {
+  const request = await client.hoaServiceRequest.findUnique({
+    where: { id: requestId },
+    include: { agreement: { include: { rateCard: true } } },
+  });
+  if (!request || !request.serviceTemplateKey) throw new HoaWorkflowError("Service not found.", 404);
+  const membership = await requireActiveResident(userId, request.communityId);
+  const template = requestTemplate(request)!;
+  const agreement = request.agreement;
+  if (!agreement || agreement.status !== "active" || !agreement.rateCard) {
+    throw new HoaWorkflowError("You can join once your HOA has chosen a provider.", 409);
+  }
+  if (!membership.unitId) throw new HoaWorkflowError("Your membership is not linked to a home. Contact your HOA manager.", 409);
+  const rateCard = agreement.rateCard.rateCard as RateCard;
+  // Sequential: interactive transactions run one query at a time.
+  const homesJoined = await client.serviceTemplateEnrollment.count({ where: { agreementId: agreement.id, status: "active" } });
+  const mine = await client.serviceTemplateEnrollment.findFirst({ where: { agreementId: agreement.id, unitId: membership.unitId, status: "active" } });
+  return { request, membership: { ...membership, unitId: membership.unitId }, template, agreement, rateCard, homesJoined, mine };
+}
+
+function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown): ServiceEnrollmentView {
+  const { template, rateCard, homesJoined, mine } = loaded;
+  const saved = (mine?.answers as Record<string, string> | undefined) ?? null;
+  const answers = answersInput !== undefined ? parseAnswers(template, answersInput) : saved;
+  // A home not yet joined is priced as one more home in the group.
+  const homeCount = mine ? homesJoined : homesJoined + 1;
+  return {
+    requestId: loaded.request.id,
+    service: templateDisplay(template),
+    questions: template.priceQuestions.map((question) => ({ key: question.key, label: question.label, answers: question.answers.map(({ key, label }) => ({ key, label })) })),
+    homesJoined,
+    joined: Boolean(mine),
+    joinedAt: mine?.joinedAt.toISOString() ?? null,
+    answers: saved,
+    quote: residentQuote(template, rateCard, homeCount, answers ?? baselineAnswers(template), feeConfig()),
+    startingPrice: !answers,
+  };
+}
+
+/** The resident's view, optionally priced for answers they are trying out. */
+export async function getServiceEnrollment(userId: string, requestId: string, answers?: unknown) {
+  return view(await load(db, userId, requestId), answers);
+}
+
+/**
+ * Joins the resident's home. The price shown must still be the price: if more
+ * homes joined in the meantime, `expectedTotalCents` no longer matches and the
+ * resident reviews the new price first (it can only have gone down or stayed).
+ */
+export async function joinServiceEnrollment(userId: string, requestId: string, input: { answers: unknown; expectedTotalCents: number }) {
+  return db.$transaction(async (tx) => {
+    // Serialise joins for this service so the group size is exact.
+    await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "requestId" = ${requestId} FOR UPDATE`;
+    const loaded = await load(tx, userId, requestId);
+    if (loaded.mine) throw new HoaWorkflowError("Your home has already joined this service.", 409);
+    const priced = view(loaded, input.answers);
+    if (priced.quote.totalCents !== input.expectedTotalCents) {
+      throw new HoaWorkflowError("The price changed while you were deciding. Review the new price and join again.", 409);
+    }
+    await tx.serviceTemplateEnrollment.create({
+      data: {
+        id: randomUUID(), agreementId: loaded.agreement.id, requestId, communityId: loaded.request.communityId,
+        unitId: loaded.membership.unitId, membershipId: loaded.membership.id, payerUserId: userId,
+        answers: parseAnswers(loaded.template, input.answers), templateHash: loaded.agreement.rateCard!.templateHash,
+      },
+    });
+    return view(await load(tx, userId, requestId));
+  });
+}
+
+/** Cancel any time (owner decision). Nothing is charged by joining or cancelling. */
+export async function cancelServiceEnrollment(userId: string, requestId: string) {
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "requestId" = ${requestId} FOR UPDATE`;
+    const loaded = await load(tx, userId, requestId);
+    if (!loaded.mine) throw new HoaWorkflowError("Your home has not joined this service.", 409);
+    if (loaded.mine.payerUserId !== userId) throw new HoaWorkflowError("Only the resident who joined can cancel.", 403);
+    await tx.serviceTemplateEnrollment.update({ where: { id: loaded.mine.id }, data: { status: "cancelled", cancelledAt: new Date() } });
+    return view(await load(tx, userId, requestId));
+  });
+}

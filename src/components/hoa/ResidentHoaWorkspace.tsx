@@ -16,6 +16,7 @@ import { compareBidQuotes } from "@/lib/bid-pricing";
 import type { BidSummary, ResidentHoaHub, VisitSummary } from "@/lib/hoa-types";
 import { serviceCategoryLabel } from "@/lib/service-categories";
 import { PoolBidComparison } from "@/components/hoa/PoolBidComparison";
+import { SERVICE_ENROLLMENT_STATUSES, ServiceEnrollmentCard } from "@/components/hoa/ServiceEnrollmentCard";
 import { POOL_TIER_LABELS, isPoolTier, type PoolTier } from "@/lib/pool-bid-template";
 import type { HoaRequestSummary } from "@/lib/hoa-types";
 
@@ -163,7 +164,13 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
 
                     {request.priceLadderPending ? <p role="status" className="mt-3 text-sm">Enrollment opens after the provider accepts the maximum price.</p> : null}
                     {request.priceLadder ? <PriceLadder tiers={request.priceLadder.tiers} joinedHomes={request.joinedCount} guaranteedPerHomeCents={request.priceLadder.guaranteedPerHomeCents} enrollment={{ status: request.status, participantsLockedAt: request.participantsLockedAt, enrollmentClosesAt: request.enrollmentClosesAt }} /> : null}
-                    {request.kind === "compulsory_recurring" ? (
+                    {request.serviceTemplateKey ? (
+                      SERVICE_ENROLLMENT_STATUSES.includes(request.status)
+                        ? <ServiceEnrollmentCard requestId={request.id} />
+                        : ["collecting_interest", "open_for_bids", "bidding_closed"].includes(request.status)
+                          ? <p className="mt-3 text-xs text-[var(--muted)]">Residents can join after the HOA picks a provider.</p>
+                          : null
+                    ) : request.kind === "compulsory_recurring" ? (
                       <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
                         HOA compulsory · {request.recurrenceLabel} · every eligible home is included
                       </p>
