@@ -815,6 +815,8 @@ export async function transitionHoaRequest(
       const isCompulsory = request.kind === "compulsory_recurring";
       // #122: template services go straight to bidding; residents join after the award.
       const isTemplate = Boolean(request.serviceTemplateKey);
+      // Checks the flag and the frozen snapshot before anyone is notified.
+      if (isTemplate) requestTemplate(request);
       const opensForBids = isCompulsory || isTemplate;
       if (opensForBids && !request.biddingClosesAt && !input.biddingClosesAt) {
         throw new HoaWorkflowError("Set the bidding deadline before publishing.", 400);

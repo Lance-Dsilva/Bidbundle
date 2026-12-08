@@ -69,8 +69,9 @@ SELECT expect_err('frozen card that differs from the bid', format($q$INSERT INTO
 SELECT expect_ok('award with the frozen card', format($q$INSERT INTO "ServiceAgreement"("id","requestId","bidId","communityId","providerUserId","amountCents","pricingBasis","perHomeCents","scope","lockedHomeCount","updatedAt") VALUES ('a2','rq','b1','hoa','prov',17000,'rate_card',17000,'s',0,now());
   INSERT INTO "ServiceAgreementRateCard"("agreementId","bidId","bidVersion","serviceKey","templateHash","templateSnapshot","rateCard") SELECT 'a2','b1',1,'pool_care',%s,%L::jsonb,"rateCard" FROM "ServiceBidRateCard" WHERE "id"='c1'$q$, :'hash', :'snap'));
 SELECT expect_err('frozen card cannot change', $q$UPDATE "ServiceAgreementRateCard" SET "serviceKey"='x' WHERE "agreementId"='a2'$q$, 'cannot change');
--- A rate-card agreement on a normal request is stopped by the existing award guard (it needs the
--- accepted rate-card bid, which only a template request can have) before the deferred check runs.
+-- A rate-card agreement on a normal request is stopped by the existing consistent-award guard
+-- (here bid bw belongs to another request) before the deferred template check runs. A rate-card
+-- agreement always needs an accepted rate-card bid, which only a template request can have.
 SELECT expect_err('rate-card award on a normal request', $q$INSERT INTO "HoaServiceRequest"("id","communityId","createdByUserId","title","category","description","kind","status","updatedAt") VALUES ('rz','hoa','mgr','Z','pool_care','d','optional_group','awarded',now()); INSERT INTO "ServiceAgreement"("id","requestId","bidId","communityId","providerUserId","amountCents","pricingBasis","perHomeCents","scope","lockedHomeCount","updatedAt") VALUES ('az','rz','bw','hoa','prov',1,'rate_card',1,'s',0,now())$q$, 'accepted bid');
 
 -- The real award order in one transaction: request, winning and losing bids, agreement, frozen card, board finalization.

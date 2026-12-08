@@ -571,7 +571,7 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
                     <p className="mt-1 text-sm text-[#64748b]">
                       {agreement.providerCompany ?? agreement.providerName} ·{" "}
                       {agreement.pricingBasis === "rate_card"
-                        ? <>Rate card from {money(agreement.amountCents, agreement.currency)} per home (3–5 homes) · residents join next</>
+                        ? <>Rate card: {money(agreement.amountCents, agreement.currency)} per home at 3–5 homes, before options · residents join next</>
                         : <>
                           {money(agreement.amountCents, agreement.currency)}{" "}
                           {agreement.pricingBasis === "per_home"

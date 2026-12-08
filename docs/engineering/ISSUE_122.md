@@ -48,7 +48,7 @@
 - **Flag:** turning `SERVICE_TEMPLATE_REQUESTS` off pauses every template request at publish, bid and award (409), not just creation.
 - **Ending the service:** an awarded template service cannot be marked complete (409). It runs until cancelled; part 3 defines how it ends.
 - **Rate-card prices are never shown or added up as totals:**
-  - the manager's agreement line reads "Rate card from $X per home (3–5 homes)";
+  - the manager's agreement line reads "Rate card: $X per home at 3–5 homes, before options";
   - the provider's pending total leaves rate cards out;
   - the AI bid tool labels the amount;
   - rate-card bids stay out of board rounds (and so out of board minutes) until the board screen shows rate cards.
