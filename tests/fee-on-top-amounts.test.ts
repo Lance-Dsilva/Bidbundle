@@ -129,8 +129,9 @@ describe("recurringMonthlyMaximumWithFee", () => {
 
   it("covers the reviewer's counterexamples", () => {
     expect(maximumWithPerChargeFees(10_017, 4, LAUNCH)).toBe(11_018);
-    expect(recurringMonthlyMaximumWithFee({ monthlyPriceCents: 10_017, billingMode: "per_visit", cadenceDays: 7 }, LAUNCH)).toBeGreaterThanOrEqual(11_018);
-    expect(recurringMonthlyMaximumWithFee({ monthlyPriceCents: 4_005, billingMode: "per_visit", cadenceDays: 16 }, LAUNCH)).toBeGreaterThanOrEqual(4_406);
+    // Hand-worked: weekly cap $100.17 is worst as 1-3 visits ($110.19); 5 visits would show only $110.17.
+    expect(recurringMonthlyMaximumWithFee({ monthlyPriceCents: 10_017, billingMode: "per_visit", cadenceDays: 7 }, LAUNCH)).toBe(11_019);
+    expect(recurringMonthlyMaximumWithFee({ monthlyPriceCents: 4_005, billingMode: "per_visit", cadenceDays: 16 }, LAUNCH)).toBe(4_406);
   });
 
   it("is an upper bound for every cap and cadence (exhaustive)", () => {
