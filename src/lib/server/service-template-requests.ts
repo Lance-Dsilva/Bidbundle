@@ -11,6 +11,9 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { getServiceTemplate } from "@/lib/service-templates/catalog";
+import { cadenceLabel } from "@/lib/service-templates/display";
+
+export { cadenceLabel };
 import { NEIGHBOR_TIERS, parseRateCard, serviceTemplateSchema, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
 
 /** Off by default until resident joining (#122 part 2) and billing (part 3) land. */
@@ -56,20 +59,6 @@ export function requestTemplate(request: { serviceTemplateKey: string | null; se
     throw new HoaWorkflowError("This request's service details need review before it can continue.", 409);
   }
   return parsed.data;
-}
-
-const CADENCE_LABELS: Record<ServiceTemplate["frequency"]["cadence"], string> = {
-  weekly: "Weekly",
-  every_2_weeks: "Every 2 weeks",
-  monthly: "Monthly",
-  every_2_months: "Every 2 months",
-  quarterly: "Every 3 months",
-};
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-
-export function cadenceLabel(template: ServiceTemplate) {
-  const season = template.frequency.season;
-  return `${CADENCE_LABELS[template.frequency.cadence]}, ${season === "year_round" ? "year-round" : `${MONTHS[season.startMonth - 1]} to ${MONTHS[season.endMonth - 1]}`}`;
 }
 
 /**

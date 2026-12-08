@@ -15,6 +15,10 @@ import { BidPrice, LegacyBidNotice } from "@/components/ui/BidPrice";
 import { VerifiedProviderBadge } from "@/components/ui/VerifiedProviderBadge";
 import { ProviderPolicyEditor } from "@/components/hoa/ProviderPolicyEditor";
 import { PoolTemplateFields } from "@/components/hoa/PoolTemplateFields";
+import type { ServiceTemplateDisplay } from "@/lib/service-templates/display";
+
+/** Standard services a manager can open (#122), with the category providers are matched on. */
+export type ManagerServiceTemplate = ServiceTemplateDisplay & { category: string };
 import { PoolBidComparison } from "@/components/hoa/PoolBidComparison";
 import { poolTemplateSchema, POOL_TIER_LABELS, type PoolTemplate, type PoolTierCounts } from "@/lib/pool-bid-template";
 import { VisitPhotoPanel } from "@/components/hoa/VisitPhotoPanel";
@@ -75,7 +79,7 @@ function dateLabel(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString() : "—";
 }
 
-export function HoaManagerWorkspace({ dashboard, sharingEnabled = false, revenueShareEnabled = false, recurringPlansEnabled = false }: { dashboard: HoaManagerDashboard; sharingEnabled?: boolean; revenueShareEnabled?: boolean; recurringPlansEnabled?: boolean }) {
+export function HoaManagerWorkspace({ dashboard, sharingEnabled = false, revenueShareEnabled = false, recurringPlansEnabled = false, serviceTemplates = [] }: { dashboard: HoaManagerDashboard; sharingEnabled?: boolean; revenueShareEnabled?: boolean; recurringPlansEnabled?: boolean; serviceTemplates?: ManagerServiceTemplate[] }) {
   const community = dashboard.communities[0];
 
   if (!community) {
@@ -89,10 +93,10 @@ export function HoaManagerWorkspace({ dashboard, sharingEnabled = false, revenue
     );
   }
 
-  return <CommunityWorkspace community={community} sharingEnabled={sharingEnabled} revenueShareEnabled={revenueShareEnabled} recurringPlansEnabled={recurringPlansEnabled} />;
+  return <CommunityWorkspace community={community} sharingEnabled={sharingEnabled} revenueShareEnabled={revenueShareEnabled} recurringPlansEnabled={recurringPlansEnabled} serviceTemplates={serviceTemplates} />;
 }
 
-function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, recurringPlansEnabled }: { community: HoaManagerCommunity; sharingEnabled: boolean; revenueShareEnabled: boolean; recurringPlansEnabled: boolean }) {
+function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, recurringPlansEnabled, serviceTemplates }: { community: HoaManagerCommunity; sharingEnabled: boolean; revenueShareEnabled: boolean; recurringPlansEnabled: boolean; serviceTemplates: ManagerServiceTemplate[] }) {
   const router = useRouter();
   const [invite, setInvite] = useState(IDLE);
   const [unitState, setUnitState] = useState(IDLE);
@@ -125,6 +129,9 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
   const [requestVisits, setRequestVisits] = useState("");
   const [requestCategory, setRequestCategory] = useState("");
   const [poolEnabled, setPoolEnabled] = useState(false);
+  const [useTemplate, setUseTemplate] = useState(false);
+  const templateForCategory = serviceTemplates.find((template) => template.category === requestCategory) ?? null;
+  const templateChosen = useTemplate && requestKind === "optional_group" && templateForCategory !== null;
   const requestPending = useRef(false);
 
   const residentInvitations = community.invitations.filter((item) => item.role === "homeowner");
@@ -213,6 +220,31 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
     };
     requestPending.current = true;
     void run(setRequestState, "Service request created.", async () => {
+      if (templateChosen) {
+        // #122: the server copies the standard service from its catalog; only the key is sent.
+        const payload = hoaRequestCreateSchema.safeParse({
+          title: data.get("title"),
+          category: data.get("category"),
+          description: data.get("description"),
+          kind: "optional_group",
+          serviceTemplateKey: templateForCategory!.serviceKey,
+          totalOccurrences: 1,
+          startDate: asDate("startDate"),
+          biddingClosesAt: asDate("biddingClosesAt"),
+          publish: data.get("publish") === "on",
+        });
+        if (!payload.success) throw new Error(payload.error.issues[0]?.message ?? "Check the request details and try again.");
+        if (payload.data.publish && !payload.data.biddingClosesAt) throw new Error("Set the bidding deadline before publishing.");
+        await sendJson("POST", `/api/hoa/communities/${community.id}/requests`, payload.data);
+        form.reset();
+        setRequestKind("compulsory_recurring");
+        setRequestFrequency(FREQUENCIES[0].value);
+        setRequestVisits("");
+        setRequestCategory("");
+        setPoolEnabled(false);
+        setUseTemplate(false);
+        return;
+      }
       let poolTemplate: PoolTemplate | null = null;
       if (poolEnabled && requestCategory === "pool_care" && kind === "optional_group") {
         const parsed = poolTemplateSchema.safeParse({ version: 1, serviceMonths: asInt("poolServiceMonths"), visitsPerMonth: asInt("poolVisitsPerMonth"), tiers: data.getAll("poolTier"), hideProviderNamesUntilAward: data.get("poolHideNames") === "on" });
@@ -500,6 +532,11 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
                 <Field name="totalOccurrences" label="How many visits" type="number" placeholder="12" min={1} max={104} step={1} value={requestVisits} onChange={setRequestVisits} />
                 <Field name="biddingClosesAt" label="Bidding deadline" type="datetime-local" />
               </>
+            ) : templateChosen ? (
+              <>
+                <Field name="biddingClosesAt" label="Bidding deadline" type="datetime-local" />
+                <TemplateSummary template={templateForCategory!} />
+              </>
             ) : (
               <>
                 <Field name="enrollmentClosesAt" label="Enrollment deadline" type="datetime-local" />
@@ -513,7 +550,13 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
                 {!poolEnabled && <Field name="totalOccurrences" label="How many visits" type="number" placeholder="1" required={false} min={1} max={104} step={1} value={requestVisits} onChange={setRequestVisits} />}
               </>
             )}
-            {requestCategory === "pool_care" && requestKind === "optional_group" && <PoolTemplateFields enabled={poolEnabled} onEnabled={setPoolEnabled} />}
+            {requestKind === "optional_group" && templateForCategory && (
+              <label className="flex min-h-11 items-start gap-2 text-sm text-[#334e68] md:col-span-2">
+                <input checked={useTemplate} name="useTemplate" onChange={(event) => { setUseTemplate(event.target.checked); if (event.target.checked) setPoolEnabled(false); }} type="checkbox" />
+                <span>Use Bundleen’s standard {templateForCategory.displayName} (recommended). Providers quote one price per group size; residents join after you choose a provider.</span>
+              </label>
+            )}
+            {requestCategory === "pool_care" && requestKind === "optional_group" && !templateChosen && <PoolTemplateFields enabled={poolEnabled} onEnabled={setPoolEnabled} />}
             <label className="md:col-span-2">
               <span className="mb-1 block text-xs font-semibold text-[#334e68]">Scope shown to residents and providers</span>
               <textarea
@@ -699,15 +742,17 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
           onConfirm={async () => {
             if (!validConfirmation || requestState.busy || awardState.busy) return false;
             return confirmation.action === "award" && confirmation.bid
-              ? run(setAwardState, "Bid accepted — agreement and visits created.", () => sendJson("POST", `/api/hoa/requests/${confirmation.requestId}/award`, { bidId: confirmation.bid!.id, expectedBidVersion: confirmation.bid!.version }))
+              ? run(setAwardState, confirmation.bid.pricingBasis === "rate_card" ? "Provider chosen — residents can join next." : "Bid accepted — agreement and visits created.", () => sendJson("POST", `/api/hoa/requests/${confirmation.requestId}/award`, { bidId: confirmation.bid!.id, expectedBidVersion: confirmation.bid!.version }))
               : run(setRequestState, confirmation.action === "complete" ? "Request completed." : "Request cancelled.", () => sendJson("PATCH", `/api/hoa/requests/${confirmation.requestId}`, { action: confirmation.action }));
           }}
           description={confirmation.action === "award" && confirmation.bid ? <>
             <p>Award “{confirmation.title}” to {confirmation.bid.providerCompany ?? confirmation.bid.providerName} (quote version {confirmation.bid.version})?</p>
             {confirmation.poolTemplate && confirmation.bid.poolQuote ? <div className="space-y-1"><p><strong>{money(confirmation.bid.amountCents, confirmation.bid.currency)}</strong> whole-job total for {confirmation.poolTemplate.serviceMonths} calendar months.</p>{confirmation.poolTemplate.tiers.map((tier) => <p key={tier}>{POOL_TIER_LABELS[tier]}: {money(confirmation.bid!.poolQuote!.monthlyCents[tier]!, confirmation.bid!.currency)} /home/month × {confirmation.tierCounts?.[tier] ?? 0} locked homes.</p>)}<p>{confirmation.bid.poolQuote.chemicalsIncluded ? "Chemicals included" : "Chemicals excluded"}; equipment repairs excluded; {confirmation.bid.poolQuote.cancellationNoticeDays} days’ cancellation notice.</p></div> : <BidPrice bid={confirmation.bid} />}
-            <p>Current request scope: {confirmation.joinedCount} {confirmation.joinedCount === 1 ? "joined home" : "joined homes"}; {confirmation.totalOccurrences} {confirmation.totalOccurrences === 1 ? "visit" : "visits"} per home.</p>
+            {confirmation.bid.pricingBasis === "rate_card" ?
+              <p>Residents join after you confirm and pay the price for the current number of homes. No visits are created until residents join.</p>
+            : <p>Current request scope: {confirmation.joinedCount} {confirmation.joinedCount === 1 ? "joined home" : "joined homes"}; {confirmation.totalOccurrences} {confirmation.totalOccurrences === 1 ? "visit" : "visits"} per home.</p>}
             <p>{confirmation.status === "open_for_bids" ? "Awarding now ends bidding immediately. No more quotes can be submitted." : "Bidding is already closed."} This choice cannot be undone here.</p>
-            <p>This accepts this quote, rejects other submitted quotes, and creates the agreement and service visits. The provider, affected residents and other bidders may be notified according to their preferences.</p>
+            <p>This accepts this quote, rejects other submitted quotes, and creates the agreement{confirmation.bid.pricingBasis === "rate_card" ? "" : " and service visits"}. The provider, affected residents and other bidders may be notified according to their preferences.</p>
           </> : confirmation.action === "complete" ? <p>Mark “{confirmation.title}” and its agreement complete? All service cycles must already be closed. You may receive a prompt to review the provider.</p>
             : <p>Cancel “{confirmation.title}”? This ends the request and bidding, and expires submitted quotes. Affected residents and quoting providers may be notified according to their preferences.</p>}
         />
@@ -747,6 +792,7 @@ function RequestCard({
       </div>
       <p className="mt-2 line-clamp-2 text-sm text-[#64748b]">{request.description}</p>
       {request.priceLadder ? <PriceLadder tiers={request.priceLadder.tiers} joinedHomes={request.joinedCount} guaranteedPerHomeCents={request.priceLadder.guaranteedPerHomeCents} enrollment={{ status: request.status, participantsLockedAt: request.participantsLockedAt, enrollmentClosesAt: request.enrollmentClosesAt }} /> : null}
+      {request.serviceTemplate && <p className="mt-2 text-xs text-[#64748b]">Standard service · {request.serviceTemplate.displayName} · {request.serviceTemplate.cadenceLabel} · residents join after you choose a provider</p>}
       {request.poolTemplate && <p className="mt-2 text-xs text-[#64748b]">Pool template · {request.poolTemplate.serviceMonths} calendar months · {request.poolTemplate.visitsPerMonth} visits/month · {request.poolTemplate.tiers.map((tier) => `${POOL_TIER_LABELS[tier]}: ${request.tierCounts?.[tier] ?? 0} homes`).join(" · ")}</p>}
       <p className="mt-2 text-xs text-[#64748b]">
         {request.kind === "compulsory_recurring"
@@ -813,7 +859,7 @@ function RequestCard({
                     {bid.proposedStartDate ? `starts ${dateLabel(bid.proposedStartDate)} · ` : ""}
                     v{bid.version}
                   </p>
-                  {bid.pricingBasis !== "total" && !bid.priceLadder?.length && bid.status === "submitted" ? <LegacyBidNotice requestStatus={request.status} /> : null}
+                  {bid.pricingBasis !== "total" && bid.pricingBasis !== "rate_card" && !bid.priceLadder?.length && bid.status === "submitted" ? <LegacyBidNotice requestStatus={request.status} /> : null}
                   <p className="mt-1 line-clamp-2 text-xs text-[#64748b]">{bid.scope}</p>
                 </div>
                 <div>
@@ -824,7 +870,7 @@ function RequestCard({
                   ) : ["open_for_bids", "bidding_closed"].includes(request.status) && !accepted && bid.status === "submitted" ? (
                     <button
                       className="min-h-11 rounded-lg bg-[#0f8f83] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                      disabled={busy || (bid.pricingBasis !== "total" && !bid.priceLadder?.length)}
+                      disabled={busy || (bid.pricingBasis !== "total" && bid.pricingBasis !== "rate_card" && !bid.priceLadder?.length)}
                       onClick={() => void onAward(request.id, bid.id)}
                       type="button"
                     >
@@ -1084,5 +1130,19 @@ function StatusButton({
     >
       {children}
     </button>
+  );
+}
+
+/** What a standard service covers, shown before the manager publishes it (#122). */
+function TemplateSummary({ template }: { template: ManagerServiceTemplate }) {
+  return (
+    <div className="rounded-xl bg-[#f6faf9] p-3 text-xs text-[#334e68] md:col-span-2">
+      <p className="font-semibold text-[#102a43]">{template.displayName} · {template.cadenceLabel}</p>
+      <p className="mt-2 font-semibold">Included</p>
+      <ul className="list-disc pl-5">{template.scope.map((item) => <li key={item}>{item}</li>)}</ul>
+      <p className="mt-2 font-semibold">Not included</p>
+      <ul className="list-disc pl-5">{template.notIncluded.map((item) => <li key={item}>{item}</li>)}</ul>
+      <p className="mt-2">Every provider quotes this same scope, with one price per group size (3–5, 6–9, 10–19, 20+ homes){template.options.length ? ` plus a price for ${template.options.map((option) => option.label.toLowerCase()).join(" and ")}` : ""}.</p>
+    </div>
   );
 }

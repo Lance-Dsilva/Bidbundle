@@ -234,6 +234,16 @@ export const hoaRequestCreateSchema = z
         });
       }
     }
+    // Standard services (#122) have no enrollment window: residents join after the award.
+    if (value.serviceTemplateKey) {
+      if (value.publish && !value.biddingClosesAt) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: ["biddingClosesAt"], message: "Set the bidding deadline before publishing." });
+      }
+      if (value.enrollmentClosesAt || value.minHomes || value.maxHomes) {
+        context.addIssue({ code: z.ZodIssueCode.custom, path: ["enrollmentClosesAt"], message: "A standard service has no enrollment window or home limits." });
+      }
+      return;
+    }
     if (value.kind === "optional_group" && value.publish && !value.enrollmentClosesAt) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
