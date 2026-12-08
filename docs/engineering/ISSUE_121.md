@@ -36,9 +36,8 @@ The prices are the provider's. The resident's all-in price adds Bundleen's fee o
 - **Keys** are lowercase, start with a letter and are 2–40 characters, so answers like 1 or 2 dogs are written `one_dog` / `two_dogs`.
 - **The catalog is frozen**, so no caller can change a template in memory.
 - **Pricing never trusts an unchecked rate card.** `providerPriceCents` re-checks the tier and answer prices, so a card read from storage cannot produce a negative or oversized price.
-
 - Price adjustments are non-negative and the baseline answer adds 0. A cheaper option is expressed by making it the baseline.
-- Templates live in JSON under `src/content/`, next to the homepage catalog. #136's `service-catalog.json` is marketing copy keyed by service family; it should link to these `serviceKey`s when both are on main.
+- Templates live in JSON under `src/content/`, next to the homepage catalog (#136), and share its keys.
 
 ## Next steps
 

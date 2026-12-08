@@ -56,11 +56,11 @@ const priceQuestionSchema = z.strictObject({
  * answers. Add a detail here before a template uses it.
  */
 export const HOME_DETAILS = {
-  pool_size: { label: "Pool size", answers: ["standard", "large"] },
-  spa: { label: "Attached spa", answers: ["no", "yes"] },
-  lot_size: { label: "Lot size", answers: ["under_8000_sqft", "over_8000_sqft"] },
-  stories: { label: "Stories", answers: ["one", "two"] },
-} as const satisfies Record<string, { label: string; answers: readonly string[] }>;
+  pool_size: { label: "Pool size", answers: [["standard", "Standard"], ["large", "Large"]] },
+  spa: { label: "Attached spa", answers: [["no", "No"], ["yes", "Yes"]] },
+  lot_size: { label: "Lot size", answers: [["under_8000_sqft", "Under 8,000 sq ft"], ["over_8000_sqft", "Over 8,000 sq ft"]] },
+  stories: { label: "Stories", answers: [["one", "One story"], ["two", "Two stories"]] },
+} as const satisfies Record<string, { label: string; answers: readonly (readonly [string, string])[] }>;
 
 const month = z.number().int().min(1).max(12);
 
@@ -91,8 +91,9 @@ export const serviceTemplateSchema = z.strictObject({
   for (const question of template.priceQuestions) {
     if (question.kind !== "home_detail") continue;
     const shared = HOME_DETAILS[question.key as keyof typeof HOME_DETAILS];
-    const answers = question.answers.map((answer) => answer.key);
-    if (!shared || shared.label !== question.label || JSON.stringify(answers) !== JSON.stringify(shared.answers)) {
+    // Same answers, labels and order everywhere, so a saved home detail reads the same in every service.
+    const answers = question.answers.map((answer) => [answer.key, answer.label]);
+    if (!Object.hasOwn(HOME_DETAILS, question.key) || shared.label !== question.label || JSON.stringify(answers) !== JSON.stringify(shared.answers)) {
       ctx.addIssue({ code: "custom", message: `Home detail "${question.key}" must match the shared HOME_DETAILS entry` });
     }
   }

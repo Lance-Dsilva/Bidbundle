@@ -66,5 +66,9 @@ describe("providerPriceCents (#121)", () => {
     expect(() => providerPriceCents(pool, missing, 4, basic)).toThrow("no price for 3_5 homes");
     const badAnswer = { ...rateCard, adjustmentCents: { ...rateCard.adjustmentCents, spa: { yes: -1 } } };
     expect(() => providerPriceCents(pool, badAnswer, 4, { pool_size: "standard", spa: "yes" })).toThrow("valid price for this answer");
+    const oversizedTier = { ...rateCard, tierCents: { ...rateCard.tierCents, "3_5": 50_000_001 } };
+    expect(() => providerPriceCents(pool, oversizedTier, 4, basic)).toThrow("tier price is invalid");
+    const oversizedAnswer = { ...rateCard, adjustmentCents: { ...rateCard.adjustmentCents, spa: { yes: 50_000_001 } } };
+    expect(() => providerPriceCents(pool, oversizedAnswer, 4, { pool_size: "standard", spa: "yes" })).toThrow("valid price for this answer");
   });
 });

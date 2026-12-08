@@ -64,6 +64,7 @@ describe("serviceTemplateSchema", () => {
     ["an invalid season", (t: ReturnType<typeof pool>) => { (t.frequency as { season: unknown }).season = { startMonth: 0, endMonth: 13 }; }],
     ["a one-month season", (t: ReturnType<typeof pool>) => { t.frequency = { cadence: "monthly", season: { startMonth: 4, endMonth: 4 } }; }],
     ["a home detail asked differently from the shared list", (t: ReturnType<typeof pool>) => { t.priceQuestions[0].answers[1] = { ...t.priceQuestions[0].answers[1], key: "big" }; }],
+    ["a home detail answer shown under a different name", (t: ReturnType<typeof pool>) => { t.priceQuestions[0].answers[1] = { ...t.priceQuestions[0].answers[1], label: "Big" }; }],
     ["an unknown home detail", (t: ReturnType<typeof pool>) => { t.priceQuestions[1] = { ...t.priceQuestions[1], key: "garage" }; }],
   ])("rejects %s", (_name, mutate) => {
     const template = pool();
@@ -88,7 +89,7 @@ describe("serviceTemplateSchema", () => {
       if (question.kind !== "home_detail") continue;
       const shared = HOME_DETAILS[question.key as keyof typeof HOME_DETAILS];
       expect(question.label).toBe(shared.label);
-      expect(question.answers.map((a) => a.key)).toEqual([...shared.answers]);
+      expect(question.answers.map((a) => [a.key, a.label])).toEqual(shared.answers.map((pair) => [...pair]));
     }
   });
 
