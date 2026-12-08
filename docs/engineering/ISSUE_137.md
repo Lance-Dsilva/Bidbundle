@@ -17,14 +17,16 @@
 2. **PR 2: charge paths switch to fee-on-top in one change (done).**
    - Single visits, capped enrollments and recurring charges all charge provider price + Bundleen fee. The provider amount on every payment row is the provider's full price. `PLATFORM_FEE_BPS` is retired and ignored.
    - Pure amounts: `src/lib/fee-on-top-amounts.ts` (`visitChargeAmounts`, `recurringChargeLines`, `enrollmentMaximumWithFee`, `feeTermsFingerprint`). For recurring charges the fee and its $2.00 minimum are worked out once per charge and spread across the visit lines.
-   - Consent binds the fee rule:
-     - Exact-price visits: terms `completed-visit-charge-v2;<fee settings>`. Offers show provider price, fee and all-in amount per visit.
-     - Capped enrollment: terms `capped-completed-visit-v2;<fee settings>`. Offers add `maximumTotalCents` (the maximum with fees).
-     - Recurring: the database pins the version, so the fee settings go into the consent token, and charges recompute it.
-     - Any fee change, and any consent from before this change, stops the charge (409) until the resident accepts again.
+   - Consent binds the fee rule, and the resident sees all-in amounts before accepting:
+     - Exact-price visits: terms `completed-visit-charge-v2;<fee settings>`. The consent card shows each visit as all-in = service + Bundleen fee.
+     - Capped enrollment: terms `capped-completed-visit-v2;<fee settings>`. The consent shows `maximumTotalCents`, the maximum with each visit's fee.
+     - Single-visit and enrollment charges use the fee settings saved in the consent (`feeConfigFromTerms`), never the current setting. A later fee change only affects consents accepted after it.
+     - Recurring: the database pins the version, so the fee settings go into the consent token. The offer shows `monthlyMaximumWithFeeCents`, an upper bound with one fee per charge. **Owner decision needed:** charges recompute the token with the current setting, so changing `BUNDLEEN_FEE_*` stops existing recurring subscriptions (409) until they re-enroll. Recurring payments are behind `RECURRING_TEST_PAYMENTS`, which is off.
+     - Pre-#137 (v1) consents cannot start a new charge. A capped-enrollment payment row that already exists can still be confirmed or recovered under the terms it was created with.
    - `FeeConfigError` becomes `HoaWorkflowError` 503 via `src/lib/server/charge-fee-config.ts`.
    - Referral credit is capped at the charge's fee (`reserveReferralCredit(..., maxCreditCents)`).
-   - HOA share: setting capped at 200 bps. The database computes it as `floor(resident total x bps / 10000)`, so at 2% it is about 2.2% of the provider price and always inside the fee.
+   - HOA share: setting capped at 200 bps. A community already stored above 200 bps (allowed before) gets a clear 409 on every charge until its rate is lowered. Owner: review existing test communities.
+     The database computes it as `floor(resident total x bps / 10000)`, so at 2% it is about 2.2% of the provider price and always inside the fee.
    - Resident savings compare the provider price with the guaranteed price. The fee is separate.
    - `BUNDLEEN_FEE_BPS` max is 1000, matching the stored recurring-charge rule.
    - Migration `20261207000000_fee_on_top_charges` (additive review required, runs on production at merge):
@@ -34,7 +36,9 @@
      - enrollment consent also accepts the v2 terms.
      Old enrollment payment rows still pass on later status updates.
    - **Release gate:** with `VERIFY_STRIPE_BETA_RELEASE=1`, a legacy production history needs an approved schema reference for the 81-migration history (as Chatty release80 had) before this merges. `tests/stripe-beta-release.test.ts` pins this.
-   - Not run here (no generated Prisma client): `tests/postgres/*` integration suites and the enrollment unit tests that import the client. The migration was applied to a fresh local database built from all 81 migrations, and the changed constraints were checked with good and bad rows.
+   - Referral credit at most the fee means a charge is never fully covered by credit, so the "credit-only settlement" path no longer runs in practice. Bundleen funds the HOA share even when credit covers the whole fee.
+   - Amounts above the database's integer range stop with 409 rather than a database error.
+   - Not run here (no generated Prisma client): `tests/postgres/*` integration suites and the enrollment unit tests that import the client. **Those suites still use the deducted-fee row shape** (for example `hoa-share-independent.postgres.ts` fixtures and its 500 bps rate). They must be updated to the fee-on-top shape and run on a disposable database before merge. The migration was applied to a fresh local database built from all 81 migrations, and the changed constraints were checked with good and bad rows.
 3. **PR 3: UI and copy.**
    - Show provider price, Bundleen fee and total in EnrollmentBilling, ResidentBillingCard, PriceLadder, BidPrice, PaymentHistory and provider earnings.
    - Update `providers/page.tsx` ("10% platform fee only on paid work") and the homepage test that pins it.

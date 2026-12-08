@@ -6,16 +6,20 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { bundleenFeeCents, type FeeConfig } from "@/lib/resident-price";
-import { feeTermsFingerprint } from "@/lib/fee-on-top-amounts";
+import { feeConfigFromTerms, feeTermsFingerprint } from "@/lib/fee-on-top-amounts";
 import { chargeFeeConfig } from "@/lib/server/charge-fee-config";
 
 /**
- * v2 (#137): amounts shown include Bundleen's fee. The fee settings are part of
- * the stored version, so a later fee change makes this consent stale and the
- * resident must accept again before any charge.
+ * v2 (#137): amounts shown include Bundleen's fee. The fee settings are saved in
+ * the stored version, and charges use those saved settings, so a later fee
+ * change applies only to consents accepted after it.
  */
 export function visitConsentTermsVersion(config: FeeConfig) {
   return `completed-visit-charge-v2;${feeTermsFingerprint(config)}`;
+}
+/** The fee settings a stored visit consent was accepted under, or null for pre-#137 terms. */
+export function visitConsentFeeConfig(termsVersion: string) {
+  return feeConfigFromTerms(termsVersion, "completed-visit-charge-v2");
 }
 const TERMS = "If I add a card for this service, I authorize Bundleen to charge that card the amount shown for each visit, which includes the provider's price and Bundleen's fee, after that visit is completed.";
 
@@ -59,7 +63,13 @@ async function readBillingOffer(
     throw new HoaWorkflowError("No billing offer is available.", 404);
   }
 
-  const feeConfig = chargeFeeConfig();
+  const consent = await client.visitBillingConsent.findUnique({
+    where: { agreementId_payerUserId_unitId: { agreementId, payerUserId, unitId } },
+    select: { termsToken: true, termsVersion: true, acceptedAt: true },
+  });
+  // An accepted consent keeps the fee settings it was accepted under; only new
+  // offers use the current settings.
+  const feeConfig = (consent && visitConsentFeeConfig(consent.termsVersion)) ?? chargeFeeConfig();
   const TERMS_VERSION = visitConsentTermsVersion(feeConfig);
   const prices = visits.map((visit) => {
     const providerCents = visit.allocatedVisitCents!;
@@ -69,10 +79,6 @@ async function readBillingOffer(
   const termsToken = createHash("sha256")
     .update(JSON.stringify([TERMS_VERSION, TERMS, agreementId, payerUserId, unitId, agreement.currency, prices]))
     .digest("hex");
-  const consent = await client.visitBillingConsent.findUnique({
-    where: { agreementId_payerUserId_unitId: { agreementId, payerUserId, unitId } },
-    select: { termsToken: true, termsVersion: true, acceptedAt: true },
-  });
 
   return {
     termsVersion: TERMS_VERSION,

@@ -229,8 +229,7 @@ it.each([false,true])('handles the #137 fee-on-top migration after the Chatty re
  const f=await combinedReleaseFixture(79,false);
  f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
  for(const name of ['20261205000000_chatty_public_workspace',...(applied?[feeOnTopMigration]:[])])f.data.history.push({migration_name:name,checksum:f.manifest.get(name)!,finished_at:new Date()});
- const result=await verifyStripeBetaRelease(f).then(r=>r,(e:Error)=>e.message);
- expect(result).toEqual({skipped:false,applied:applied?81:80,pending:applied?0:1});
+ expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:applied?81:80,pending:applied?0:1});
 });
 it('requires an approved release81 schema reference before the fee-on-top migration ships to a legacy history',async()=>{
  // With VERIFY_STRIPE_BETA_RELEASE=1, production must add an approved catalog

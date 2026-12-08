@@ -9,8 +9,9 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { visitChargeAmounts } from "@/lib/fee-on-top-amounts";
-import { chargeFeeConfig, withFeeReview } from "@/lib/server/charge-fee-config";
-import { visitConsentTermsVersion } from "@/lib/server/visit-billing-consent";
+import { withFeeReview } from "@/lib/server/charge-fee-config";
+import { visitConsentFeeConfig } from "@/lib/server/visit-billing-consent";
+import { MAX_HOA_SHARE_BPS } from "@/lib/fee-on-top-amounts";
 
 
 function client() {
@@ -38,13 +39,12 @@ export async function prepareStripeTestPayment(visitId: string) {
     const provider = agreement.provider;
     if (provider.role !== "provider" || provider.providerProfile?.accountStatus !== "active" ||
         provider.providerProfile.stripeTestPayoutStatus !== "active" || !provider.providerProfile.stripeTestAccountId) throw new HoaWorkflowError("The provider must finish sandbox payout setup before charging.", 409);
-    const feeConfig = chargeFeeConfig();
     const key = { agreementId: agreement.id, payerUserId: visit.billingPayerUserId, unitId: visit.unitId };
     await lockConsent(tx, key);
     const exactConsent = await tx.visitBillingConsent.findUnique({ where: { agreementId_payerUserId_unitId: key }, include: { testCard: true } });
     const enrollment = agreement.request.stripeTestEnrollmentRequired ? await readEnrollmentAuthorization(tx, agreement.id, key.payerUserId, key.unitId) : null;
     const consent = enrollment ? { termsToken: enrollment.termsToken, acceptedAt: enrollment.acceptedAt, testCard: enrollment.card } : exactConsent;
-    if (!consent?.testCard || (!enrollment && exactConsent?.termsVersion !== visitConsentTermsVersion(feeConfig)) || consent.acceptedAt > visit.completedAt || consent.testCard.verifiedAt > visit.completedAt ||
+    if (!consent?.testCard || !(enrollment ? enrollment.feeConfig : exactConsent && visitConsentFeeConfig(exactConsent.termsVersion)) || consent.acceptedAt > visit.completedAt || consent.testCard.verifiedAt > visit.completedAt ||
         (agreement.request.stripeTestEnrollmentRequired && !enrollment)) throw new HoaWorkflowError("The resident must accept prices and save a card before service completion.", 409);
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${visit.billingPayerUserId} FOR SHARE`;
     const payer = await tx.user.findUnique({ where: { id: visit.billingPayerUserId }, select: { stripeTestCustomerId: true, email: true, isVerified: true } });
@@ -55,6 +55,9 @@ export async function prepareStripeTestPayment(visitId: string) {
     const shareCommunity = await tx.community.findUniqueOrThrow({ where: { id: agreement.communityId } });
     const rate = shareCommunity.hoaRevenueShareBps;
     // Resident pays provider price + Bundleen fee; the provider is paid its full price (#137).
+    if (rate > MAX_HOA_SHARE_BPS) throw new HoaWorkflowError("This community's HOA share is above the 2% cap. Lower it before charging.", 409);
+    // The fee settings the resident accepted, saved in their consent terms.
+    const feeConfig = (enrollment ? enrollment.feeConfig : visitConsentFeeConfig(exactConsent!.termsVersion))!;
     const split = withFeeReview(() => visitChargeAmounts(visit.allocatedVisitCents!, feeConfig, rate));
     const count = agreement.request.totalOccurrences;
     const capAllocation = enrollment && count > 0 ? Math.floor(enrollment.maximumCents / count) + (visit.occurrence.sequence <= enrollment.maximumCents % count ? 1 : 0) : visit.allocatedVisitCents;
@@ -131,7 +134,8 @@ export async function chargeStripeTestVisit(visitId: string) {
     const consentKey = { agreementId: current.agreementId, payerUserId: current.residentUserId, unitId: current.unitId };
     await lockConsent(tx, consentKey);
     const exactConsent = await tx.visitBillingConsent.findUnique({ where: { agreementId_payerUserId_unitId: consentKey }, include: { testCard: true } });
-    const enrollment = current.enrollmentAuthorizationId ? await readEnrollmentAuthorization(tx, current.agreementId, current.residentUserId, current.unitId) : null;
+    // Amounts are frozen on the payment row; accept the terms it was created under.
+    const enrollment = current.enrollmentAuthorizationId ? await readEnrollmentAuthorization(tx, current.agreementId, current.residentUserId, current.unitId, { existingPayment: true }) : null;
     const consent = enrollment ? { termsToken: enrollment.termsToken, testCard: enrollment.card } : exactConsent;
     if (current.enrollmentAuthorizationId && enrollment?.id !== current.enrollmentAuthorizationId) throw new HoaWorkflowError("Payment enrollment authorization changed.", 409);
     if (!recovery && (consent?.termsToken !== current.termsToken || consent.testCard?.customerId !== current.customerId || consent.testCard.paymentMethodId !== current.paymentMethodId)) throw new HoaWorkflowError("Payment consent or card has changed. Billing review required.", 409);

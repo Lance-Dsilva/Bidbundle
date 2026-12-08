@@ -1,5 +1,5 @@
-import { MAX_HOA_SHARE_BPS } from "@/lib/fee-on-top-amounts";
 import "server-only";
+import { MAX_HOA_SHARE_BPS } from "@/lib/fee-on-top-amounts";
 import Stripe from "stripe";
 import { randomUUID } from "node:crypto";
 import type { Prisma, HoaShareStatement, HoaSharePayout } from "@/generated/prisma/client";

@@ -82,10 +82,15 @@ it("does not charge a consent accepted under the old deducted-fee terms", async 
   expect(m.create).not.toHaveBeenCalled();
 });
 
-it("does not charge a fee the resident did not accept after the setting changes", async () => {
-  vi.stubEnv("BUNDLEEN_FEE_BPS", "900");
-  await expect(prepareStripeTestPayment("visit")).rejects.toMatchObject({ status: 409 });
-  expect(m.create).not.toHaveBeenCalled();
+it("keeps charging the fee the resident accepted after the setting changes", async () => {
+  vi.stubEnv("BUNDLEEN_FEE_BPS", "500");
+  expect(await prepareStripeTestPayment("visit")).toMatchObject({ amountCents: 3_575, platformFeeCents: 325 });
+});
+
+it("uses the fee settings saved in a capped-enrollment consent", async () => {
+  m.visit.mockResolvedValue({ ...completedVisit(3_250), occurrence: { ...completedVisit(3_250).occurrence, agreement: { ...completedVisit(3_250).occurrence.agreement, request: { ...completedVisit(3_250).occurrence.agreement.request, stripeTestEnrollmentRequired: true } } } });
+  m.enrollment.mockResolvedValue({ id: "auth", feeConfig: { feeBps: 900, feeMinCents: 200 }, maximumCents: 13_000, termsToken: "terms", acceptedAt: before, card: { customerId: "cus_payer", paymentMethodId: "pm_payer", verifiedAt: before } });
+  expect(await prepareStripeTestPayment("visit")).toMatchObject({ amountCents: 3_543, platformFeeCents: 293, providerAmountCents: 3_250, enrollmentAuthorizationId: "auth" });
 });
 
 it("applies the $2 minimum to a small visit", async () => {
@@ -93,8 +98,7 @@ it("applies the $2 minimum to a small visit", async () => {
   expect(await prepareStripeTestPayment("visit")).toMatchObject({ amountCents: 1_700, platformFeeCents: 200, providerAmountCents: 1_500 });
 });
 
-it("stops with 503 when the fee setting is invalid", async () => {
-  vi.stubEnv("BUNDLEEN_FEE_BPS", "ten");
-  await expect(prepareStripeTestPayment("visit")).rejects.toMatchObject({ status: 503 });
-  expect(m.create).not.toHaveBeenCalled();
+it("names the 2% cap when a community's HOA share is above it", async () => {
+  m.community.mockResolvedValue({ hoaRevenueShareBps: 500 });
+  await expect(prepareStripeTestPayment("visit")).rejects.toThrow("above the 2% cap");
 });

@@ -19,6 +19,9 @@ function checkHoaBps(hoaBps: number) {
   }
 }
 
+/** Payment amount columns are PostgreSQL integers. */
+const MAX_STORED_CENTS = 2_147_483_647;
+
 function share(amountCents: number, bps: number) {
   return Number((BigInt(amountCents) * BigInt(bps)) / BigInt(10_000));
 }
@@ -28,8 +31,9 @@ export function visitChargeAmounts(providerCents: number, config: FeeConfig, hoa
   checkHoaBps(hoaBps);
   const platformFeeCents = bundleenFeeCents(providerCents, config);
   const amountCents = providerCents + platformFeeCents;
-  if (!Number.isSafeInteger(amountCents)) throw new RangeError("Charge total is too large to represent exactly in cents");
+  if (amountCents > MAX_STORED_CENTS) throw new RangeError("Charge total is too large to store");
   const hoaShareCents = share(amountCents, hoaBps);
+  if (hoaShareCents > platformFeeCents) throw new RangeError("HOA share exceeds the Bundleen fee");
   return { amountCents, platformFeeCents, providerAmountCents: providerCents, hoaShareCents };
 }
 
@@ -40,9 +44,12 @@ export function visitChargeAmounts(providerCents: number, config: FeeConfig, hoa
  */
 export function recurringChargeLines(lineProviderCents: number[], config: FeeConfig, hoaBps: number) {
   checkHoaBps(hoaBps);
+  // The database also requires hoaBps <= feeBps on recurring charges.
+  if (hoaBps > config.feeBps) throw new RangeError("HOA share exceeds the Bundleen fee rate");
   const providerTotal = lineProviderCents.reduce((sum, cents) => sum + cents, 0);
   if (!Number.isSafeInteger(providerTotal)) throw new RangeError("Charge total is too large to represent exactly in cents");
   const fees = allocateFeeAcrossLines(lineProviderCents, bundleenFeeCents(providerTotal, config));
+  if (providerTotal + fees.reduce((sum, cents) => sum + cents, 0) > MAX_STORED_CENTS) throw new RangeError("Charge total is too large to store");
   return lineProviderCents.map((providerCents, index) => {
     const feeCents = fees[index];
     const grossCents = providerCents + feeCents;
@@ -64,15 +71,29 @@ export function feeTermsFingerprint({ feeBps, feeMinCents }: FeeConfig) {
 }
 
 /**
- * Most a capped-enrollment resident can pay, fee included: the provider
- * maximum split across visits exactly as the charge path splits it (earliest
- * visits take the extra cents), with each visit's own fee added.
+ * Reads back the fee settings a consent was accepted under, from a stored
+ * terms version such as "completed-visit-charge-v2;bundleen-fee-on-top:1000bps:min200".
+ * Charges use these saved settings, so a later fee change never alters an
+ * accepted price. Returns null for older terms that carried no fee rule.
  */
-export function enrollmentMaximumWithFee(maximumCents: number, visits: number, config: FeeConfig) {
-  if (!Number.isInteger(visits) || visits <= 0) return priceCharge(maximumCents, config).totalCents;
+export function feeConfigFromTerms(termsVersion: string, prefix: string): FeeConfig | null {
+  const match = termsVersion.startsWith(`${prefix};`) ? /;bundleen-fee-on-top:(\d{1,5})bps:min(\d{1,7})$/.exec(termsVersion) : null;
+  if (!match) return null;
+  const feeBps = Number(match[1]), feeMinCents = Number(match[2]);
+  return feeBps <= 10_000 ? { feeBps, feeMinCents } : null;
+}
+
+/**
+ * Most a resident can pay, fee included, when a provider maximum is charged in
+ * `charges` separate charges: the maximum is split exactly as the charge paths
+ * split it (earliest charges take the extra cents) and each charge adds its
+ * own fee. Fewer charges never cost more, so this is a true upper bound.
+ */
+export function maximumWithPerChargeFees(maximumCents: number, charges: number, config: FeeConfig) {
+  if (!Number.isInteger(charges) || charges <= 0) return priceCharge(maximumCents, config).totalCents;
   let total = 0;
-  for (let sequence = 1; sequence <= visits; sequence++) {
-    const visitCap = Math.floor(maximumCents / visits) + (sequence <= maximumCents % visits ? 1 : 0);
+  for (let sequence = 1; sequence <= charges; sequence++) {
+    const visitCap = Math.floor(maximumCents / charges) + (sequence <= maximumCents % charges ? 1 : 0);
     total += priceCharge(visitCap, config).totalCents;
   }
   return total;

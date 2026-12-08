@@ -90,6 +90,23 @@ describe("final-price consent", () => {
     } finally { vi.unstubAllEnvs(); }
   });
 
+  it("keeps showing an accepted consent at the fee it was accepted with after a fee change", async () => {
+    const offer = await getVisitBillingOffer(payer, agreement);
+    store.visitBillingConsent.findUnique.mockResolvedValue({ termsToken: offer.termsToken, termsVersion: V2, acceptedAt });
+    vi.stubEnv("BUNDLEEN_FEE_MIN_CENTS", "250");
+    try {
+      const after = await getVisitBillingOffer(payer, agreement);
+      expect(after).toMatchObject({ termsToken: offer.termsToken, acceptedAt: acceptedAt.toISOString(), totalCents: 3401 });
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("stops new offers with 503 when the fee setting is invalid", async () => {
+    vi.stubEnv("BUNDLEEN_FEE_BPS", "ten");
+    try {
+      await expect(getVisitBillingOffer(payer, agreement)).rejects.toMatchObject({ status: 503 });
+    } finally { vi.unstubAllEnvs(); }
+  });
+
   it("rejects a replacement occupant even if assigned to the same unit", async () => {
     const offer = await getVisitBillingOffer(payer, agreement);
     await expect(acceptVisitBillingOffer("replacement-resident", agreement, offer.termsToken))

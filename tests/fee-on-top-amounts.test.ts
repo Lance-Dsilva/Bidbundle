@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  enrollmentMaximumWithFee,
+  feeConfigFromTerms,
+  maximumWithPerChargeFees,
   feeTermsFingerprint,
   recurringChargeLines,
   visitChargeAmounts,
@@ -78,16 +79,48 @@ describe("feeTermsFingerprint", () => {
   });
 });
 
-describe("enrollmentMaximumWithFee", () => {
+describe("maximumWithPerChargeFees", () => {
+  it("never exceeds the bound when the same maximum is charged in fewer pieces", () => {
+    for (const cap of [1_999, 6_000, 13_000, 52_001]) {
+      const bound = maximumWithPerChargeFees(cap, 5, LAUNCH);
+      for (const fewer of [1, 2, 3, 4, 5]) expect(maximumWithPerChargeFees(cap, fewer, LAUNCH)).toBeLessThanOrEqual(bound);
+    }
+  });
+
   it("adds 10% per visit to a $130 x 4 maximum", () => {
-    expect(enrollmentMaximumWithFee(52_000, 4, LAUNCH)).toBe(57_200);
+    expect(maximumWithPerChargeFees(52_000, 4, LAUNCH)).toBe(57_200);
   });
 
   it("adds the $2 minimum per visit when visits are small", () => {
-    expect(enrollmentMaximumWithFee(6_000, 4, LAUNCH)).toBe(6_800);
+    expect(maximumWithPerChargeFees(6_000, 4, LAUNCH)).toBe(6_800);
   });
 
   it("splits uneven cents the way the charge path does", () => {
-    expect(enrollmentMaximumWithFee(10_001, 2, LAUNCH)).toBe(5_001 + 500 + 5_000 + 500);
+    expect(maximumWithPerChargeFees(10_001, 2, LAUNCH)).toBe(5_001 + 500 + 5_000 + 500);
+  });
+});
+
+describe("feeConfigFromTerms", () => {
+  it("reads back the settings saved in a consent's terms", () => {
+    expect(feeConfigFromTerms("completed-visit-charge-v2;bundleen-fee-on-top:1000bps:min200", "completed-visit-charge-v2")).toEqual(LAUNCH);
+    expect(feeConfigFromTerms("capped-completed-visit-v2;bundleen-fee-on-top:900bps:min250", "capped-completed-visit-v2")).toEqual({ feeBps: 900, feeMinCents: 250 });
+  });
+
+  it("returns null for older terms and for another consent type's terms", () => {
+    expect(feeConfigFromTerms("completed-visit-charge-v1", "completed-visit-charge-v2")).toBeNull();
+    expect(feeConfigFromTerms("capped-completed-visit-v2;bundleen-fee-on-top:1000bps:min200", "completed-visit-charge-v2")).toBeNull();
+    expect(feeConfigFromTerms("completed-visit-charge-v2;bundleen-fee-on-top:99999bps:min200", "completed-visit-charge-v2")).toBeNull();
+  });
+});
+
+describe("database guards", () => {
+  it("refuses an HOA share larger than the fee instead of failing in the database", () => {
+    expect(() => visitChargeAmounts(10_000, { feeBps: 100, feeMinCents: 0 }, 200)).toThrow(RangeError);
+    expect(() => recurringChargeLines([10_000], { feeBps: 100, feeMinCents: 0 }, 200)).toThrow(RangeError);
+  });
+
+  it("refuses totals that do not fit the database's integer columns", () => {
+    expect(() => visitChargeAmounts(2_000_000_000, LAUNCH, 0)).toThrow(RangeError);
+    expect(() => recurringChargeLines([1_000_000_000, 1_000_000_000], LAUNCH, 0)).toThrow(RangeError);
   });
 });

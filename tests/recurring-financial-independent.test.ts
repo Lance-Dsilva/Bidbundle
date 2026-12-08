@@ -144,7 +144,7 @@ describe('independent new recurring reservation',()=>{
   expect(charge).toMatchObject({payerUserId:'original',receiptEmail:'frozen@example.invalid',paymentMethodId:'pm_original',providerAccountId:'acct_original',amountCents:1201,platformFeeCents:200,providerAmountCents:1001,hoaShareCents:24,feeBps:1000,monthlyBillId:'bill',sourceVisitId:null});
   expect(dispatchMocks.tx.recurringChargeLine.createMany).toHaveBeenCalledWith({data:[{chargeId:charge.id,visitId:'visit',localDate:'2026-01-10',grossCents:1201,feeCents:200,providerCents:1001,hoaCents:24}]});expect(dispatchMocks.create).not.toHaveBeenCalled();
  });
- it('holds a lawful subminimum monthly remainder without rounding it up',async()=>{vi.stubEnv('BUNDLEEN_FEE_BPS','0');vi.stubEnv('BUNDLEEN_FEE_MIN_CENTS','0');reservation(49);expect(await prepareRecurringCharge({monthlyBillId:'bill'})).toMatchObject({amountCents:49,reconciliationHoldReason:'below_minimum'});expect(dispatchMocks.create).not.toHaveBeenCalled();});
+ it('holds a lawful subminimum monthly remainder without rounding it up',async()=>{vi.stubEnv('BUNDLEEN_FEE_BPS','0');vi.stubEnv('BUNDLEEN_FEE_MIN_CENTS','0');reservation(49);dispatchMocks.tx.community.findUniqueOrThrow.mockResolvedValue({hoaRevenueShareBps:0});expect(await prepareRecurringCharge({monthlyBillId:'bill'})).toMatchObject({amountCents:49,reconciliationHoldReason:'below_minimum'});expect(dispatchMocks.create).not.toHaveBeenCalled();});
  it.each([{billingPayerUserId:'new-occupant'},{recurringSubscriptionId:'other'},{unitId:'other'},{redoOfVisitId:'original-visit'},{status:'skipped'},{completedAt:new Date('2025-12-31')}])('rejects mismatched or pre-consent constituent %j',async change=>{
   reservation();const visits=await dispatchMocks.tx.serviceVisit.findMany();dispatchMocks.tx.serviceVisit.findMany.mockResolvedValue([{...visits[0],...change}]);await expect(prepareRecurringCharge({monthlyBillId:'bill'})).rejects.toThrow('does not match recurring authorization');expect(dispatchMocks.tx.recurringCharge.create).not.toHaveBeenCalled();
  });
@@ -155,6 +155,13 @@ describe('independent new recurring reservation',()=>{
  it('limits referral credit to the Bundleen fee',async()=>{
   vi.mocked(reserveReferralCredit).mockClear();reservation(13_000);await prepareRecurringCharge({monthlyBillId:'bill'});
   expect(vi.mocked(reserveReferralCredit).mock.calls[0].slice(2)).toEqual(['original','community',14_300,1_300]);
+ });
+ it('applies the $2 minimum to each per-visit charge',async()=>{
+  reservation(1_500);
+  dispatchMocks.tx.recurringMonthlyBill.findUnique.mockResolvedValue(null);
+  dispatchMocks.tx.serviceVisit.findUnique.mockResolvedValue({id:'visit',recurringSubscriptionId:'sub'});
+  dispatchMocks.tx.recurringPlan.findUniqueOrThrow.mockResolvedValue({id:'plan',agreementId:'agreement',communityId:'community',providerUserId:'provider',acceptedAt:authorizedAt,billingMode:'per_visit',currency:'usd',termsToken:'plan-terms'});
+  expect(await prepareRecurringCharge({visitId:'visit'})).toMatchObject({amountCents:1_700,platformFeeCents:200,providerAmountCents:1_500,sourceVisitId:'visit',monthlyBillId:null});
  });
  it('needs the resident to accept again after the fee settings change',async()=>{
   reservation();vi.stubEnv('BUNDLEEN_FEE_BPS','900');
