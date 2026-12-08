@@ -8,7 +8,7 @@ import type { Prisma, RecurringCharge } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { recurringLineRefundBalance } from "@/lib/recurring-financial-amounts";
-import { recurringChargeLines } from "@/lib/fee-on-top-amounts";
+import { recurringChargeLines, recurringMonthlyMaximumWithFee } from "@/lib/fee-on-top-amounts";
 import { chargeFeeConfig, withFeeReview } from "@/lib/server/charge-fee-config";
 import { recurringConsentToken } from "@/lib/server/recurring-plans";
 
@@ -58,6 +58,10 @@ export async function prepareRecurringCharge(source: { monthlyBillId: string } |
     const lines=visits.map((v,i)=>({visitId:v.id,localDate:v.occurrence.recurringLocalDate!,...amounts[i]}));
     const sum=(field:"grossCents"|"feeCents"|"providerCents"|"hoaCents")=>lines.reduce((n,l)=>n+l[field],0);
     if (bill && sum("providerCents")!==bill.amountCents) throw new HoaWorkflowError("Sealed monthly total changed.",409);
+    // Never charge more in a month than the all-in maximum the resident accepted.
+    const localMonth=bill?.month??visits[0].recurringMonth!;
+    const earlier=(await tx.recurringCharge.findMany({where:{subscriptionId:sub.id,localMonth},select:{amountCents:true}}))??[];
+    if (earlier.reduce((n:number,c:{amountCents:number})=>n+c.amountCents,0)+sum("grossCents")>recurringMonthlyMaximumWithFee({monthlyPriceCents:sub.monthlyCapCents,billingMode:plan.billingMode,cadenceDays:plan.cadenceDays},feeConfig)) throw new HoaWorkflowError("This month's charges would exceed the accepted monthly maximum. Billing review required.",409);
     const chargeId=randomUUID();
     // Referral credit may only reduce Bundleen's fee, never the provider's price.
     const credit=sum("grossCents")>=50?await reserveReferralCredit(tx,{kind:"recurring",id:chargeId},sub.payerUserId,plan.communityId,sum("grossCents"),sum("feeCents")):null;

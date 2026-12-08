@@ -131,7 +131,7 @@ describe('independent new recurring reservation',()=>{
   dispatchMocks.tx.recurringMonthlyBill.findUnique.mockResolvedValue({id:'bill',subscriptionId:'sub',month:'2026-01',amountCents:gross});
   const accepted=recurringConsentToken('plan-terms','original','membership','unit','2026-01-01',gross);
   dispatchMocks.tx.recurringSubscription.findUniqueOrThrow.mockResolvedValue({id:'sub',planId:'plan',payerUserId:'original',unitId:'unit',membershipId:'membership',startDate:'2026-01-01',monthlyCapCents:gross,customerId:'cus_original',paymentMethodId:'pm_original',receiptEmail:'frozen@example.invalid',termsToken:accepted,acceptedAt:authorizedAt,cardVerifiedAt:authorizedAt});
-  dispatchMocks.tx.recurringPlan.findUniqueOrThrow.mockResolvedValue({id:'plan',agreementId:'agreement',communityId:'community',providerUserId:'provider',acceptedAt:authorizedAt,billingMode:'monthly',currency:'usd',termsToken:'plan-terms'});
+  dispatchMocks.tx.recurringPlan.findUniqueOrThrow.mockResolvedValue({id:'plan',agreementId:'agreement',communityId:'community',providerUserId:'provider',acceptedAt:authorizedAt,billingMode:'monthly',cadenceDays:7,currency:'usd',termsToken:'plan-terms'});
   dispatchMocks.tx.recurringBillLine.findMany.mockResolvedValue([{visitId:'visit',amountCents:gross}]);
   dispatchMocks.tx.serviceVisit.findMany.mockResolvedValue([{id:'visit',recurringSubscriptionId:'sub',unitId:'unit',billingPayerUserId:'original',redoOfVisitId:null,status:'completed',completedAt,allocatedVisitCents:gross,recurringMonth:'2026-01',occurrence:{recurringPlanId:'plan',agreementId:'agreement',recurringLocalDate:'2026-01-10'}}]);
   dispatchMocks.tx.user.findUniqueOrThrow.mockResolvedValue({isVerified:true,stripeTestCustomerId:'cus_original',email:'current@example.invalid'});
@@ -160,8 +160,12 @@ describe('independent new recurring reservation',()=>{
   reservation(1_500);
   dispatchMocks.tx.recurringMonthlyBill.findUnique.mockResolvedValue(null);
   dispatchMocks.tx.serviceVisit.findUnique.mockResolvedValue({id:'visit',recurringSubscriptionId:'sub'});
-  dispatchMocks.tx.recurringPlan.findUniqueOrThrow.mockResolvedValue({id:'plan',agreementId:'agreement',communityId:'community',providerUserId:'provider',acceptedAt:authorizedAt,billingMode:'per_visit',currency:'usd',termsToken:'plan-terms'});
+  dispatchMocks.tx.recurringPlan.findUniqueOrThrow.mockResolvedValue({id:'plan',agreementId:'agreement',communityId:'community',providerUserId:'provider',acceptedAt:authorizedAt,billingMode:'per_visit',cadenceDays:7,currency:'usd',termsToken:'plan-terms'});
   expect(await prepareRecurringCharge({visitId:'visit'})).toMatchObject({amountCents:1_700,platformFeeCents:200,providerAmountCents:1_500,sourceVisitId:'visit',monthlyBillId:null});
+ });
+ it('refuses a charge that would push the month past the accepted all-in maximum',async()=>{
+  reservation(13_000);dispatchMocks.tx.recurringCharge.findMany.mockResolvedValue([{amountCents:1}]);
+  await expect(prepareRecurringCharge({monthlyBillId:'bill'})).rejects.toThrow('exceed the accepted monthly maximum');expect(dispatchMocks.tx.recurringCharge.create).not.toHaveBeenCalled();
  });
  it('needs the resident to accept again after the fee settings change',async()=>{
   reservation();vi.stubEnv('BUNDLEEN_FEE_BPS','900');

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   feeConfigFromTerms,
+  recurringMonthlyMaximumWithFee,
   maximumWithPerChargeFees,
   feeTermsFingerprint,
   recurringChargeLines,
@@ -80,13 +81,6 @@ describe("feeTermsFingerprint", () => {
 });
 
 describe("maximumWithPerChargeFees", () => {
-  it("never exceeds the bound when the same maximum is charged in fewer pieces", () => {
-    for (const cap of [1_999, 6_000, 13_000, 52_001]) {
-      const bound = maximumWithPerChargeFees(cap, 5, LAUNCH);
-      for (const fewer of [1, 2, 3, 4, 5]) expect(maximumWithPerChargeFees(cap, fewer, LAUNCH)).toBeLessThanOrEqual(bound);
-    }
-  });
-
   it("adds 10% per visit to a $130 x 4 maximum", () => {
     expect(maximumWithPerChargeFees(52_000, 4, LAUNCH)).toBe(57_200);
   });
@@ -122,5 +116,39 @@ describe("database guards", () => {
   it("refuses totals that do not fit the database's integer columns", () => {
     expect(() => visitChargeAmounts(2_000_000_000, LAUNCH, 0)).toThrow(RangeError);
     expect(() => recurringChargeLines([1_000_000_000, 1_000_000_000], LAUNCH, 0)).toThrow(RangeError);
+  });
+});
+
+describe("recurringMonthlyMaximumWithFee", () => {
+  /** Every way a month can be charged: n scheduled visits, any subset of them charged. */
+  function worstMonth(cap: number, cadenceDays: number) {
+    let worst = 0;
+    for (let n = 1; n <= Math.ceil(31 / cadenceDays); n++) worst = Math.max(worst, maximumWithPerChargeFees(cap, n, LAUNCH));
+    return worst;
+  }
+
+  it("covers the reviewer's counterexamples", () => {
+    expect(maximumWithPerChargeFees(10_017, 4, LAUNCH)).toBe(11_018);
+    expect(recurringMonthlyMaximumWithFee({ monthlyPriceCents: 10_017, billingMode: "per_visit", cadenceDays: 7 }, LAUNCH)).toBeGreaterThanOrEqual(11_018);
+    expect(recurringMonthlyMaximumWithFee({ monthlyPriceCents: 4_005, billingMode: "per_visit", cadenceDays: 16 }, LAUNCH)).toBeGreaterThanOrEqual(4_406);
+  });
+
+  it("is an upper bound for every cap and cadence (exhaustive)", () => {
+    for (const cadenceDays of [1, 2, 3, 7, 10, 14, 16, 30, 31]) {
+      for (let cap = 50; cap <= 12_000; cap += 7) {
+        const bound = recurringMonthlyMaximumWithFee({ monthlyPriceCents: cap, billingMode: "per_visit", cadenceDays }, LAUNCH);
+        expect(bound).toBe(worstMonth(cap, cadenceDays));
+        // Any subset of a month's charges costs no more than all of them.
+        for (let n = 1; n <= Math.ceil(31 / cadenceDays); n++) {
+          const pieces = Array.from({ length: n }, (_, i) => Math.floor(cap / n) + (i < cap % n ? 1 : 0));
+          const totals = pieces.map((p) => visitChargeAmounts(p, LAUNCH, 0).amountCents);
+          expect(totals.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(bound);
+        }
+      }
+    }
+  });
+
+  it("is one charge on the cap for monthly billing", () => {
+    expect(recurringMonthlyMaximumWithFee({ monthlyPriceCents: 13_000, billingMode: "monthly", cadenceDays: 7 }, LAUNCH)).toBe(14_300);
   });
 });

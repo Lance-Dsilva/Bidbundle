@@ -60,7 +60,7 @@ export async function getEnrollmentBillingOffer(payerId: string, requestId: stri
   if (process.env.STRIPE_TEST_PAYMENTS !== "1") throw new HoaWorkflowError("Sandbox enrollment is unavailable.", 503);
   const s = await snapshot(db, payerId, requestId);
   const cards = await reusableCards(payerId, s.payer.stripeTestCustomerId);
-  return { savedCards: cards.map(({ reference, brand, last4 }) => ({ reference, brand, last4 })), title: s.request.title, scope: s.commitment.scope, maximumCents: s.commitment.guaranteedPerHomeCents, maximumTotalCents: maximumWithPerChargeFees(s.commitment.guaranteedPerHomeCents, s.request.totalOccurrences, s.feeConfig), currency: "usd",
+  return { savedCards: cards.map(({ reference, brand, last4 }) => ({ reference, brand, last4 })), title: s.request.title, scope: s.commitment.scope, maximumCents: s.commitment.guaranteedPerHomeCents, maximumTotalCents: maximumWithPerChargeFees(s.commitment.guaranteedPerHomeCents, s.request.totalOccurrences, s.feeConfig), feeBps: s.feeConfig.feeBps, feeMinCents: s.feeConfig.feeMinCents, currency: "usd",
     totalOccurrences: s.request.totalOccurrences, recurrenceLabel: s.request.recurrenceLabel, termsToken: token(s.immutableTerms, s.commitment.guaranteedPerHomeCents) };
 }
 export async function startEnrollmentBilling(payerId: string, requestId: string, consentId: string, termsToken: string, savedCardReference?: string, authorize?: EnrollmentAuthorization) {

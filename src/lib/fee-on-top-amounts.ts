@@ -84,10 +84,12 @@ export function feeConfigFromTerms(termsVersion: string, prefix: string): FeeCon
 }
 
 /**
- * Most a resident can pay, fee included, when a provider maximum is charged in
- * `charges` separate charges: the maximum is split exactly as the charge paths
- * split it (earliest charges take the extra cents) and each charge adds its
- * own fee. Fewer charges never cost more, so this is a true upper bound.
+ * Resident total, fee included, when a provider maximum is split into exactly
+ * `charges` charges the way the charge paths split it (earliest charges take
+ * the extra cents), each with its own fee. Charging only some of those pieces
+ * costs no more than this. Note that a *different* number of pieces can cost
+ * more, because of rounding and the minimum fee, so callers that do not know
+ * the count must take the maximum over every possible count.
  */
 export function maximumWithPerChargeFees(maximumCents: number, charges: number, config: FeeConfig) {
   if (!Number.isInteger(charges) || charges <= 0) return priceCharge(maximumCents, config).totalCents;
@@ -97,4 +99,24 @@ export function maximumWithPerChargeFees(maximumCents: number, charges: number, 
     total += priceCharge(visitCap, config).totalCents;
   }
   return total;
+}
+
+/**
+ * Most a recurring resident can pay in one month, fee included. Monthly
+ * billing is one charge of at most the cap. Per-visit billing splits the cap
+ * across that month's n scheduled visits, where n is between 1 and
+ * ceil(31 / cadenceDays), and charges each completed visit separately, so the
+ * bound is the largest total over every possible n.
+ */
+export function recurringMonthlyMaximumWithFee(
+  plan: { monthlyPriceCents: number; billingMode: string; cadenceDays: number },
+  config: FeeConfig,
+) {
+  if (plan.billingMode === "monthly") return priceCharge(plan.monthlyPriceCents, config).totalCents;
+  if (!Number.isInteger(plan.cadenceDays) || plan.cadenceDays < 1) throw new RangeError("Invalid recurring cadence");
+  let most = 0;
+  for (let visits = 1; visits <= Math.ceil(31 / plan.cadenceDays); visits++) {
+    most = Math.max(most, maximumWithPerChargeFees(plan.monthlyPriceCents, visits, config));
+  }
+  return most;
 }
