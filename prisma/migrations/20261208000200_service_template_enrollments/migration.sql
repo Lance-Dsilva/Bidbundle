@@ -2,8 +2,11 @@
 -- Additive: one new table and its guard. Joining charges nothing; billing is part 3.
 --
 -- One active enrollment per home per agreement. Answers must match the awarded
--- template's price questions exactly. Rows are never deleted by hand and only
--- change from active to cancelled.
+-- template's price questions exactly. Rows only change from active to cancelled.
+-- Direct deletes are refused; deletes fired by another trigger or a foreign-key
+-- cascade (membership or account deletion) are allowed, as elsewhere. When a
+-- membership stops being active or moves to another home, its enrollments are
+-- cancelled so they stop counting toward the group and cannot be billed.
 
 CREATE TABLE "ServiceTemplateEnrollment" (
   "id" TEXT PRIMARY KEY,
@@ -41,8 +44,11 @@ $$;
 CREATE FUNCTION bundleen_service_template_enrollment_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE a "ServiceAgreement"%ROWTYPE; c "ServiceAgreementRateCard"%ROWTYPE; m "CommunityMembership"%ROWTYPE;
 BEGIN
+  IF TG_OP = 'TRUNCATE' THEN
+    RAISE EXCEPTION 'Enrollments are cancelled, never deleted' USING ERRCODE = 'P1702';
+  END IF;
   IF TG_OP = 'DELETE' THEN
-    -- Cascades from account or membership deletion keep existing deletion semantics.
+    -- Deletes from another trigger or a cascade (account or membership deletion) pass.
     IF pg_trigger_depth() > 1 THEN RETURN OLD; END IF;
     RAISE EXCEPTION 'Enrollments are cancelled, never deleted' USING ERRCODE = 'P1702';
   END IF;
@@ -73,3 +79,16 @@ CREATE TRIGGER "ServiceTemplateEnrollment_guard" BEFORE INSERT OR UPDATE OR DELE
   FOR EACH ROW EXECUTE FUNCTION bundleen_service_template_enrollment_guard();
 CREATE TRIGGER "ServiceTemplateEnrollment_no_truncate" BEFORE TRUNCATE ON "ServiceTemplateEnrollment"
   FOR EACH STATEMENT EXECUTE FUNCTION bundleen_service_template_enrollment_guard();
+
+-- A resident who leaves (membership no longer active) or moves to another home
+-- stops being enrolled for the old home.
+CREATE FUNCTION bundleen_cancel_enrollments_on_membership_change() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE "ServiceTemplateEnrollment" SET "status" = 'cancelled', "cancelledAt" = CURRENT_TIMESTAMP
+  WHERE "membershipId" = NEW."id" AND "status" = 'active'
+    AND (NEW."status" <> 'active' OR NEW."unitId" IS DISTINCT FROM "unitId");
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "CommunityMembership_cancel_service_enrollments" AFTER UPDATE OF "status", "unitId" ON "CommunityMembership"
+  FOR EACH ROW WHEN (OLD."status" IS DISTINCT FROM NEW."status" OR OLD."unitId" IS DISTINCT FROM NEW."unitId")
+  EXECUTE FUNCTION bundleen_cancel_enrollments_on_membership_change();

@@ -130,3 +130,14 @@ UPDATE "HoaServiceRequest" SET "awardedAt"=now() WHERE "id"='rv';
 INSERT INTO "ServiceAgreement"("id","requestId","bidId","communityId","providerUserId","awardedByUserId","amountCents","pricingBasis","scope","lockedHomeCount","updatedAt") VALUES ('aw','rv','bw','hoa','prov','mgr',50000,'total','s',1,now());
 COMMIT;
 SELECT expect_err('joining a whole-job agreement', format(:'join' || $q$('e5','aw','rv','hoa','u1','m1','res1','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'valid answers');
+-- Review follow-ups: a resident who leaves the HOA or moves home stops being enrolled.
+SELECT expect_ok('removing a membership cancels its enrollment', $q$UPDATE "CommunityMembership" SET "status"='removed' WHERE "id"='m1'$q$);
+SELECT expect_ok('the removed resident''s enrollment is cancelled with a time', $q$DO $d$ BEGIN
+  IF EXISTS (SELECT 1 FROM "ServiceTemplateEnrollment" WHERE "membershipId"='m1' AND ("status"<>'cancelled' OR "cancelledAt" IS NULL)) THEN RAISE EXCEPTION 'still active'; END IF;
+END $d$$q$);
+SELECT expect_ok('restored resident joins again', format($q$UPDATE "CommunityMembership" SET "status"='active' WHERE "id"='m1'; $q$ || :'join' || $q$('e6','a7','r7','hoa','u1','m1','res1','{"pool_size":"large","spa":"yes"}',%L)$q$, :hash2));
+INSERT INTO "CommunityUnit"("id","communityId","label","updatedAt") VALUES ('u3','hoa','Home 3',now());
+SELECT expect_ok('moving to another home cancels the old home''s enrollment', $q$UPDATE "CommunityMembership" SET "unitId"='u3' WHERE "id"='m1'; DO $d$ BEGIN
+  IF (SELECT "status" FROM "ServiceTemplateEnrollment" WHERE "id"='e6') <> 'cancelled' THEN RAISE EXCEPTION 'still active'; END IF;
+END $d$$q$);
+SELECT expect_err('truncate gives the real reason', $q$TRUNCATE "ServiceTemplateEnrollment"$q$, 'never deleted');

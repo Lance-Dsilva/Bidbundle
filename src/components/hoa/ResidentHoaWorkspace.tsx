@@ -16,7 +16,8 @@ import { compareBidQuotes } from "@/lib/bid-pricing";
 import type { BidSummary, ResidentHoaHub, VisitSummary } from "@/lib/hoa-types";
 import { serviceCategoryLabel } from "@/lib/service-categories";
 import { PoolBidComparison } from "@/components/hoa/PoolBidComparison";
-import { SERVICE_ENROLLMENT_STATUSES, ServiceEnrollmentCard } from "@/components/hoa/ServiceEnrollmentCard";
+import { ServiceEnrollmentCard } from "@/components/hoa/ServiceEnrollmentCard";
+import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 import { POOL_TIER_LABELS, isPoolTier, type PoolTier } from "@/lib/pool-bid-template";
 import type { HoaRequestSummary } from "@/lib/hoa-types";
 

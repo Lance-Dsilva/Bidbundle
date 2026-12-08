@@ -11,17 +11,19 @@ export type ServiceEnrollmentClientView = {
   questions: Array<{ key: string; label: string; answers: Array<{ key: string; label: string }> }>;
   homesJoined: number;
   joined: boolean;
+  joinedByYou: boolean;
   joinedAt: string | null;
   answers: Record<string, string> | null;
   quote: ResidentQuote;
-  startingPrice: boolean;
+  quotedAnswers: Record<string, string>;
 };
-
-/** Request statuses after a provider is picked, when residents can join (#122). */
-export const SERVICE_ENROLLMENT_STATUSES = ["awarded", "scheduled", "in_progress"];
 
 function money(cents: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+}
+
+function sameAnswers(view: ServiceEnrollmentClientView, a: Record<string, string>, b: Record<string, string>) {
+  return view.questions.every((question) => a[question.key] !== undefined && a[question.key] === b[question.key]);
 }
 
 async function call(path: string, method: "GET" | "POST" | "DELETE", body?: unknown): Promise<ServiceEnrollmentClientView> {
@@ -39,7 +41,7 @@ async function call(path: string, method: "GET" | "POST" | "DELETE", body?: unkn
 
 /**
  * A resident answers the service's questions once, sees the all-in price for the
- * group size they would join, and joins or cancels. Nothing is charged here.
+ * group size they would join, and joins or leaves. Nothing is charged here.
  */
 export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
   const path = `/api/hoa/requests/${encodeURIComponent(requestId)}/service-enrollment`;
@@ -48,7 +50,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const quoteSeq = useRef(0);
 
   const load = useCallback(async () => {
@@ -65,13 +67,10 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
   useEffect(() => { void load(); }, [load]);
 
   const answered = view ? view.questions.every((question) => answers[question.key]) : false;
+  // Show a price only for the answers on screen, never a stale one.
+  const priced = view !== null && answered && sameAnswers(view, answers, view.quotedAnswers);
 
-  async function choose(questionKey: string, answerKey: string) {
-    if (!view || view.joined) return;
-    const next = { ...answers, [questionKey]: answerKey };
-    setAnswers(next);
-    setNotice(null);
-    if (!view.questions.every((question) => next[question.key])) return;
+  async function quote(next: Record<string, string>) {
     const seq = ++quoteSeq.current;
     try {
       const quoted = await call(path, "POST", { action: "quote", answers: next });
@@ -79,6 +78,14 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
     } catch (caught) {
       if (seq === quoteSeq.current) setError((caught as Error).message);
     }
+  }
+
+  function choose(questionKey: string, answerKey: string) {
+    if (!view || view.joined) return;
+    const next = { ...answers, [questionKey]: answerKey };
+    setAnswers(next);
+    setNotice(null);
+    if (view.questions.every((question) => next[question.key])) void quote(next);
   }
 
   async function act(run: () => Promise<ServiceEnrollmentClientView>, done: string) {
@@ -93,24 +100,19 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
     } catch (caught) {
       setError((caught as Error).message);
       // A 409 means the price or the group moved: show the current price.
-      if ((caught as { status?: number }).status === 409 && answered) {
-        await call(path, "POST", { action: "quote", answers }).then(setView, () => undefined);
-      }
+      if ((caught as { status?: number }).status === 409 && answered) await quote(answers);
     } finally {
       setBusy(false);
-      setConfirmCancel(false);
+      setConfirmLeave(false);
     }
   }
 
-  /** After cancelling, price the answers the resident still sees, not the cheapest ones. */
-  async function cancel() {
+  /** After leaving, price the answers the resident still sees, not the cheapest ones. */
+  async function leave() {
     const left = await call(path, "DELETE");
     const kept = left.answers ?? answers;
     if (!left.questions.every((question) => kept[question.key])) return left;
-    return call(path, "POST", { action: "quote", answers: kept }).then(
-      (quoted) => ({ ...quoted, answers: kept }),
-      () => ({ ...left, answers: null }),
-    );
+    return call(path, "POST", { action: "quote", answers: kept }).catch(() => left);
   }
 
   if (!view) {
@@ -119,9 +121,8 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
       : <p role="status" className="mt-3 text-xs text-[var(--muted)]">Loading your price…</p>;
   }
 
-  const { quote } = view;
-  const unit = PRICE_UNIT_LABELS[quote.priceUnit];
-  const showPrice = view.joined || answered;
+  const { quote: current } = view;
+  const unit = PRICE_UNIT_LABELS[current.priceUnit];
 
   return (
     <section aria-label="Join this service" className="mt-3 rounded-lg border p-3" style={{ borderColor: "var(--line)" }}>
@@ -140,7 +141,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
                   name={`${requestId}-${question.key}`}
                   value={answer.key}
                   checked={answers[question.key] === answer.key}
-                  onChange={() => void choose(question.key, answer.key)}
+                  onChange={() => choose(question.key, answer.key)}
                 />
                 {answer.label}
               </label>
@@ -149,42 +150,48 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
         </fieldset>
       ))}
 
-      {showPrice ? (
-        <div className="mt-3" aria-live="polite">
-          <p className="text-sm font-bold text-[var(--ink-900)]">
-            {money(quote.totalCents)} <span className="text-xs font-normal text-[var(--muted)]">{unit}, all-in</span>
-          </p>
-          <p className="text-xs text-[var(--muted)]">
-            Provider {money(quote.providerCents)} + Bundleen fee {money(quote.feeCents)}. Price for a group of {quote.homeCount} {quote.homeCount === 1 ? "home" : "homes"} ({quote.tierLabel}).
-          </p>
-          {quote.homeCount < MIN_GROUP_HOMES ? (
-            <p className="text-xs text-[var(--muted)]">Service starts now at the {quote.tierLabel} price.</p>
-          ) : null}
-          <p className="text-xs text-[var(--muted)]">Your price changes if the group moves to another size band.</p>
-        </div>
-      ) : (
-        <p className="mt-3 text-xs text-[var(--muted)]">Answer the questions to see your price.</p>
-      )}
+      <div className="mt-3" aria-live="polite">
+        {priced ? (
+          <>
+            <p className="text-sm font-bold text-[var(--ink-900)]">
+              {money(current.totalCents)} <span className="text-xs font-normal text-[var(--muted)]">{unit}, all-in</span>
+            </p>
+            <p className="text-xs text-[var(--muted)]">
+              Provider {money(current.providerCents)} + Bundleen fee {money(current.feeCents)}. Price for a group of {current.homeCount} {current.homeCount === 1 ? "home" : "homes"} ({current.tierLabel}).
+            </p>
+            {current.homeCount < MIN_GROUP_HOMES ? (
+              <p className="text-xs text-[var(--muted)]">Service starts now at the {current.tierLabel} price.</p>
+            ) : null}
+            <p className="text-xs text-[var(--muted)]">Your price changes if the group moves to another size band.</p>
+          </>
+        ) : answered ? (
+          <p className="text-xs text-[var(--muted)]">Updating your price…</p>
+        ) : (
+          <p className="text-xs text-[var(--muted)]">Answer the questions to see your price.</p>
+        )}
+      </div>
 
-      <p className="mt-2 text-xs font-semibold text-[var(--teal-800)]">Nothing is charged now. You can cancel any time.</p>
+      <p className="mt-2 text-xs font-semibold text-[var(--teal-800)]">Nothing is charged now. You can leave any time.</p>
 
       <div className="mt-3 flex flex-wrap gap-2">
-        {view.joined ? (
-          confirmCancel ? (
+        {view.joined && !view.joinedByYou ? (
+          <p className="text-xs text-[var(--muted)]">Another resident of your home joined. Only they can leave this service.</p>
+        ) : view.joined ? (
+          confirmLeave ? (
             <>
               <button type="button" className="min-h-11 rounded-xl bg-red-700 px-4 text-xs font-semibold text-white disabled:opacity-60" disabled={busy}
-                onClick={() => void act(cancel, "You left this service.")}>Yes, cancel</button>
+                onClick={() => void act(leave, "You left this service.")}>Yes, leave</button>
               <button type="button" className="min-h-11 rounded-xl border px-4 text-xs font-semibold" style={{ borderColor: "var(--line)" }} disabled={busy}
-                onClick={() => setConfirmCancel(false)}>Keep it</button>
+                onClick={() => setConfirmLeave(false)}>Stay in</button>
             </>
           ) : (
             <button type="button" className="min-h-11 rounded-xl border px-4 text-xs font-semibold text-[var(--muted)]" style={{ borderColor: "var(--line)" }} disabled={busy}
-              onClick={() => setConfirmCancel(true)}>Cancel</button>
+              onClick={() => setConfirmLeave(true)}>Leave this service</button>
           )
         ) : (
-          <button type="button" className="min-h-11 rounded-xl bg-[var(--teal-800)] px-4 text-xs font-semibold text-white disabled:opacity-60" disabled={busy || !answered}
-            onClick={() => void act(() => call(path, "POST", { action: "join", answers, expectedTotalCents: quote.totalCents }), "You joined. Nothing is charged now.")}>
-            {answered ? `Join at ${money(quote.totalCents)}` : "Join"}
+          <button type="button" className="min-h-11 rounded-xl bg-[var(--teal-800)] px-4 text-xs font-semibold text-white disabled:opacity-60" disabled={busy || !priced}
+            onClick={() => void act(() => call(path, "POST", { action: "join", answers, expectedTotalCents: current.totalCents }), "You joined. Nothing is charged now.")}>
+            {priced ? `Join at ${money(current.totalCents)}` : "Join"}
           </button>
         )}
       </div>
