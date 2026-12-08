@@ -20,6 +20,17 @@ it("posts integer basis points only, never a client amount or identity", async (
  const [url, options] = fetcher.mock.calls.find(([, options]) => options?.method === "POST")!;
  expect(url).toBe("/api/admin/communities/c1/revenue-share"); expect(JSON.parse(options.body)).toEqual({ action: "rate", rateBps: 175 });
 });
+it("warns when a stored share is above the 2% cap", async () => {
+ fetcher.mockImplementation(async () => Response.json({ ...view, rateBps: 500 }));
+ render(<HoaRevenueSharePanel communityId="c1" admin />);
+ expect(await screen.findByText("This share is above the 2% cap. Charges for this community are paused until it is lowered.")).toBeTruthy();
+});
+it("accepts exactly 2%", async () => {
+ render(<HoaRevenueSharePanel communityId="c1" admin />); await screen.findByLabelText("Association share (%)");
+ fireEvent.change(screen.getByLabelText("Association share (%)"), { target: { value: "2" } }); fireEvent.click(screen.getByText("Save share rate"));
+ await waitFor(() => expect(fetcher.mock.calls.some(([, options]) => options?.method === "POST")).toBe(true));
+ expect(JSON.parse(fetcher.mock.calls.find(([, options]) => options?.method === "POST")![1].body)).toEqual({ action: "rate", rateBps: 200 });
+});
 it("keeps the association share within the 2% cap before posting", async () => {
  render(<HoaRevenueSharePanel communityId="c1" admin />); await screen.findByLabelText("Association share (%)");
  fireEvent.change(screen.getByLabelText("Association share (%)"), { target: { value: "2.35" } }); fireEvent.submit(screen.getByText("Save share rate").closest("form")!);

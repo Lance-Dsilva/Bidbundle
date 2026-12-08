@@ -1,5 +1,6 @@
 "use client";
 
+import { MAX_HOA_SHARE_BPS } from "@/lib/fee-on-top-amounts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { HoaShareDashboard as Dashboard } from "@/lib/hoa-revenue-share-types";
@@ -57,14 +58,15 @@ function RevenueShareContent({ communityId, admin }: { communityId: string; admi
         <div><dt>Association share this month</dt><dd className="text-xl font-semibold">{dollars(data.monthEarnedCents)}</dd></div>
         <div><dt>Unpaid balance</dt><dd className="text-xl font-semibold">{dollars(data.availableCents)}</dd></div>
       </dl>
+      {data.rateBps > MAX_HOA_SHARE_BPS ? <p className="text-sm text-amber-800">This share is above the {MAX_HOA_SHARE_BPS / 100}% cap. Charges for this community are paused until it is lowered.</p> : null}
       <p className="text-sm">Share rate: {data.rateBps / 100}%. Refund adjustments reduce earnings. A negative balance carries forward against future earnings.</p>
       <p className="text-sm">Payout setup: {data.payoutStatus.replaceAll("_", " ")}</p>
       {data.payoutHoldReason ? <p role="status">Payouts are paused: {data.payoutHoldReason}</p> : null}
       <button type="button" className="bb-btn bb-btn-secondary min-h-11" disabled={busy} onClick={() => void act({ action: "connect" })}>Set up association payouts</button>
       <button type="button" className="bb-btn bb-btn-secondary min-h-11" disabled={busy} onClick={() => void act({ action: "refresh" })}>Refresh payout status</button>
       {admin ? <div className="grid gap-4 sm:grid-cols-2">
-        <form onSubmit={event => { event.preventDefault(); const bps = Math.round(Number(rate) * 100); if (!Number.isFinite(bps) || bps < 0 || bps > 200) { setError("Enter a share from 0% to 2%. It is paid from Bundleen’s fee."); return; } void act({ action: "rate", rateBps: bps }); }}>
-          <label className="block">Association share (%)<input className="bb-input mt-1 w-full" type="number" min="0" max="2" step="0.01" required value={rate} disabled={busy} onChange={event => setRate(event.target.value)} /></label>
+        <form onSubmit={event => { event.preventDefault(); const bps = Math.round(Number(rate) * 100); if (!Number.isFinite(bps) || bps < 0 || bps > MAX_HOA_SHARE_BPS) { setError(`Enter a share from 0% to ${MAX_HOA_SHARE_BPS / 100}%. It is paid from Bundleen’s fee.`); return; } void act({ action: "rate", rateBps: bps }); }}>
+          <label className="block">Association share (%)<input className="bb-input mt-1 w-full" type="number" min="0" max={MAX_HOA_SHARE_BPS / 100} step="0.01" required value={rate} disabled={busy} onChange={event => setRate(event.target.value)} /></label>
           <p className="text-sm">Applies only to new payments. Existing payment shares stay unchanged.</p>
           <button className="bb-btn bb-btn-secondary mt-2 min-h-11" disabled={busy}>Save share rate</button>
         </form>

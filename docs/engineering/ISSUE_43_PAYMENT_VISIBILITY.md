@@ -1,5 +1,8 @@
 # Issue 43 payment visibility handoff
 
+> **Superseded fee model (#137):** Bundleen's fee is now added on top of the provider's price, and the provider is paid in full. The HOA share is capped at 2% and paid from the fee. See `ISSUE_137.md`. The deducted-fee details below are historical.
+
+
 Sandbox visibility slice based on `7af6d2f`, isolated in `codex/issue-43-payment-visibility`.
 
 Resident history is scoped to the original payer, even after moving units. Provider history and SQL totals are scoped to the provider. Admin history requires a verified admin with an active matching non-staff grant; refund controls remain owner-only. Histories are bounded to 50 rows with an owned cursor. Stripe customer, card, intent and transfer identifiers are not serialized to the views.

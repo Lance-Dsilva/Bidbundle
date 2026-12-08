@@ -19,13 +19,16 @@ function currencyAmount(cents: number, currency: string): string {
   }).format(cents / 100);
 }
 
+/** Shown with every provider price so Bundleen's fee is never hidden (#137). Worded for any reader. */
+export const FEE_NOTE = "Provider’s price. Bundleen’s fee is added to each resident’s share and shown before anyone joins.";
+
 /** The stored whole-job price is authoritative; averages are display-only. */
 export function BidPrice({ bid, homeCount, totalOccurrences }: {
   bid: QuotePrice;
   homeCount?: number;
   totalOccurrences?: number;
 }) {
-  if (bid.priceLadder?.length && bid.pricingBasis === "per_home" && bid.perHomeCents != null) return <div className="space-y-1 text-xs"><p><strong>{currencyAmount(bid.perHomeCents, bid.currency)}</strong> per home for the full service term</p><p>{currencyAmount(bid.amountCents, bid.currency)} total for the locked enrolled homes. Provider-backed group price.</p></div>;
+  if (bid.priceLadder?.length && bid.pricingBasis === "per_home" && bid.perHomeCents != null) return <div className="space-y-1 text-xs"><p><strong>{currencyAmount(bid.perHomeCents, bid.currency)}</strong> per home for the full service term</p><p>{currencyAmount(bid.amountCents, bid.currency)} total for the locked enrolled homes. Provider-backed group price.</p><p>{FEE_NOTE}</p></div>;
   if (bid.pricingBasis !== "total") {
     return (
       <div className="space-y-1 text-xs" style={{ color: "var(--ink-700, #334e68)" }}>
@@ -41,13 +44,14 @@ export function BidPrice({ bid, homeCount, totalOccurrences }: {
     return <div className="space-y-1 text-xs" style={{ color: "var(--ink-700, #334e68)" }}>
       <p><strong>{currencyAmount(bid.amountCents, bid.currency)}</strong> whole-job term total ({bid.currency.toUpperCase()})</p>
       <p>Monthly prices vary by pool tier. See the tier comparison for each home&apos;s exact monthly and full-term price.</p>
+      <p>{FEE_NOTE}</p>
     </div>;
   }
   const breakdown = calculateQuoteBreakdown(bid.amountCents, homes, visits);
   return (
     <div className="space-y-1 text-xs" style={{ color: "var(--ink-700, #334e68)" }}>
       <p><strong>{currencyAmount(bid.amountCents, bid.currency)}</strong> whole-job total ({bid.currency.toUpperCase()})</p>
-      <p>Provider price. Residents pay this plus Bundleen’s fee, shown to them before they join.</p>
+      <p>{FEE_NOTE}</p>
       {breakdown.perHomeCents !== null ? (
         <p>≈ {currencyAmount(breakdown.perHomeCents, bid.currency)} per home for the full job</p>
       ) : null}

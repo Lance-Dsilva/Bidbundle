@@ -11,16 +11,18 @@ it("shows resident payment/refund and safe server receipt route without provider
   expect(screen.getByRole("link", { name: "View Stripe test receipt" }).getAttribute("href")).toBe("/api/hoa/payments/visit/receipt");
   expect(screen.queryByText(/Original platform fee/)).toBeNull();
   expect(screen.getByText("Service: $10.00 · Bundleen fee: $1.00")).toBeTruthy();
+  expect(screen.queryByText(/Transferred|Reversed|Your price|Provider price/)).toBeNull();
 });
 it("shows providers actual transferred and reversed amounts without exposing resident receipt", () => {
   render(<PaymentHistory history={{ payments: [payment], nextCursor: null }} audience="provider" baseHref="/earnings" />);
-  expect(screen.getByText(/Your price: \$10.00 · Bundleen fee paid by the resident: \$1.00 · Transferred: \$10.00 · Reversed: \$1.80/)).toBeTruthy();
+  expect(screen.getByText(/Your price: \$10.00 · Bundleen fee \(added to the resident’s charge\): \$1.00 · Transferred: \$10.00 · Reversed: \$1.80/)).toBeTruthy();
   expect(screen.queryByRole("link", { name: /receipt/i })).toBeNull();
 });
 it("links failed payments to recovery and keeps the admin request filter when paging", () => {
   const { rerender } = render(<PaymentHistory history={{ payments: [{ ...payment, status: "failed", receiptAvailable: false }], nextCursor: null }} audience="resident" baseHref="/billing" />);
   expect(screen.getByRole("link", { name: "Review payment" }).getAttribute("href")).toBe("/app/homeowner/billing/payments/visit");
   rerender(<PaymentHistory history={{ payments: [payment], nextCursor: "older visit" }} audience="admin" baseHref="/payments?requestId=request" />);
+  expect(screen.getByText(/Provider price: \$10.00 · Bundleen fee \(added to the resident’s charge\): \$1.00/)).toBeTruthy();
   expect(screen.getByRole("link", { name: "Older payments" }).getAttribute("href")).toBe("/payments?requestId=request&after=older%20visit");
 });
 

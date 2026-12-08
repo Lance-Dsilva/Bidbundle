@@ -84,5 +84,5 @@ it("renders a neutral dated SSR snapshot without promising enrollment or claimin
 
 it("says the prices are the provider's and that Bundleen's fee is shown before joining", () => {
   render(<PriceLadder tiers={tiers} joinedHomes={9} />);
-  expect(screen.getByText("Prices shown are the provider’s. Bundleen’s fee is added at checkout, and you’ll see the full amount before you join.")).toBeTruthy();
+  expect(screen.getByText("Prices shown are the provider’s. Bundleen’s fee is added to each charge and included in the maximum shown before joining.")).toBeTruthy();
 });
