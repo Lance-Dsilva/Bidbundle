@@ -28,7 +28,8 @@ type AudienceLandingProps = {
   benefits: Benefit[];
   story: { title: ReactNode; paragraphs: string[]; plannedTerms: string };
   steps: Step[];
-  questions: { question: string; answer: string }[];
+  /** An optional `link` renders after the answer, inside the same disclosure. */
+  questions: { question: string; answer: string; link?: Action }[];
   start: { title: ReactNode; body: string };
 };
 
@@ -152,7 +153,7 @@ export function AudienceLanding(props: AudienceLandingProps) {
 
         <section className="faq-section shell" aria-labelledby="faq-title">
           <div><p className="eyebrow">Before you begin</p><h2 id="faq-title">Questions,<br />{" "}answered.</h2></div>
-          <div className="faq-list">{props.questions.map(({ question, answer }) => <details key={question}><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p></details>)}</div>
+          <div className="faq-list">{props.questions.map(({ question, answer, link }) => <details key={question}><summary>{question}<span aria-hidden="true">+</span></summary><p>{answer}</p>{link && <p><Link className="quiet-link" href={link.href}>{link.label} <Arrow /></Link></p>}</details>)}</div>
         </section>
 
         <section className="start-section shell" id="start" aria-labelledby="start-title">

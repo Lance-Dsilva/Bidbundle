@@ -43,6 +43,7 @@ export default function HomePage() {
         { question: "Does the association pay to get started?", answer: "Bringing Bundleen to your HOA has no cost to the association. Residents pay for the services they choose, with any paid pilot terms shared before they commit." },
         { question: "Who selects the provider?", answer: "Bundleen collects quotes from licensed, insured local providers. Your community’s authorized manager reviews them before a provider is selected, and your HOA’s own approval requirements still apply." },
         { question: "What sets the residents’ price?", answer: "The provider quotes one price for each group size. Residents see one all-in monthly price, with no other fees. It drops when the group reaches the next size band." },
+        { question: "What do we bring to our board?", answer: "Our board packet has a one-page overview, the draft pilot agreement, a sample resident announcement, a sample insurance certificate and a note on the planned reserve share. The legal sections are drafts pending legal review.", link: { href: "/hoa/pilot", label: "Read the board packet" } },
       ]}
       start={{ title: <>Bring your<br />{" "}<em>community together.</em></>, body: "Start a conversation about your HOA’s residents and the services they need." }}
     />

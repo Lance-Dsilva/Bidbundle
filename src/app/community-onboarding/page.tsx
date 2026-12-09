@@ -18,6 +18,7 @@ export default function CommunityOnboardingPage() {
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">Bring Bundleen to your community</h1>
           <p className="mt-4 text-base leading-7 text-slate-600">Bundleen staff help set up communities and invite their managers. Tell us who to contact to start that conversation.</p>
           <p className="mt-3 text-sm leading-6 text-slate-600">You do not need to create a homeowner or provider account to express interest. This form does not create a community or grant manager access.</p>
+          <p className="mt-3 text-sm leading-6 text-slate-600">Taking this to your board first? <Link className="font-semibold text-emerald-800 underline underline-offset-4" href="/hoa/pilot">Read the board packet</Link> for the overview, draft pilot terms and a sample resident announcement.</p>
         </header>
         <CommunityInterestForm />
       </div>

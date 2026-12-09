@@ -176,14 +176,15 @@ describe("service catalog", () => {
 });
 
 describe("audience content and progressive rendering", () => {
-  it.each(AUDIENCES)("uses ordered service steps and native FAQ disclosures on the $name page", ({ Page }) => {
+  it.each(AUDIENCES)("uses ordered service steps and native FAQ disclosures on the $name page", ({ Page, name }) => {
     const { container } = render(<Page />);
     const process = section("how-it-works");
     const list = within(process).getByRole("list");
     expect(list.tagName).toBe("OL");
     expect(within(list).getAllByRole("listitem")).toHaveLength(4);
     const disclosures = [...container.querySelectorAll("details")];
-    expect(disclosures).toHaveLength(4);
+    // The HOA page adds a fifth question that links to the board packet (#123).
+    expect(disclosures).toHaveLength(name === "HOA" ? 5 : 4);
     for (const disclosure of disclosures) {
       expect(disclosure.querySelector("summary")?.textContent?.trim().length).toBeGreaterThan(5);
       expect(disclosure.querySelector("p")?.textContent?.trim().length).toBeGreaterThan(40);
@@ -378,5 +379,22 @@ describe("service catalog data", () => {
   it("points the hero link at the catalog on the HOA page", () => {
     render(<HomePage />);
     expect(screen.getByRole("link", { name: /See the services/ }).getAttribute("href")).toBe("#services");
+  });
+});
+
+describe("board packet link (#123)", () => {
+  it("links the HOA FAQ to the board packet page", () => {
+    const { container } = render(<HomePage />);
+    const faq = [...container.querySelectorAll("details")].find((item) => item.querySelector("summary")?.textContent?.includes("What do we bring to our board?"));
+    expect(faq, "Missing board packet FAQ").toBeDefined();
+    expect(within(faq!).getByRole("link", { name: /board packet/i })).toHaveAttribute("href", "/hoa/pilot");
+  });
+
+  it("keeps board packet links off the resident and provider FAQs", () => {
+    for (const Page of [ResidentsPage, ProvidersPage]) {
+      const { container } = render(<Page />);
+      expect(container.querySelector(".faq-list a")).toBeNull();
+      cleanup();
+    }
   });
 });
