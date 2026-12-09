@@ -43,3 +43,10 @@ Residents land on the community public page `/c/<communityToken>`. The choice li
 - `tests/announcement-kit.test.ts`, `tests/announcement-kit-server.test.ts`, `tests/announcement-kit-page.test.tsx` — 45 tests, failing before implementation (modules missing), passing after.
 - Wording rules mirror `tests/homepage.test.tsx`: no `\d+%`, `$\d` or star ratings, no banned phrases, no leftover `[` placeholders.
 - No schema or migration changes, no new dependencies (`qrcode` was already used by the request flyer).
+
+## Review follow-up
+
+- Resident text no longer says enrollment is open ("can now sign up", "is open to residents"). A community page can exist while this service is still gathering homes, closed or full, so the kit says Bundleen "is offering an optional program" and points to the page to see details and join when enrollment opens.
+- Dropped "the association does not share your contact details": HOA invitations use resident emails. The board packet's sample announcement still has that sentence and needs the same legal review.
+- "Terms are shared before you commit" became "You review the details and maximum price before you join", which is what enrollment shows today.
+- The schedule label falls back gracefully for a cadence the kit doesn't know yet, and labels `resident_choice` ("You choose how often") ahead of the gardener template (#155), so merging #155 does not break the type check.

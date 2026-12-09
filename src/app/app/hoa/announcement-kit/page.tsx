@@ -5,6 +5,7 @@ import { AnnouncementKit } from "@/components/hoa/AnnouncementKit";
 import { listManagedHoaCommunities } from "@/lib/server/amenity-auth";
 import { getAnnouncementKit } from "@/lib/server/announcement-kit";
 import { requireHoaManager } from "@/lib/server/auth";
+import { HoaWorkflowError } from "@/lib/server/hoa";
 import { SERVICE_TEMPLATES } from "@/lib/service-templates/catalog";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +29,14 @@ export default async function HoaAnnouncementKitPage({
   const params = await searchParams;
   const community = communities.find((entry) => entry.id === params.community) ?? communities[0];
   const service = SERVICE_TEMPLATES.find((entry) => entry.serviceKey === params.service) ?? SERVICE_TEMPLATES[0];
-  const result = await getAnnouncementKit(user, community.id, service.serviceKey);
+  let result: Awaited<ReturnType<typeof getAnnouncementKit>>;
+  try {
+    result = await getAnnouncementKit(user, community.id, service.serviceKey);
+  } catch (error) {
+    // Access can be revoked between listing the communities and reading the kit.
+    if (error instanceof HoaWorkflowError) redirect("/app/hoa/dashboard");
+    throw error;
+  }
   const href = (communityId: string, serviceKey: string) =>
     `/app/hoa/announcement-kit?community=${encodeURIComponent(communityId)}&service=${encodeURIComponent(serviceKey)}`;
 

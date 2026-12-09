@@ -67,6 +67,24 @@ describe("buildAnnouncementKit", () => {
     expect(kit.flyer.schedule).toBe("Weekly, year-round");
   });
 
+  it.each(Object.entries(parts))("the %s never claims enrollment is open or promises unsupported terms", (_name, text) => {
+    // A shared community page can exist while this service is still gathering
+    // homes, closed or full (review of #124), and HOA invitations use resident emails.
+    expect(text).not.toMatch(/can now|is open to|now open|contact details|shared before you commit/i);
+  });
+
+  it("explains that residents see the details and maximum price before joining", () => {
+    expect(kit.flyer.planned).toBe("Paying monthly after completed visits is planned. You review the details and maximum price before you join.");
+  });
+
+  it("still describes the schedule for a cadence it has no label for", () => {
+    const pool = SERVICE_TEMPLATES.find((entry) => entry.serviceKey === "pool_care")!;
+    const residentChoice = { ...pool, frequency: { ...pool.frequency, cadence: "resident_choice" } } as unknown as typeof pool;
+    const withTemplate = buildAnnouncementKit({ ...input, template: residentChoice });
+    expect(withTemplate.flyer.schedule).toBe("You choose how often, year-round");
+    expect(withTemplate.email.body).not.toContain("undefined");
+  });
+
   it("keeps the neighborhood post short", () => {
     expect(kit.post.length).toBeLessThanOrEqual(ANNOUNCEMENT_POST_MAX_LENGTH);
     const long = buildAnnouncementKit({ ...input, communityName: "A".repeat(120) });

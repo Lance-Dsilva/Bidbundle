@@ -19,7 +19,11 @@ export const ANNOUNCEMENT_COMMUNITY_NAME_MAX_LENGTH = 120;
 
 const NOT_A_VENDOR_CONTRACT = "optional resident program, not an HOA vendor contract";
 
-const CADENCE_LABELS: Record<ServiceTemplate["frequency"]["cadence"], string> = {
+// Keyed by string, not the cadence union, so a cadence added to the template
+// schema later (for example a resident-chosen frequency, #155) still builds a
+// kit instead of failing the type check or printing "undefined".
+const CADENCE_LABELS: Record<string, string> = {
+  resident_choice: "You choose how often",
   weekly: "Weekly",
   every_2_weeks: "Every two weeks",
   monthly: "Monthly",
@@ -74,7 +78,7 @@ function cleanUrl(value: string): string {
 function schedule(template: ServiceTemplate): string {
   const { cadence, season } = template.frequency;
   const when = season === "year_round" ? "year-round" : `${MONTHS[season.startMonth - 1]} through ${MONTHS[season.endMonth - 1]}`;
-  return `${CADENCE_LABELS[cadence]}, ${when}`;
+  return `${CADENCE_LABELS[cadence] ?? "Schedule set with your provider"}, ${when}`;
 }
 
 function sentenceList(items: readonly string[]): string {
@@ -82,8 +86,8 @@ function sentenceList(items: readonly string[]): string {
   return lower.length < 2 ? lower.join("") : `${lower.slice(0, -1).join(", ")} and ${lower.at(-1)}`;
 }
 
-export function buildAnnouncementKit(input: { communityName: string; serviceKey: string; signUpUrl: string }): AnnouncementKitContent {
-  const template = getServiceTemplate(input.serviceKey);
+export function buildAnnouncementKit(input: { communityName: string; serviceKey: string; signUpUrl: string; template?: ServiceTemplate }): AnnouncementKitContent {
+  const template = input.template ?? getServiceTemplate(input.serviceKey);
   if (!template) throw new Error(`Unknown service: ${input.serviceKey}`);
   const community = cleanCommunityName(input.communityName);
   const url = cleanUrl(input.signUpUrl);
@@ -93,14 +97,14 @@ export function buildAnnouncementKit(input: { communityName: string; serviceKey:
   const groupSizes = NEIGHBOR_TIERS.map((tier) => tier.maxHomes === null ? `${tier.minHomes}+ homes` : `${tier.minHomes}–${tier.maxHomes} homes`);
   const startsAt = `Service starts at ${MIN_GROUP_HOMES} homes.`;
   const groupPricing = `Neighbors who choose the same service are grouped. A licensed, insured local provider quotes one price for each group size: ${sentenceList(groupSizes)}. When the group reaches the next size band, the price drops for every home in it.`;
-  const planned = "Paying monthly after completed visits is planned. Terms are shared before you commit.";
+  const planned = "Paying monthly after completed visits is planned. You review the details and maximum price before you join.";
   const contact = `Questions go to Bundleen at ${ANNOUNCEMENT_SUPPORT_EMAIL}, not to the HOA or the management company.`;
 
   const email = {
     subject: `An optional ${serviceLower} program for ${community} residents`,
     body: [
       "Dear neighbors,",
-      `${community} residents can now sign up for ${serviceLower} through Bundleen. This is an ${NOT_A_VENDOR_CONTRACT}. The association is not hiring a provider, does not share your contact details, and does not handle billing or service questions. If you join, you sign up for your own service directly through Bundleen.`,
+      `Bundleen is offering an optional ${serviceLower} program to ${community} residents. This is an ${NOT_A_VENDOR_CONTRACT}. The association is not hiring a provider and does not handle billing or service questions. If you join, you sign up for your own service directly through Bundleen.`,
       `What each visit includes: ${sentenceList(template.scope)}. Schedule: ${schedule(template).toLowerCase()}.`,
       `How the group price works: ${groupPricing} ${startsAt}`,
       planned,
@@ -122,7 +126,7 @@ export function buildAnnouncementKit(input: { communityName: string; serviceKey:
     contact,
   };
 
-  const post = `${community} neighbors: ${serviceLower} through Bundleen is open to residents. It is an ${NOT_A_VENDOR_CONTRACT}. Neighbors who choose it are grouped; service starts at ${MIN_GROUP_HOMES} homes, and the price drops for every home when the group reaches the next size band. Details and sign-up: ${url}`;
+  const post = `${community} neighbors: Bundleen is offering an optional ${serviceLower} program to residents. It is an ${NOT_A_VENDOR_CONTRACT}. Neighbors who choose it are grouped; service starts at ${MIN_GROUP_HOMES} homes, and the price drops for every home when the group reaches the next size band. Details: ${url}`;
   if (post.length > ANNOUNCEMENT_POST_MAX_LENGTH) throw new Error("Neighborhood post is too long.");
 
   return { communityName: community, serviceKey: template.serviceKey, serviceName: service, signUpUrl: url, groupSizes, email, flyer, post };

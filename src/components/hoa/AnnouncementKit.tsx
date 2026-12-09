@@ -36,7 +36,7 @@ export function AnnouncementKit({ result }: Readonly<{ result: AnnouncementKitRe
         ) : (
           <p className="mt-2">
             Community sign-up pages are not turned on yet, so there is no link or QR code to give residents. Contact Bundleen support
-            and we will tell you when the kit is ready to send.
+            to ask when it will be available.
           </p>
         )}
       </div>
