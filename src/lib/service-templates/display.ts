@@ -62,6 +62,12 @@ export function snapshotDisplay(snapshot: unknown): ServiceTemplateDisplay | nul
   return parsed.success ? templateDisplay(parsed.data) : null;
 }
 
+/** "per month" / "per visit": next to an amount that is already per home. */
+export const PRICE_UNIT_SHORT_LABELS: Record<ServiceTemplate["priceUnit"], string> = {
+  per_home_per_month: "per month",
+  per_home_per_visit: "per visit",
+};
+
 export const PRICE_UNIT_LABELS: Record<ServiceTemplate["priceUnit"], string> = {
   per_home_per_month: "per home per month",
   per_home_per_visit: "per home per visit",

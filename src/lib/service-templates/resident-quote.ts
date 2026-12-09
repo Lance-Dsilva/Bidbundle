@@ -97,10 +97,11 @@ export type AnswerPrice = {
 };
 
 /**
- * What each answer adds to the resident's all-in price (#118 follow-up), shown
- * next to each choice. Each answer is priced with the resident's other answers as
- * chosen, through residentQuote, so Bundleen's fee and its minimum are included
- * and the figure is exactly the change the resident would see in the total.
+ * What each answer adds to the resident's all-in price over the question's base
+ * (first) answer (#118 follow-up), shown next to each choice. Each answer is priced
+ * with the resident's other answers as chosen, through residentQuote, so Bundleen's
+ * fee and its minimum are included. Switching between two non-base answers changes
+ * the total by the difference of their amounts.
  * A resident-chosen frequency adds no price per visit; its answers show the
  * monthly estimate at that frequency instead.
  */

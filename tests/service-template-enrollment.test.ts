@@ -180,11 +180,11 @@ describe("exact all-in quote from home details (#118)", () => {
       .toEqual([["3–5 homes", 23_100], ["6–9 homes", 21_450], ["10–19 homes", 19_250], ["20+ homes", 17_050]]);
   });
 
-  it("ignores saved answers the service does not offer and waits for a complete set", async () => {
+  it("ignores saved answers the service does not offer, and prices the rest at base", async () => {
     m.details.mockResolvedValue([{ detailKey: "pool_size", answerKey: "olympic" }, { detailKey: "spa", answerKey: "yes" }, { detailKey: "lot_size", answerKey: "over_8000_sqft" }]);
     const view = await getServiceEnrollment("resident-1", "request-1");
     expect(view.savedHomeDetails).toEqual({ spa: "yes" });
-    expect(view.quotedAnswers).toEqual({ pool_size: "standard", spa: "no" });
+    expect(view.quotedAnswers).toEqual({ pool_size: "standard", spa: "yes" });
   });
 
   it("never prefills a service detail, which is asked each time", async () => {
@@ -197,7 +197,8 @@ describe("exact all-in quote from home details (#118)", () => {
     m.details.mockResolvedValue([{ detailKey: "pool_size", answerKey: "large" }, { detailKey: "filter_type", answerKey: "sand" }]);
     const view = await getServiceEnrollment("resident-1", "request-1");
     expect(view.savedHomeDetails).toEqual({ pool_size: "large" });
-    expect(view.quotedAnswers).toEqual({ pool_size: "standard", filter_type: "cartridge" });
+    // The saved home detail is priced; the service detail stays at its base until answered.
+    expect(view.quotedAnswers).toEqual({ pool_size: "large", filter_type: "cartridge" });
   });
 
   it("records the fee settings it quoted with and saves the home details to the home", async () => {

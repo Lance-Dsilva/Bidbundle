@@ -214,8 +214,9 @@ describe("ServiceEnrollmentCard: price next to each answer (#118 follow-up)", ()
   it("shows what each option adds, all-in, and nothing on the base answer", async () => {
     fetchMock.mockResolvedValueOnce(ok(view({ answerPrices: prices })));
     render(<ServiceEnrollmentCard requestId="r1" />);
-    expect((await screen.findByLabelText(/^Large/)).closest("label")!.textContent).toBe("Large+ $27.50 per month");
-    expect(screen.getByLabelText(/^Yes/).closest("label")!.textContent).toBe("Yes+ $16.50 per month");
+    expect((await screen.findByLabelText(/^Large/)).closest("label")!.textContent).toBe("Large + $27.50 per month");
+    expect(screen.getByLabelText(/^Yes/).closest("label")!.textContent).toBe("Yes + $16.50 per month");
+    expect(screen.getByText("Amounts are what each choice adds over the first choice, all-in.")).toBeTruthy();
     expect(screen.getByLabelText(/^Standard/).closest("label")!.textContent).toBe("Standard");
   });
 
@@ -229,14 +230,29 @@ describe("ServiceEnrollmentCard: price next to each answer (#118 follow-up)", ()
     expect(await screen.findByText("+ $18.00 per month")).toBeTruthy();
   });
 
-  it("shows the monthly estimate next to each frequency of a per-visit service", async () => {
-    const frequency = { key: "frequency", label: "How often", kind: "service_detail" as const, answers: [{ key: "monthly", label: "Monthly" }, { key: "weekly", label: "Weekly" }] };
-    fetchMock.mockResolvedValueOnce(ok(view({
-      questions: [frequency], quote: { ...quote(4, 8_800), priceUnit: "per_home_per_visit" as const }, quotedAnswers: { frequency: "monthly" }, baseAnswers: { frequency: "monthly" },
-      answerPrices: { frequency: { monthly: { addsCents: 0, monthlyEstimateCents: 9_680 }, weekly: { addsCents: 0, monthlyEstimateCents: 41_947 } } },
-    })));
+  const frequency = { key: "frequency", label: "How often", kind: "service_detail" as const, answers: [{ key: "monthly", label: "Monthly" }, { key: "weekly", label: "Weekly" }] };
+  const lawn = { key: "lawn_size", label: "Lawn size", kind: "home_detail" as const, answers: [{ key: "none", label: "No lawn" }, { key: "large", label: "Large" }] };
+  const gardenerView = (over: Partial<ServiceEnrollmentClientView>) => view({
+    questions: [frequency, lawn], quote: { ...quote(4, 8_800), priceUnit: "per_home_per_visit" as const },
+    quotedAnswers: { frequency: "monthly", lawn_size: "large" }, baseAnswers: { frequency: "monthly", lawn_size: "none" },
+    answerPrices: {
+      frequency: { monthly: { addsCents: 0, monthlyEstimateCents: 9_680 }, weekly: { addsCents: 0, monthlyEstimateCents: 41_947 } },
+      lawn_size: { none: { addsCents: 0 }, large: { addsCents: 2_200 } },
+    },
+    ...over,
+  });
+
+  it("shows the monthly estimate next to each frequency once the home is fully answered", async () => {
+    fetchMock.mockResolvedValueOnce(ok(gardenerView({ answers: { frequency: "monthly", lawn_size: "large" }, joined: true, joinedByYou: true })));
     render(<ServiceEnrollmentCard requestId="r1" />);
-    expect((await screen.findByLabelText(/^Weekly/)).closest("label")!.textContent).toBe("Weeklyabout $419.47 a month");
-    expect(screen.getByLabelText(/^Monthly/).closest("label")!.textContent).toBe("Monthlyabout $96.80 a month");
+    expect((await screen.findByLabelText(/^Weekly/)).closest("label")!.textContent).toBe("Weekly about $419.47 a month");
+    expect(screen.getByLabelText(/^Monthly/).closest("label")!.textContent).toBe("Monthly about $96.80 a month");
+  });
+
+  it("never shows a monthly estimate for a home that is not answered yet, but shows per-visit amounts", async () => {
+    fetchMock.mockResolvedValueOnce(ok(gardenerView({ savedHomeDetails: { lawn_size: "large" } })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    expect((await screen.findByLabelText(/^Large/)).closest("label")!.textContent).toBe("Large + $22.00 per visit");
+    expect(screen.queryByText(/a month/)).toBeNull();
   });
 });

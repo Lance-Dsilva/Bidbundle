@@ -126,9 +126,9 @@ function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown, 
     : currentFees ?? feeConfig();
   const saved = (mine?.answers as Record<string, string> | undefined) ?? null;
   const savedHomeDetails = savedHomeDetailsFor(template, loaded.homeDetails);
-  // Priced up front when the home's saved details answer every question.
-  const prefilled = template.priceQuestions.every((question) => savedHomeDetails[question.key]) ? savedHomeDetails : null;
-  const quotedAnswers = answersInput !== undefined ? parseAnswers(template, answersInput) : saved ?? prefilled ?? baselineAnswers(template);
+  // Before the resident answers: the home's saved details, base answers for the rest,
+  // so the card can show amounts for the details already on screen.
+  const quotedAnswers = answersInput !== undefined ? parseAnswers(template, answersInput) : saved ?? { ...baselineAnswers(template), ...savedHomeDetails };
   // A home not yet joined is priced as one more home in the group.
   const homeCount = mine ? homesJoined : homesJoined + 1;
   return {

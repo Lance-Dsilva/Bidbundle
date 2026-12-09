@@ -60,7 +60,10 @@ Stacked on #153 (#122 part 2: residents join a standard service). Flag: `SERVICE
 
 Like a competitor's form, but all-in.
 - **What residents see:** each choice shows what it adds to the resident's price, for example "+ $27.50 per month" or "+ $11.00 per visit". A frequency choice for the gardener shows its monthly estimate instead, for example "about $419.47 a month".
-- **Calculation (`answerPrices`):** each answer is priced through `residentQuote` with the resident's other answers as chosen, so Bundleen's fee and its minimum are included and the amount is exactly the change in the total.
+- **Calculation (`answerPrices`):** the amount is what an answer adds over the question's first (base) answer, priced through `residentQuote` with the resident's other answers as chosen, so Bundleen's fee and its minimum are included. The card says "Amounts are what each choice adds over the first choice, all-in."
+- **Frequency estimates:** a frequency's monthly estimate is a whole price. It is shown only once every question is answered and priced.
+- **Saved details:** before the resident answers, the server prices the home's saved details with base answers for the rest, so amounts show at once.
+- **Request load:** each radio change sends one quote request; out-of-order replies are dropped (`quoteSeq`). There is no debounce; human click rates keep this small.
 - **Half-answered forms:** the card prices them with the base answer for the rest (`baseAnswers`). It hides the amounts whenever they were priced for answers other than the ones on screen.
 
 ## Not in this PR
