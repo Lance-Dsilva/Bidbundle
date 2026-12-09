@@ -27,6 +27,8 @@ export function providerPriceCents(
   if (unknown) throw new RangeError(`Unknown price question: ${unknown}`);
 
   let adjustmentCents = 0;
+  // One entry per non-baseline answer, in question order: the options a resident pays for.
+  const adjustments: Array<{ questionKey: string; answerKey: string; label: string; cents: number }> = [];
   for (const question of template.priceQuestions) {
     const answer = question.answers.find((option) => option.key === answers[question.key]);
     if (!answer) throw new RangeError(`Answer needed for: ${question.label}`);
@@ -34,6 +36,7 @@ export function providerPriceCents(
       const price = rateCard.adjustmentCents[question.key]?.[answer.key];
       if (!Number.isSafeInteger(price) || price < 0 || price > MAX_PRICE_CENTS) throw new RangeError("Rate card is missing a valid price for this answer");
       adjustmentCents += price;
+      adjustments.push({ questionKey: question.key, answerKey: answer.key, label: `${question.label}: ${answer.label}`, cents: price });
     }
   }
 
@@ -43,5 +46,5 @@ export function providerPriceCents(
   if (!Number.isSafeInteger(tierCents) || tierCents < 1 || tierCents > MAX_PRICE_CENTS) throw new RangeError("Rate card tier price is invalid");
   const providerCents = tierCents + adjustmentCents;
   if (!Number.isSafeInteger(providerCents) || providerCents > MAX_PRICE_CENTS) throw new RangeError("Price is too large");
-  return { serviceKey: template.serviceKey, tierKey: tier.key, tierCents, adjustmentCents, providerCents, priceUnit: template.priceUnit };
+  return { serviceKey: template.serviceKey, tierKey: tier.key, tierCents, adjustmentCents, adjustments, providerCents, priceUnit: template.priceUnit };
 }

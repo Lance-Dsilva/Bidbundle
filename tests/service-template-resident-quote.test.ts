@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getServiceTemplate } from "@/lib/service-templates/catalog";
-import { baselineAnswers, residentQuote } from "@/lib/service-templates/resident-quote";
+import { baselineAnswers, residentQuote, residentTierQuotes } from "@/lib/service-templates/resident-quote";
 import { parseRateCard } from "@/lib/service-templates/schema";
 
 const pool = getServiceTemplate("pool_care")!;
@@ -15,7 +15,11 @@ const basic = { pool_size: "standard", spa: "no" };
 describe("residentQuote (#122 part 2)", () => {
   it("adds Bundleen's fee on top of the provider price for the group size", () => {
     expect(residentQuote(pool, card, 4, basic, LAUNCH)).toEqual({
-      homeCount: 4, tierLabel: "3–5 homes", priceUnit: "per_home_per_month", providerCents: 17_000, feeCents: 1_700, totalCents: 18_700,
+      homeCount: 4, tierKey: "3_5", tierLabel: "3–5 homes", priceUnit: "per_home_per_month", providerCents: 17_000, feeCents: 1_700, totalCents: 18_700,
+      lines: [
+        { kind: "tier", label: "Provider price for 3–5 homes", cents: 17_000 },
+        { kind: "fee", label: "Bundleen fee", cents: 1_700 },
+      ],
     });
   });
 
@@ -44,5 +48,44 @@ describe("residentQuote (#122 part 2)", () => {
 
   it("gives the cheapest home's answers for a starting price", () => {
     expect(baselineAnswers(pool)).toEqual(basic);
+  });
+});
+
+describe("exact all-in quote (#118)", () => {
+  const large = { pool_size: "large", spa: "yes" };
+
+  it("itemises the provider tier price, each option and Bundleen's fee, and the lines add up to the total", () => {
+    const quote = residentQuote(pool, card, 7, large, LAUNCH);
+    expect(quote.lines).toEqual([
+      { kind: "tier", label: "Provider price for 6–9 homes", cents: 15_500 },
+      { kind: "option", label: "Pool size: Large", cents: 2_500 },
+      { kind: "option", label: "Attached spa: Yes", cents: 1_500 },
+      { kind: "fee", label: "Bundleen fee", cents: 1_950 },
+    ]);
+    expect(quote.lines.reduce((sum, line) => sum + line.cents, 0)).toBe(quote.totalCents);
+    expect(quote.totalCents).toBe(21_450);
+  });
+
+  it("leaves out baseline answers, which add nothing", () => {
+    expect(residentQuote(pool, card, 7, basic, LAUNCH).lines.map((line) => line.kind)).toEqual(["tier", "fee"]);
+  });
+
+  it("prices the same home at every group size, using the same calculation as the current quote", () => {
+    const tiers = residentTierQuotes(pool, card, large, LAUNCH);
+    expect(tiers.map(({ tierKey, tierLabel, minHomes, providerCents, feeCents, totalCents }) => ({ tierKey, tierLabel, minHomes, providerCents, feeCents, totalCents }))).toEqual([
+      { tierKey: "3_5", tierLabel: "3–5 homes", minHomes: 3, providerCents: 21_000, feeCents: 2_100, totalCents: 23_100 },
+      { tierKey: "6_9", tierLabel: "6–9 homes", minHomes: 6, providerCents: 19_500, feeCents: 1_950, totalCents: 21_450 },
+      { tierKey: "10_19", tierLabel: "10–19 homes", minHomes: 10, providerCents: 17_500, feeCents: 1_750, totalCents: 19_250 },
+      { tierKey: "20_plus", tierLabel: "20+ homes", minHomes: 20, providerCents: 15_500, feeCents: 1_550, totalCents: 17_050 },
+    ]);
+    for (const tier of tiers) {
+      const { homeCount: _homes, ...same } = residentQuote(pool, card, tier.minHomes, large, LAUNCH);
+      expect(tier).toMatchObject(same);
+    }
+  });
+
+  it("applies the $2 minimum fee at every tier", () => {
+    const cheap = parseRateCard(pool, { serviceKey: "pool_care", tierCents: { "3_5": 1_500, "6_9": 1_200, "10_19": 1_000, "20_plus": 900 }, adjustmentCents: { pool_size: { large: 0 }, spa: { yes: 0 } } });
+    expect(residentTierQuotes(pool, cheap, basic, LAUNCH).map((tier) => tier.feeCents)).toEqual([200, 200, 200, 200]);
   });
 });

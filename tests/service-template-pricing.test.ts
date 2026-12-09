@@ -27,7 +27,7 @@ describe("neighborTierFor", () => {
 describe("providerPriceCents (#121)", () => {
   it("is the tier price for a standard home", () => {
     expect(providerPriceCents(pool, rateCard, 4, basic)).toEqual({
-      serviceKey: "pool_care", tierKey: "3_5", tierCents: 17_000, adjustmentCents: 0, providerCents: 17_000, priceUnit: "per_home_per_month",
+      serviceKey: "pool_care", tierKey: "3_5", tierCents: 17_000, adjustmentCents: 0, adjustments: [], providerCents: 17_000, priceUnit: "per_home_per_month",
     });
   });
 

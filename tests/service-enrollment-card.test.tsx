@@ -4,16 +4,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ServiceEnrollmentCard, type ServiceEnrollmentClientView } from "@/components/hoa/ServiceEnrollmentCard";
 
 const questions = [
-  { key: "pool_size", label: "Pool size", answers: [{ key: "standard", label: "Standard" }, { key: "large", label: "Large" }] },
-  { key: "spa", label: "Attached spa", answers: [{ key: "no", label: "No" }, { key: "yes", label: "Yes" }] },
+  { key: "pool_size", label: "Pool size", kind: "home_detail" as const, answers: [{ key: "standard", label: "Standard" }, { key: "large", label: "Large" }] },
+  { key: "spa", label: "Attached spa", kind: "home_detail" as const, answers: [{ key: "no", label: "No" }, { key: "yes", label: "Yes" }] },
 ];
-const quote = (homeCount: number, providerCents: number) => ({
-  homeCount, tierLabel: "3–5 homes", priceUnit: "per_home_per_month" as const, providerCents, feeCents: Math.max(200, Math.round(providerCents / 10)),
-  totalCents: providerCents + Math.max(200, Math.round(providerCents / 10)),
-});
+const quote = (homeCount: number, providerCents: number) => {
+  const feeCents = Math.max(200, Math.round(providerCents / 10));
+  return {
+    homeCount, tierKey: "3_5" as const, tierLabel: "3–5 homes", priceUnit: "per_home_per_month" as const, providerCents, feeCents, totalCents: providerCents + feeCents,
+    lines: [{ kind: "tier" as const, label: "Provider price for 3–5 homes", cents: providerCents }, { kind: "fee" as const, label: "Bundleen fee", cents: feeCents }],
+  };
+};
 const view = (over: Partial<ServiceEnrollmentClientView> = {}): ServiceEnrollmentClientView => ({
   requestId: "r1", questions, homesJoined: 3, joined: false, joinedByYou: false, joinedAt: null, answers: null,
-  quote: quote(4, 17_000), quotedAnswers: { pool_size: "standard", spa: "no" }, ...over,
+  quote: quote(4, 17_000), quotedAnswers: { pool_size: "standard", spa: "no" }, tiers: [], savedHomeDetails: {}, ...over,
 });
 const ok = (enrollment: ServiceEnrollmentClientView) => new Response(JSON.stringify({ enrollment }), { status: 200 });
 const fail = (status: number, error: string) => new Response(JSON.stringify({ error }), { status });
@@ -44,7 +47,9 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
       .mockResolvedValueOnce(ok(view({ joined: true, joinedByYou: true, homesJoined: 4, answers: large, quote: quote(4, 19_500), quotedAnswers: large })));
     render(<ServiceEnrollmentCard requestId="r1" />);
     await answerLarge();
-    expect(await screen.findByText(/Provider \$195\.00 \+ Bundleen fee \$19\.50/)).toBeTruthy();
+    const breakdown = await screen.findByRole("list", { name: "Price breakdown" });
+    expect(breakdown.textContent).toContain("Provider price for 3–5 homes$195.00");
+    expect(breakdown.textContent).toContain("Bundleen fee+ $19.50");
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ action: "quote", answers: large });
     fireEvent.click(screen.getByRole("button", { name: "Join at $214.50" }));
     expect(await screen.findByText("You joined. Nothing is charged now.")).toBeTruthy();
@@ -79,7 +84,7 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
     expect(await screen.findByText("Another resident of your home joined. Only they can leave this service.")).toBeTruthy();
     expect((screen.getByLabelText("Standard") as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText("Yes") as HTMLInputElement).checked).toBe(true);
-    expect(screen.getByText(/Provider \$185\.00/)).toBeTruthy();
+    expect(screen.getByRole("list", { name: "Price breakdown" }).textContent).toContain("$185.00");
   });
 
   it("tells a co-resident their home joined, with no leave button", async () => {
@@ -101,7 +106,7 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
       .mockResolvedValueOnce(ok(view()))
       .mockResolvedValueOnce(ok(view({ quote: quote(4, 19_500), quotedAnswers: large })))
       .mockResolvedValueOnce(fail(409, "The price changed while you were deciding. Review the new price and join again."))
-      .mockResolvedValueOnce(ok(view({ homesJoined: 6, quote: { ...quote(7, 18_000), tierLabel: "6–9 homes" }, quotedAnswers: large })));
+      .mockResolvedValueOnce(ok(view({ homesJoined: 6, quote: { ...quote(7, 18_000), tierKey: "6_9" as const, tierLabel: "6–9 homes" }, quotedAnswers: large })));
     render(<ServiceEnrollmentCard requestId="r1" />);
     await answerLarge();
     fireEvent.click(await screen.findByRole("button", { name: "Join at $214.50" }));
@@ -129,5 +134,48 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
     fetchMock.mockResolvedValueOnce(fail(403, "Only active HOA residents can do this."));
     render(<ServiceEnrollmentCard requestId="r1" />);
     expect((await screen.findByRole("alert")).textContent).toBe("Only active HOA residents can do this.");
+  });
+});
+
+describe("ServiceEnrollmentCard (#118)", () => {
+  const ladder = [["3_5", "3–5 homes", 23_100], ["6_9", "6–9 homes", 21_450], ["10_19", "10–19 homes", 19_250], ["20_plus", "20+ homes", 17_050]] as const;
+  const tiers = ladder.map(([tierKey, tierLabel, totalCents], i) => ({ ...quote(4, 0), tierKey, tierLabel, totalCents, minHomes: [3, 6, 10, 20][i], maxHomes: [5, 9, 19, null][i] }))
+    .map(({ homeCount: _h, ...tier }) => tier);
+  const saved = { pool_size: "large", spa: "yes" };
+  const savedQuote = { ...quote(4, 21_000), lines: [
+    { kind: "tier" as const, label: "Provider price for 3–5 homes", cents: 17_000 },
+    { kind: "option" as const, label: "Pool size: Large", cents: 2_500 },
+    { kind: "option" as const, label: "Attached spa: Yes", cents: 1_500 },
+    { kind: "fee" as const, label: "Bundleen fee", cents: 2_100 },
+  ] };
+
+  it("starts from the home's saved details and prices them straight away, with every option itemised", async () => {
+    fetchMock.mockResolvedValueOnce(ok(view({ savedHomeDetails: saved, quotedAnswers: saved, quote: savedQuote, tiers })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    expect(await screen.findByRole("button", { name: "Join at $231.00" })).toBeTruthy();
+    expect((screen.getByLabelText("Large") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Yes") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getAllByText("Saved for your home.")).toHaveLength(2);
+    const items = screen.getAllByRole("listitem").filter((item) => item.closest("ul")?.getAttribute("aria-label") === "Price breakdown").map((item) => item.textContent);
+    expect(items).toEqual(["Provider price for 3–5 homes$170.00", "Pool size: Large+ $25.00", "Attached spa: Yes+ $15.00", "Bundleen fee+ $21.00"]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the price at every group size and marks the current one", async () => {
+    fetchMock.mockResolvedValueOnce(ok(view({ savedHomeDetails: saved, quotedAnswers: saved, quote: savedQuote, tiers })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    const list = await screen.findByRole("list", { name: "Your price at each group size" });
+    const rows = [...list.querySelectorAll("li")];
+    expect(rows.map((row) => row.textContent)).toEqual(["3–5 homes (now)$231.00", "6–9 homes$214.50", "10–19 homes$192.50", "20+ homes$170.50"]);
+    expect(rows.map((row) => row.getAttribute("aria-current"))).toEqual(["true", null, null, null]);
+  });
+
+  it("drops the saved note when the resident changes a detail", async () => {
+    fetchMock.mockResolvedValueOnce(ok(view({ savedHomeDetails: saved, quotedAnswers: saved, quote: savedQuote, tiers })))
+      .mockResolvedValueOnce(ok(view({ savedHomeDetails: saved, quotedAnswers: { pool_size: "standard", spa: "yes" }, quote: quote(4, 18_500), tiers })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    fireEvent.click(await screen.findByLabelText("Standard"));
+    expect(screen.getAllByText("Saved for your home.")).toHaveLength(1);
+    expect(await screen.findByRole("button", { name: "Join at $203.50" })).toBeTruthy();
   });
 });
