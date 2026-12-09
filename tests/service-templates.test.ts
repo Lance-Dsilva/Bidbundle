@@ -233,3 +233,9 @@ describe("per-visit pricing with a resident-chosen frequency (owner decision 202
     expect(serviceTemplateSchema.safeParse({ ...gardener(), alsoMatches: ["landscaping", "landscaping"] }).success).toBe(false);
   });
 });
+
+it("lists every question's base answer first, so 'over the first choice' holds (#118)", () => {
+  const template = structuredClone(getServiceTemplate("pool_care")!);
+  template.priceQuestions[0].answers.reverse();
+  expect(serviceTemplateSchema.safeParse(template).success).toBe(false);
+});

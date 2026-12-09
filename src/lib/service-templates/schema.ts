@@ -48,6 +48,8 @@ const priceQuestionSchema = z.strictObject({
   if (question.answers.filter((answer) => answer.baseline).length !== 1) {
     ctx.addIssue({ code: "custom", message: "Each question needs exactly one baseline answer" });
   }
+  // Residents see amounts "over the first choice" (#118), so the base answer comes first.
+  if (!question.answers[0]?.baseline) ctx.addIssue({ code: "custom", message: "The baseline answer must be listed first" });
 });
 
 /**

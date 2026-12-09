@@ -158,6 +158,9 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
         {view.homesJoined === 1 ? "1 home has" : `${view.homesJoined} homes have`} joined so far.
       </p>
 
+      {onScreen && Object.values(view.answerPrices).some((byAnswer) => Object.values(byAnswer).some((price) => price.addsCents > 0)) ? (
+        <p className="mt-1 text-xs text-[var(--muted)]">Amounts are what each choice adds over the first choice, all-in.</p>
+      ) : null}
       {view.questions.map((question) => {
         const savedNote = !view.joined && question.kind === "home_detail" && answers[question.key] !== undefined && answers[question.key] === view.savedHomeDetails[question.key];
         const noteId = `${requestId}-${question.key}-saved`;
@@ -187,9 +190,6 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
         </fieldset>
         );
       })}
-      {onScreen && Object.values(view.answerPrices).some((byAnswer) => Object.values(byAnswer).some((price) => price.addsCents > 0)) ? (
-        <p className="mt-1 text-xs text-[var(--muted)]">Amounts are what each choice adds over the first choice, all-in.</p>
-      ) : null}
 
       <div className="mt-3" aria-live="polite">
         {priced ? (
