@@ -17,6 +17,7 @@ const nextConfig = {
     "/api/board/requests/*/rounds/*/minutes": ["./src/assets/fonts/board-minutes/**/*"],
     "/api/hoa/communities/*/revenue-share/statements/*": ["./src/assets/fonts/board-minutes/**/*"],
     "/api/admin/communities/*/revenue-share/statements/*": ["./src/assets/fonts/board-minutes/**/*"],
+    "/hoa/pilot/board-packet.pdf": ["./src/assets/fonts/board-minutes/**/*"],
   },
 };
 
