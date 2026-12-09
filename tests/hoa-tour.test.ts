@@ -72,8 +72,35 @@ describe("HOA tour (/test)", () => {
     byId("join-pool").click();
     expect(text("tier-status")).toBe("8 homes joined. 2 more homes to lower the price to $148.50/month.");
     expect(text("join-pool-status")).toMatch(/cancel any time/i);
+    expect(text("active")).toContain("8 homes · $170.50/month all-in");
     byId("cancel-pool").click();
     expect(text("tier-status")).toBe("7 homes joined. 3 more homes to lower the price to $148.50/month.");
+    expect(text("join-pool-status")).toMatch(/pay only for visits already completed/);
+  });
+
+  it("updates the gathering service when a resident joins it", () => {
+    const { byId, text } = openTour();
+    expect(text("gathering")).toContain("2 of 3 homes needed to start");
+    byId("join-gardener").click();
+    expect(byId("join-gardener").getAttribute("aria-pressed")).toBe("true");
+    expect(byId("join-gardener").textContent).toBe("Join");
+    expect(text("gathering")).toContain("3 of 3 homes joined, ready to start");
+    byId("start").click();
+    byId("askServices").click();
+    expect(text("reply")).toContain("The gardener has 3 of 3 homes and is ready to start.");
+    expect(text("reply")).toContain("3 services are coming soon.");
+    byId("join-gardener").click();
+    expect(text("gathering")).toContain("2 of 3 homes needed to start");
+  });
+
+  it("toggles interest without changing the button label", () => {
+    const { document } = openTour();
+    const button = document.querySelector<HTMLButtonElement>("#coming-soon .interest")!;
+    button.click();
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(button.textContent).toBe("I’m interested");
+    button.click();
+    expect(button.getAttribute("aria-pressed")).toBe("false");
   });
 
   it("shows join any time, cancel any time and the 48-hour report, labelled as the planned pilot", () => {
