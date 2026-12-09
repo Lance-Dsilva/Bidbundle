@@ -50,5 +50,5 @@ Stacked on #154 (#118). The template format is from #121, the saved home details
 
 - **Price per answer on the card:** showing "+$" next to each answer is the next PR.
 - **Special instructions:** the notes field ("don't cut the roses") comes later with the privacy handling in #142.
-- **Front yards:** whether an HOA maintains front yards (#128's last criterion) is asked of the HOA when the request is opened. Not built yet.
+- **Front yards:** dropped (owner decision, 2026-12-08: keep it simple). The HOA is not asked whether it maintains front yards, and #128's last criterion no longer applies. A resident answers "Beds to weed" (none, front, back, or both) for their own home.
 - **Other wave 1 services:** pest control and mosquito control follow when the owner sets their questions.
