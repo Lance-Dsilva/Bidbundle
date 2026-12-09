@@ -29,10 +29,11 @@ export function providerPriceCents(
   let adjustmentCents = 0;
   // One entry per non-baseline answer, in question order: the options a resident pays for.
   const adjustments: Array<{ questionKey: string; answerKey: string; label: string; cents: number }> = [];
+  const priced = new Set(pricedQuestions(template).map((question) => question.key));
   for (const question of template.priceQuestions) {
     const answer = question.answers.find((option) => option.key === answers[question.key]);
     if (!answer) throw new RangeError(`Answer needed for: ${question.label}`);
-    if (!pricedQuestions(template).includes(question)) continue;
+    if (!priced.has(question.key)) continue;
     if (!answer.baseline) {
       const price = rateCard.adjustmentCents[question.key]?.[answer.key];
       if (!Number.isSafeInteger(price) || price < 0 || price > MAX_PRICE_CENTS) throw new RangeError("Rate card is missing a valid price for this answer");

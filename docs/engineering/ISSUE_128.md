@@ -37,7 +37,7 @@ Stacked on #154 (#118). The template format is from #121, the saved home details
   - ask a `service_detail` question keyed `frequency` whose answers are cadences with their shared labels (`CADENCE_ANSWERS`), least frequent first.
 
   `pricedQuestions()` leaves that question out of rate cards, prices and displays. A fixed-cadence template may not ask `frequency`.
-- `alsoMatches` names other provider trades that see and bid on the service. `requestTradeCategories()` is used by the provider feed, new-request notices and bid submission.
+- `alsoMatches` names other provider trades that see and bid on the service. They are read from the request's frozen template, or from the catalog before the request has one. Admin vendor sourcing and outreach (`vendor-sourcing.ts`, `vendor-outreach.ts`) still match on the request's own category only, so outreach for a gardener request reaches lawn-care vendors. `requestTradeCategories()` is used by the provider feed, new-request notices and bid submission.
 - `cadenceLabel` reads "Each home chooses: monthly, every 2 weeks (biweekly) or weekly, year-round".
 - Each sign-up's answers record its frequency, ready for scheduling (#138).
 

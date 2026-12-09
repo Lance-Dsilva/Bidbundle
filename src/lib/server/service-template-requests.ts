@@ -111,11 +111,20 @@ export function rateCardSummary(template: ServiceTemplate, rateCard: RateCard): 
 /**
  * Provider trades that see and may bid on a request: its own category plus any
  * other trades its standard service names (#128: the gardener reaches lawn care
- * and landscaping providers). Follows the current catalog, like provider matching.
+ * and landscaping providers). Read from the request's frozen template when there
+ * is one, so a later catalog change never locks out a provider who already bid;
+ * the catalog is used only before the snapshot exists (when the request opens).
  */
-export function requestTradeCategories(request: { category: string; serviceTemplateKey?: string | null }): ServiceCategory[] {
+export function requestTradeCategories(request: { category: string; serviceTemplateKey?: string | null; serviceTemplateSnapshot?: unknown }): ServiceCategory[] {
   const own = normalizeServiceCategory(request.category);
-  const extra = request.serviceTemplateKey ? getServiceTemplate(request.serviceTemplateKey)?.alsoMatches ?? [] : [];
+  const frozen = request.serviceTemplateSnapshot && typeof request.serviceTemplateSnapshot === "object"
+    ? (request.serviceTemplateSnapshot as { alsoMatches?: unknown }).alsoMatches
+    : undefined;
+  const named = Array.isArray(frozen) ? frozen : request.serviceTemplateKey ? getServiceTemplate(request.serviceTemplateKey)?.alsoMatches ?? [] : [];
+  const extra = named.flatMap((value) => {
+    const category = typeof value === "string" ? normalizeServiceCategory(value) : null;
+    return category ? [category] : [];
+  });
   return [...new Set([...(own ? [own] : []), ...extra])];
 }
 

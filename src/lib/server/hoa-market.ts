@@ -1445,7 +1445,8 @@ function approximateDistanceMi(
 }
 
 /** Resolves the same provider eligibility rules used by the marketplace feed. */
-async function eligibleProviderIntentsForRequest(input: {
+/** Exported for tests: which providers are told about a newly open request. */
+export async function eligibleProviderIntentsForRequest(input: {
   requestId: string;
   communityId: string;
   communityName: string;

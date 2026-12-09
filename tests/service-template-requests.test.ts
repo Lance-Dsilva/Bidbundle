@@ -134,5 +134,8 @@ describe("requestTradeCategories (#128)", () => {
     expect(requestTradeCategories({ category: "lawn", serviceTemplateKey: "gardener" })).toEqual(["lawn", "landscaping"]);
     expect(requestTradeCategories({ category: "pool_care", serviceTemplateKey: "pool_care" })).toEqual(["pool_care"]);
     expect(requestTradeCategories({ category: "cleaning", serviceTemplateKey: null })).toEqual(["cleaning"]);
+    // The request's frozen template decides, not today's catalog.
+    expect(requestTradeCategories({ category: "lawn", serviceTemplateKey: "gardener", serviceTemplateSnapshot: { alsoMatches: [] } })).toEqual(["lawn"]);
+    expect(requestTradeCategories({ category: "lawn", serviceTemplateKey: "gardener", serviceTemplateSnapshot: { alsoMatches: ["landscaping", "not a trade"] } })).toEqual(["lawn", "landscaping"]);
   });
 });
