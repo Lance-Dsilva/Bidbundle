@@ -162,6 +162,9 @@ describe("service catalog", () => {
     // Owner decision: mowing is part of the gardener, not a separate card.
     expect(launching[1]).toHaveTextContent("Mow");
     expect(within(catalog).queryByRole("heading", { name: "Lawn mowing" })).toBeNull();
+    // Owner decision: pests and mosquitoes are one service.
+    expect(within(catalog).getByRole("heading", { name: "Pest & mosquito control" })).toBeInTheDocument();
+    expect(within(catalog).queryByRole("heading", { name: "Mosquito control" })).toBeNull();
     for (const item of items.filter((entry) => !launching.includes(entry))) expect(item).toHaveTextContent("Coming soon");
     expect(catalog.querySelector("a,button,input,select,form")).toBeNull();
   });
