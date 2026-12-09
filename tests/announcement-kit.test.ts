@@ -77,12 +77,18 @@ describe("buildAnnouncementKit", () => {
     expect(kit.flyer.planned).toBe("Paying monthly after completed visits is planned. You review the details and maximum price before you join.");
   });
 
-  it("still describes the schedule for a cadence it has no label for", () => {
+  it("labels a resident-chosen cadence (#155)", () => {
     const pool = SERVICE_TEMPLATES.find((entry) => entry.serviceKey === "pool_care")!;
     const residentChoice = { ...pool, frequency: { ...pool.frequency, cadence: "resident_choice" } } as unknown as typeof pool;
     const withTemplate = buildAnnouncementKit({ ...input, template: residentChoice });
     expect(withTemplate.flyer.schedule).toBe("You choose how often, year-round");
     expect(withTemplate.email.body).not.toContain("undefined");
+  });
+
+  it("falls back to a neutral schedule for a cadence it does not know", () => {
+    const pool = SERVICE_TEMPLATES.find((entry) => entry.serviceKey === "pool_care")!;
+    const unknown = { ...pool, frequency: { ...pool.frequency, cadence: "twice_a_year" } } as unknown as typeof pool;
+    expect(buildAnnouncementKit({ ...input, template: unknown }).flyer.schedule).toBe("Schedule set with your provider, year-round");
   });
 
   it("keeps the neighborhood post short", () => {
