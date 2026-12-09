@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -28,10 +28,7 @@ const CLERK_FORM_ROUTES = [
 ] as const;
 
 /** Handoffs with no Clerk card, covered by a route-level `loading.tsx`. */
-const HANDOFF_LOADING_ROUTES = [
-  "src/app/auth/continue/loading.tsx",
-  "src/app/hoa/accept/[invitationId]/loading.tsx",
-] as const;
+const HANDOFF_LOADING_ROUTES = ["src/app/hoa/accept/[invitationId]/loading.tsx"] as const;
 
 describe("branded auth loader coverage", () => {
   it.each(CLERK_FORM_ROUTES)("%s gates its Clerk form behind the loader", (path) => {
@@ -83,6 +80,18 @@ describe("branded auth loader coverage", () => {
     );
     expect(read("src/app/hoa/invitation-sign-in/[invitationId]/[[...sign-in]]/page.tsx")).toContain(
       "redirect(`/hoa/accept/${invitationId}`)",
+    );
+  });
+
+  it("keeps /auth/continue a route handler, never a page with a loading shell (#104)", () => {
+    // A redirect-only RSC page behind loading.tsx crashed the client router
+    // (React #310) on soft navigation; the hand-off must stay a plain 307.
+    expect(existsSync(resolve(ROOT, "src/app/auth/continue/page.tsx"))).toBe(false);
+    expect(existsSync(resolve(ROOT, "src/app/auth/continue/loading.tsx"))).toBe(false);
+    expect(existsSync(resolve(ROOT, "src/app/auth/continue/route.ts"))).toBe(true);
+    // A prefetching <Link> would soft-navigate into a GET that can write.
+    expect(read("src/components/layout/Navbar.tsx")).not.toMatch(
+      /<Link\b[^>]*href="\/auth\/continue"/,
     );
   });
 
