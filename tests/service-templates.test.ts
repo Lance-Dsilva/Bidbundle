@@ -249,7 +249,7 @@ describe("pest & mosquito control template (#128, owner decisions 2026-12-08)", 
       frequency: { cadence: "resident_choice", season: "year_round" }, priceUnit: "per_home_per_visit",
     });
     expect(pest().providerRequirements).toEqual([
-      "California structural pest control license (Branch 2)", "Business license", "General liability insurance",
+      "California Structural Pest Control Board company registration (Branch 2, General Pest)", "Business license", "General liability insurance",
     ]);
   });
 
@@ -267,7 +267,17 @@ describe("pest & mosquito control template (#128, owner decisions 2026-12-08)", 
   });
 
   it("includes free return visits and says what is not covered", () => {
-    expect(pest().scope).toContain("Free return visit between scheduled visits if pests come back");
+    expect(pest().scope).toContain("Free return visit between scheduled visits if covered household pests come back (not mosquitoes)");
+    expect(pest().scope).toContain("Treat inside when you ask and someone is home to let the provider in");
     expect(pest().notIncluded).toEqual(expect.arrayContaining(["Termites", "Bed bugs", "Rats and mice", "Fumigation"]));
   });
+});
+
+it("asks for proof photos of outside areas only, since HOA staff can see visit photos (#128)", () => {
+  for (const template of SERVICE_TEMPLATES) {
+    for (const proof of template.proofPerVisit.filter((line) => /photo/i.test(line))) {
+      if (template.serviceKey === "pest_control") expect(proof).toMatch(/outside the home/);
+      expect(proof).not.toMatch(/\binside\b|interior/i);
+    }
+  }
 });

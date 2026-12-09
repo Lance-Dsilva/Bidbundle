@@ -202,10 +202,11 @@
     "displayName": "Pest & mosquito control",
     "category": "pest_control",
     "scope": [
-      "Inspect inside and around the home at each visit",
-      "Treat inside and around the outside walls for ants, spiders, roaches and other common household pests",
-      "Free return visit between scheduled visits if pests come back",
-      "Mosquito treatment of the yard's bushes, shady areas and standing water, if you add it"
+      "Inspect and treat around the outside of the home at each visit",
+      "Treat inside when you ask and someone is home to let the provider in",
+      "Covers ants, spiders, earwigs, occasional roaches and other common household pests",
+      "Free return visit between scheduled visits if covered household pests come back (not mosquitoes)",
+      "Mosquito treatment of bushes and shady areas around the home, if you add it"
     ],
     "notIncluded": [
       "Termites",
@@ -275,15 +276,15 @@
     ],
     "proofPerVisit": [
       "Written treatment notice listing the products used",
-      "Photo of the treated areas"
+      "Photo of the treated areas outside the home"
     ],
     "validComplaints": [
       "Missed visit",
-      "Pests came back and no return visit was made",
+      "Covered household pests came back and no return visit was made",
       "No treatment notice left"
     ],
     "providerRequirements": [
-      "California structural pest control license (Branch 2)",
+      "California Structural Pest Control Board company registration (Branch 2, General Pest)",
       "Business license",
       "General liability insurance"
     ]

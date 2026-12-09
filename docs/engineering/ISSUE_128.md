@@ -49,13 +49,15 @@ Stacked on #154 (#118). The template format is from #121, the saved home details
 ## Pest & mosquito control (follow-up PR, stacked on #156)
 
 Owner decisions (2026-12-08):
-- **One service, not two:** pests and mosquitoes are "Pest & mosquito control", category `pest_control`. The homepage shows one card.
+- **One service, not two:** pests and mosquitoes are "Pest & mosquito control", category `pest_control`. The homepage card is merged into one in #157.
 - **Frequency:** each homeowner chooses every 3 months, every 2 months or monthly, priced per visit like the gardener.
 - **Mosquito treatment:** an optional add-on, "Add mosquito treatment for the yard" (no/yes, a service detail with its own price per visit).
 - **Price:** depends on home size only. "Under 3,000 sq ft" or "3,000 sq ft or more" is a new shared home detail, saved to the home. Migration `20261208000500_home_size_detail` widens the allowed list.
-- **Return visits:** free between scheduled visits if pests come back.
-- **License:** a California structural pest control license (Branch 2), plus a business license and general liability insurance. This was my assumption, since the owner didn't choose.
+- **Return visits:** free between scheduled visits if covered household pests come back, not mosquitoes. No response time is promised; the owner can add one later. Billing (part 3) must record a return visit as a non-billable redo (`redoOfVisitId`, which charging already refuses) so it is never charged.
+- **Scope:** the outside is treated at each visit, the inside on request when someone is home. Proof photos are of outside areas only, because HOA staff can see visit photos.
+- **License:** California Structural Pest Control Board company registration (Branch 2, General Pest), plus a business license and general liability insurance. This was my assumption, since the owner didn't choose. California's Department of Pesticide Regulation lets Branch 2 businesses control mosquitoes outdoors in the immediate environment of a home, so the add-on is covered when it's done around the home. Companies also register with each county's agricultural commissioner. The written treatment notice is Bundleen's proof rule, not the notice the law requires before treatment.
 - **Not included:** termites, bed bugs, rats and mice, fumigation, and bees, wasp nests or wildlife that need removal.
+- **Winter:** the mosquito add-on runs year-round once chosen. A resident changes it by leaving and rejoining. Changing service details without leaving could come later.
 
 ## Not in this PR
 
