@@ -115,6 +115,8 @@ describe("display data", () => {
       expect.objectContaining({ serviceKey: "pool_care", category: "pool_care", displayName: "Weekly pool care" }),
       // #128: the gardener launches with pool care; each home picks its frequency.
       expect.objectContaining({ serviceKey: "gardener", category: "lawn", displayName: "Gardener", cadenceLabel: "Each home chooses: monthly, every 2 weeks (biweekly) or weekly, year-round" }),
+      // #128: pests and mosquitoes are one service; each home picks how often.
+      expect.objectContaining({ serviceKey: "pest_control", category: "pest_control", displayName: "Pest & mosquito control", cadenceLabel: "Each home chooses: every 3 months, every 2 months or monthly, year-round" }),
     ]);
   });
 

@@ -46,9 +46,19 @@ Stacked on #154 (#118). The template format is from #121, the saved home details
 - `lawn_size`, `shrubs` and `weed_beds` join `HOME_DETAILS`, so any later yard service reuses them.
 - Migration `20261208000400_yard_home_details` widens the database's allowed list. It is additive: nothing is removed. `tests/home-details-migration.test.ts` keeps the list and the code in step.
 
+## Pest & mosquito control (follow-up PR, stacked on #156)
+
+Owner decisions (2026-12-08):
+- **One service, not two:** pests and mosquitoes are "Pest & mosquito control", category `pest_control`. The homepage shows one card.
+- **Frequency:** each homeowner chooses every 3 months, every 2 months or monthly, priced per visit like the gardener.
+- **Mosquito treatment:** an optional add-on, "Add mosquito treatment for the yard" (no/yes, a service detail with its own price per visit).
+- **Price:** depends on home size only. "Under 3,000 sq ft" or "3,000 sq ft or more" is a new shared home detail, saved to the home. Migration `20261208000500_home_size_detail` widens the allowed list.
+- **Return visits:** free between scheduled visits if pests come back.
+- **License:** a California structural pest control license (Branch 2), plus a business license and general liability insurance. This was my assumption, since the owner didn't choose.
+- **Not included:** termites, bed bugs, rats and mice, fumigation, and bees, wasp nests or wildlife that need removal.
+
 ## Not in this PR
 
 - **Price per answer on the card:** showing "+$" next to each answer is the next PR.
 - **Special instructions:** the notes field ("don't cut the roses") comes later with the privacy handling in #142.
 - **Front yards:** dropped (owner decision, 2026-12-08: keep it simple). The HOA is not asked whether it maintains front yards, and #128's last criterion no longer applies. A resident answers "Beds to weed" (none, front, back, or both) for their own home.
-- **Other wave 1 services:** pest control and mosquito control follow when the owner sets their questions.

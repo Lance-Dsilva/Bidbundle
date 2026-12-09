@@ -195,5 +195,97 @@
       "Business license",
       "General liability insurance"
     ]
+  },
+  {
+    "version": 1,
+    "serviceKey": "pest_control",
+    "displayName": "Pest & mosquito control",
+    "category": "pest_control",
+    "scope": [
+      "Inspect inside and around the home at each visit",
+      "Treat inside and around the outside walls for ants, spiders, roaches and other common household pests",
+      "Free return visit between scheduled visits if pests come back",
+      "Mosquito treatment of the yard's bushes, shady areas and standing water, if you add it"
+    ],
+    "notIncluded": [
+      "Termites",
+      "Bed bugs",
+      "Rats and mice",
+      "Fumigation",
+      "Bees, wasp nests and wildlife that need removal"
+    ],
+    "frequency": {
+      "cadence": "resident_choice",
+      "season": "year_round"
+    },
+    "priceUnit": "per_home_per_visit",
+    "priceQuestions": [
+      {
+        "key": "frequency",
+        "label": "How often",
+        "kind": "service_detail",
+        "answers": [
+          {
+            "key": "quarterly",
+            "label": "Every 3 months",
+            "baseline": true
+          },
+          {
+            "key": "every_2_months",
+            "label": "Every 2 months"
+          },
+          {
+            "key": "monthly",
+            "label": "Monthly"
+          }
+        ]
+      },
+      {
+        "key": "home_size",
+        "label": "Home size",
+        "kind": "home_detail",
+        "answers": [
+          {
+            "key": "under_3000_sqft",
+            "label": "Under 3,000 sq ft",
+            "baseline": true
+          },
+          {
+            "key": "from_3000_sqft",
+            "label": "3,000 sq ft or more"
+          }
+        ]
+      },
+      {
+        "key": "mosquito",
+        "label": "Add mosquito treatment for the yard",
+        "kind": "service_detail",
+        "answers": [
+          {
+            "key": "no",
+            "label": "No",
+            "baseline": true
+          },
+          {
+            "key": "yes",
+            "label": "Yes"
+          }
+        ]
+      }
+    ],
+    "proofPerVisit": [
+      "Written treatment notice listing the products used",
+      "Photo of the treated areas"
+    ],
+    "validComplaints": [
+      "Missed visit",
+      "Pests came back and no return visit was made",
+      "No treatment notice left"
+    ],
+    "providerRequirements": [
+      "California structural pest control license (Branch 2)",
+      "Business license",
+      "General liability insurance"
+    ]
   }
 ]

@@ -66,6 +66,8 @@ export const HOME_DETAILS = {
   lawn_size: { label: "Lawn size", answers: [["none", "No lawn"], ["small", "Small (under 1,500 sq ft)"], ["medium", "Medium (1,500 to 4,000 sq ft)"], ["large", "Large (over 4,000 sq ft)"]] },
   shrubs: { label: "Bushes and hedges to trim", answers: [["none", "None"], ["up_to_5", "1 to 5"], ["from_6_to_10", "6 to 10"], ["from_11_to_20", "11 to 20"], ["over_20", "21 or more"]] },
   weed_beds: { label: "Beds to weed", answers: [["none", "None"], ["front", "Front beds"], ["back", "Back beds"], ["front_and_back", "Front and back beds"]] },
+  // Pest & mosquito control (#128): priced by the size of the house.
+  home_size: { label: "Home size", answers: [["under_3000_sqft", "Under 3,000 sq ft"], ["from_3000_sqft", "3,000 sq ft or more"]] },
 } as const satisfies Record<string, { label: string; answers: readonly (readonly [string, string])[] }>;
 
 const month = z.number().int().min(1).max(12);
