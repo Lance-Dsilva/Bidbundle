@@ -19,7 +19,10 @@
       "Green-pool recovery",
       "Acid wash"
     ],
-    "frequency": { "cadence": "weekly", "season": "year_round" },
+    "frequency": {
+      "cadence": "weekly",
+      "season": "year_round"
+    },
     "priceUnit": "per_home_per_month",
     "priceQuestions": [
       {
@@ -27,8 +30,15 @@
         "label": "Pool size",
         "kind": "home_detail",
         "answers": [
-          { "key": "standard", "label": "Standard", "baseline": true },
-          { "key": "large", "label": "Large" }
+          {
+            "key": "standard",
+            "label": "Standard",
+            "baseline": true
+          },
+          {
+            "key": "large",
+            "label": "Large"
+          }
         ]
       },
       {
@@ -36,8 +46,15 @@
         "label": "Attached spa",
         "kind": "home_detail",
         "answers": [
-          { "key": "no", "label": "No", "baseline": true },
-          { "key": "yes", "label": "Yes" }
+          {
+            "key": "no",
+            "label": "No",
+            "baseline": true
+          },
+          {
+            "key": "yes",
+            "label": "Yes"
+          }
         ]
       }
     ],
@@ -50,6 +67,143 @@
       "Cloudy water",
       "Readings out of range",
       "Missed visit"
+    ],
+    "providerRequirements": [
+      "Business license",
+      "General liability insurance"
+    ]
+  },
+  {
+    "version": 1,
+    "serviceKey": "gardener",
+    "displayName": "Gardener",
+    "category": "landscaping",
+    "scope": [
+      "Mow and edge the lawn",
+      "Trim bushes and hedges, up to the number you choose",
+      "Weed the beds you choose",
+      "Blow paths, driveway and patio",
+      "Haul away all green waste, at no extra charge"
+    ],
+    "notIncluded": [
+      "Trees over 12 ft",
+      "Irrigation repair",
+      "Planting and new landscaping",
+      "One-time cleanup of an overgrown yard",
+      "Fertilizing, weed control sprays and pest treatment"
+    ],
+    "frequency": {
+      "cadence": "resident_choice",
+      "season": "year_round"
+    },
+    "priceUnit": "per_home_per_month",
+    "priceQuestions": [
+      {
+        "key": "frequency",
+        "label": "How often",
+        "kind": "service_detail",
+        "answers": [
+          {
+            "key": "monthly",
+            "label": "Monthly",
+            "baseline": true
+          },
+          {
+            "key": "every_2_weeks",
+            "label": "Every 2 weeks (biweekly)"
+          },
+          {
+            "key": "weekly",
+            "label": "Weekly"
+          }
+        ]
+      },
+      {
+        "key": "lawn_size",
+        "label": "Lawn size",
+        "kind": "home_detail",
+        "answers": [
+          {
+            "key": "none",
+            "label": "No lawn",
+            "baseline": true
+          },
+          {
+            "key": "small",
+            "label": "Small (up to 1,500 sq ft)"
+          },
+          {
+            "key": "medium",
+            "label": "Medium (1,500 to 4,000 sq ft)"
+          },
+          {
+            "key": "large",
+            "label": "Large (over 4,000 sq ft)"
+          }
+        ]
+      },
+      {
+        "key": "shrubs",
+        "label": "Bushes and hedges to trim",
+        "kind": "home_detail",
+        "answers": [
+          {
+            "key": "none",
+            "label": "None",
+            "baseline": true
+          },
+          {
+            "key": "up_to_5",
+            "label": "1 to 5"
+          },
+          {
+            "key": "from_6_to_10",
+            "label": "6 to 10"
+          },
+          {
+            "key": "from_11_to_20",
+            "label": "11 to 20"
+          },
+          {
+            "key": "over_20",
+            "label": "21 or more"
+          }
+        ]
+      },
+      {
+        "key": "weed_beds",
+        "label": "Beds to weed",
+        "kind": "home_detail",
+        "answers": [
+          {
+            "key": "none",
+            "label": "None",
+            "baseline": true
+          },
+          {
+            "key": "front",
+            "label": "Front beds"
+          },
+          {
+            "key": "back",
+            "label": "Back beds"
+          },
+          {
+            "key": "front_and_back",
+            "label": "Front and back beds"
+          }
+        ]
+      }
+    ],
+    "proofPerVisit": [
+      "Before and after photo of the yard"
+    ],
+    "validComplaints": [
+      "Missed visit",
+      "Lawn not mowed or edged",
+      "Bushes or hedges not trimmed",
+      "Beds not weeded",
+      "Green waste left behind"
     ],
     "providerRequirements": [
       "Business license",

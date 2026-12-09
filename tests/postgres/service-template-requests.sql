@@ -151,3 +151,6 @@ SELECT expect_err('sign-up without fee settings', format($q$INSERT INTO "Service
 SELECT expect_err('fee rate out of range', format($q$INSERT INTO "ServiceTemplateEnrollment"("id","agreementId","requestId","communityId","unitId","membershipId","payerUserId","answers","templateHash","feeBps","feeMinCents") VALUES ('e7','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no"}',%L,10001,200)$q$, :hash2), 'fee_settings');
 SELECT expect_ok('the same sign-up with fee settings', format(:'join' || $q$('e7','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no"}',%L,1000,200)$q$, :hash2));
 SELECT expect_err('fee settings cannot change on cancel', $q$UPDATE "ServiceTemplateEnrollment" SET "status"='cancelled',"cancelledAt"=now(),"feeBps"=0 WHERE "status"='active'$q$, 'only be cancelled');
+-- #128: yard details are shared home details too.
+SELECT expect_ok('save a yard detail', $q$INSERT INTO "CommunityUnitHomeDetail"("unitId","detailKey","answerKey") VALUES ('u1','shrubs','from_6_to_10')$q$);
+SELECT expect_err('a yard answer that does not exist', $q$INSERT INTO "CommunityUnitHomeDetail"("unitId","detailKey","answerKey") VALUES ('u1','lawn_size','huge')$q$, 'known_detail');

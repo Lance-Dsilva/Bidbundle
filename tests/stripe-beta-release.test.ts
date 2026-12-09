@@ -172,7 +172,7 @@ it('rejects checksum drift in the additive finite redo migration before catalog 
 });
 
 // #122 and #118 standard-service migrations: pending after the Chatty release80 catalog.
-const serviceTemplateMigrations=['20261208000000_rate_card_pricing_basis','20261208000100_service_template_requests','20261208000200_service_template_enrollments','20261208000300_home_details_and_quoted_fee'];
+const serviceTemplateMigrations=['20261208000000_rate_card_pricing_basis','20261208000100_service_template_requests','20261208000200_service_template_enrollments','20261208000300_home_details_and_quoted_fee','20261208000400_yard_home_details'];
 const combined79Hash='8861c2c52c3c1cc3e699a4a84f4fb15e0218282a5ca94a26cef95b4619f16368';
 async function combinedReleaseFixture(applied:72|79,legacy=true){
  const f=await finiteRedoReleaseFixture(72);

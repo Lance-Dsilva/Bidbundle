@@ -1,0 +1,47 @@
+# Issue #128: Wave 1 templates — the gardener first
+
+Stacked on #154 (#118). The template format is from #121, the saved home details from #118.
+
+## Owner decisions (2026-12-08)
+
+- The gardener launches in the first wave, in California, alongside pool care, and replaces the separate "Lawn mowing" card.
+- **Frequency** is chosen by each homeowner: weekly, every 2 weeks (biweekly) or monthly.
+- **Scope:** mow and edge, trim bushes and hedges, weed beds, blow, and haul away green waste. Haul-away is included at no extra charge, unlike competitors who charge for it.
+- **Provider requirements:** business license and general liability insurance.
+- **Price questions:** counted or pointed-to answers, as providers quote them. A competitor review showed bush counts in bands and weeding by front or back beds.
+
+## Template (`src/content/service-templates.json`, `gardener`)
+
+| Question | Kind | Answers (first = base price) |
+| --- | --- | --- |
+| How often | service detail | Monthly · Every 2 weeks (biweekly) · Weekly |
+| Lawn size | home detail | No lawn · Small (up to 1,500 sq ft) · Medium (1,500 to 4,000 sq ft) · Large (over 4,000 sq ft) |
+| Bushes and hedges to trim | home detail | None · 1 to 5 · 6 to 10 · 11 to 20 · 21 or more |
+| Beds to weed | home detail | None · Front beds · Back beds · Front and back beds |
+
+- **Pricing:** per home per month. Providers price the monthly visit for each group size, plus a monthly extra for each other answer: every 2 weeks, weekly, a bigger lawn, more bushes, more beds.
+- **Not included:**
+  - trees over 12 ft;
+  - irrigation repair;
+  - planting and new landscaping;
+  - one-time cleanup of an overgrown yard;
+  - fertilizing, weed-control sprays and pest treatment.
+- **Proof per visit:** a before and after photo of the yard.
+
+## Format change: resident-chosen frequency
+
+- `frequency.cadence` may be `resident_choice`. The template must then ask a `service_detail` question keyed `frequency` whose answers are cadences, with the least frequent as the baseline, because more visits only add to the price. A fixed-cadence template may not ask `frequency`.
+- `cadenceLabel` reads "You choose: monthly, every 2 weeks (biweekly) or weekly, year-round".
+- Each sign-up's answers record its frequency, ready for scheduling (#138).
+
+## Home details
+
+- `lawn_size`, `shrubs` and `weed_beds` join `HOME_DETAILS`, so any later yard service reuses them.
+- Migration `20261208000400_yard_home_details` widens the database's allowed list. It is additive: nothing is removed. `tests/home-details-migration.test.ts` keeps the list and the code in step.
+
+## Not in this PR
+
+- **Price per answer on the card:** showing "+$" next to each answer is the next PR.
+- **Special instructions:** the notes field ("don't cut the roses") comes later with the privacy handling in #142.
+- **Front yards:** whether an HOA maintains front yards (#128's last criterion) is asked of the HOA when the request is opened. Not built yet.
+- **Other wave 1 services:** pest control and mosquito control follow when the owner sets their questions.
