@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PRICE_UNIT_LABELS } from "@/lib/service-templates/display";
 import { MIN_GROUP_HOMES } from "@/lib/service-templates/schema";
-import type { ResidentQuote, TierQuote } from "@/lib/service-templates/resident-quote";
+import type { AnswerPrice, ResidentQuote, TierQuote } from "@/lib/service-templates/resident-quote";
 
 /** Mirrors ServiceEnrollmentView from the server module (dates arrive as strings). */
 export type ServiceEnrollmentClientView = {
@@ -18,7 +18,16 @@ export type ServiceEnrollmentClientView = {
   quotedAnswers: Record<string, string>;
   tiers: TierQuote[];
   savedHomeDetails: Record<string, string>;
+  answerPrices: Record<string, Record<string, AnswerPrice>>;
+  baseAnswers: Record<string, string>;
 };
+
+/** "+ $25.00" for an option that costs more; "about $419.47 a month" for a frequency. */
+function answerPriceLabel(price: AnswerPrice | undefined, unit: string): string | null {
+  if (!price) return null;
+  if (price.monthlyEstimateCents !== undefined) return `about ${money(price.monthlyEstimateCents)} a month`;
+  return price.addsCents > 0 ? `+ ${money(price.addsCents)} ${unit}` : null;
+}
 
 function money(cents: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
@@ -72,6 +81,8 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
   const answered = view ? view.questions.every((question) => answers[question.key]) : false;
   // Show a price only for the answers on screen, never a stale one.
   const priced = view !== null && answered && sameAnswers(view, answers, view.quotedAnswers);
+  // The per-answer amounts were priced for every answer on screen (others at their base).
+  const onScreen = view !== null && view.questions.every((question) => answers[question.key] === undefined || answers[question.key] === view.quotedAnswers[question.key]);
 
   async function quote(next: Record<string, string>) {
     const seq = ++quoteSeq.current;
@@ -93,7 +104,9 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
     const next = { ...answers, [questionKey]: answerKey };
     setAnswers(next);
     setNotice(null);
-    if (view.questions.every((question) => next[question.key])) void quote(next);
+    // A half-answered form is priced with the base answer for the rest, so the
+    // amount next to each choice is always for the answers on screen.
+    void quote(view.questions.every((question) => next[question.key]) ? next : { ...view.baseAnswers, ...next });
   }
 
   async function act(run: () => Promise<ServiceEnrollmentClientView>, done: string) {
@@ -158,6 +171,11 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
                   onChange={() => choose(question.key, answer.key)}
                 />
                 {answer.label}
+                {(() => {
+                  // Only when the figures were priced for the answers on screen, never stale ones.
+                  const label = onScreen ? answerPriceLabel(view.answerPrices[question.key]?.[answer.key], PRICE_UNIT_LABELS[view.quote.priceUnit].replace("per home ", "")) : null;
+                  return label ? <span className="text-[var(--muted)]">{label}</span> : null;
+                })()}
               </label>
             ))}
           </div>

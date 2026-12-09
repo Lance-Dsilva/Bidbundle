@@ -56,6 +56,13 @@ Stacked on #153 (#122 part 2: residents join a standard service). Flag: `SERVICE
 - **Moving:** saved details stay with the home when residents change. A new resident starts from the previous resident's answers and can change them.
 - **Deploying:** keep `SERVICE_TEMPLATE_REQUESTS` off until #153 and this PR are both deployed. Previews skip migrations, so they won't have the new table or columns. The new guard also rejects sign-ups from #153's code alone, because that code doesn't record fee settings.
 
+## Follow-up: price next to each answer
+
+Like a competitor's form, but all-in.
+- **What residents see:** each choice shows what it adds to the resident's price, for example "+ $27.50 per month" or "+ $11.00 per visit". A frequency choice for the gardener shows its monthly estimate instead, for example "about $419.47 a month".
+- **Calculation (`answerPrices`):** each answer is priced through `residentQuote` with the resident's other answers as chosen, so Bundleen's fee and its minimum are included and the amount is exactly the change in the total.
+- **Half-answered forms:** the card prices them with the base answer for the rest (`baseAnswers`). It hides the amounts whenever they were priced for answers other than the ones on screen.
+
 ## Not in this PR
 
 - **Quote equals first charge:** needs monthly billing (#122 part 3, #56). The fee settings saved here are what that test will use.

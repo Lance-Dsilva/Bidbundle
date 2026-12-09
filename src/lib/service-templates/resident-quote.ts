@@ -89,6 +89,42 @@ export function residentTierQuotes(
   });
 }
 
+export type AnswerPrice = {
+  /** All-in amount this answer adds per price unit, against the question's base answer. 0 for the base. */
+  addsCents: number;
+  /** Frequency answers of a resident-chosen frequency: the monthly estimate at that frequency. */
+  monthlyEstimateCents?: number;
+};
+
+/**
+ * What each answer adds to the resident's all-in price (#118 follow-up), shown
+ * next to each choice. Each answer is priced with the resident's other answers as
+ * chosen, through residentQuote, so Bundleen's fee and its minimum are included
+ * and the figure is exactly the change the resident would see in the total.
+ * A resident-chosen frequency adds no price per visit; its answers show the
+ * monthly estimate at that frequency instead.
+ */
+export function answerPrices(
+  template: ServiceTemplate,
+  rateCard: RateCard,
+  homeCount: number,
+  answers: Record<string, string>,
+  feeConfig: FeeConfig,
+): Record<string, Record<string, AnswerPrice>> {
+  const total = (with_: Record<string, string>) => residentQuote(template, rateCard, homeCount, with_, feeConfig);
+  return Object.fromEntries(template.priceQuestions.map((question) => {
+    const base = question.answers.find((answer) => answer.baseline)!.key;
+    const baseTotal = total({ ...answers, [question.key]: base }).totalCents;
+    const isFrequency = template.frequency.cadence === "resident_choice" && question.key === FREQUENCY_QUESTION;
+    return [question.key, Object.fromEntries(question.answers.map((answer) => {
+      const quote = total({ ...answers, [question.key]: answer.key });
+      return [answer.key, isFrequency
+        ? { addsCents: quote.totalCents - baseTotal, monthlyEstimateCents: quote.monthlyEstimateCents! }
+        : { addsCents: quote.totalCents - baseTotal }];
+    }))];
+  }));
+}
+
 /** The baseline answers (the cheapest home), for a "from" price before the resident answers. */
 export function baselineAnswers(template: ServiceTemplate) {
   return Object.fromEntries(template.priceQuestions.map((question) => [question.key, question.answers.find((answer) => answer.baseline)!.key]));

@@ -163,6 +163,17 @@ describe("exact all-in quote from home details (#118)", () => {
     expect(view.questions.map((q) => q.kind)).toEqual(["home_detail", "home_detail"]);
   });
 
+  it("says what each answer adds, all-in, for the answers priced, and each question's base answer", async () => {
+    m.details.mockResolvedValue(saved);
+    const view = await getServiceEnrollment("resident-1", "request-1");
+    // 4 homes with a large pool and spa = 23,100; standard pool = 20,350; no spa = 21,450.
+    expect(view.answerPrices).toEqual({
+      pool_size: { standard: { addsCents: 0 }, large: { addsCents: 2_750 } },
+      spa: { no: { addsCents: 0 }, yes: { addsCents: 1_650 } },
+    });
+    expect(view.baseAnswers).toEqual({ pool_size: "standard", spa: "no" });
+  });
+
   it("shows the price at every group size for the same answers", async () => {
     m.details.mockResolvedValue(saved);
     expect((await getServiceEnrollment("resident-1", "request-1")).tiers.map((tier) => [tier.tierLabel, tier.totalCents]))

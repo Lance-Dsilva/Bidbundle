@@ -16,7 +16,7 @@ const quote = (homeCount: number, providerCents: number) => {
 };
 const view = (over: Partial<ServiceEnrollmentClientView> = {}): ServiceEnrollmentClientView => ({
   requestId: "r1", questions, homesJoined: 3, joined: false, joinedByYou: false, joinedAt: null, answers: null,
-  quote: quote(4, 17_000), quotedAnswers: { pool_size: "standard", spa: "no" }, tiers: [], savedHomeDetails: {}, ...over,
+  quote: quote(4, 17_000), quotedAnswers: { pool_size: "standard", spa: "no" }, tiers: [], savedHomeDetails: {}, answerPrices: {}, baseAnswers: { pool_size: "standard", spa: "no" }, ...over,
 });
 const ok = (enrollment: ServiceEnrollmentClientView) => new Response(JSON.stringify({ enrollment }), { status: 200 });
 const fail = (status: number, error: string) => new Response(JSON.stringify({ error }), { status });
@@ -25,6 +25,9 @@ const large = { pool_size: "large", spa: "no" };
 
 beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+// Clicking the first of two answers prices the half-answered form (the rest at base).
+const preview = () => ok(view({ quotedAnswers: { pool_size: "large", spa: "no" } }));
 
 async function answerLarge() {
   fireEvent.click(await screen.findByLabelText("Large"));
@@ -43,6 +46,7 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
   it("quotes the answers with the fee on top and joins at that exact price", async () => {
     fetchMock
       .mockResolvedValueOnce(ok(view()))
+      .mockResolvedValueOnce(preview())
       .mockResolvedValueOnce(ok(view({ answers: null, quote: quote(4, 19_500), quotedAnswers: large })))
       .mockResolvedValueOnce(ok(view({ joined: true, joinedByYou: true, homesJoined: 4, answers: large, quote: quote(4, 19_500), quotedAnswers: large })));
     render(<ServiceEnrollmentCard requestId="r1" />);
@@ -50,17 +54,18 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
     const breakdown = await screen.findByRole("list", { name: "Price breakdown" });
     expect(breakdown.textContent).toContain("Provider price for 3–5 homes$195.00");
     expect(breakdown.textContent).toContain("Bundleen fee+ $19.50");
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ action: "quote", answers: large });
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ action: "quote", answers: { pool_size: "large", spa: "no" } });
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ action: "quote", answers: large });
     fireEvent.click(screen.getByRole("button", { name: "Join at $214.50" }));
     expect(await screen.findByText("You joined. Nothing is charged now.")).toBeTruthy();
-    expect(fetchMock.mock.calls[2][0]).toBe("/api/hoa/requests/r1/service-enrollment");
-    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ action: "join", answers: large, expectedTotalCents: 21_450 });
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/hoa/requests/r1/service-enrollment");
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({ action: "join", answers: large, expectedTotalCents: 21_450 });
     expect(screen.getByRole("button", { name: "Leave this service" })).toBeTruthy();
   });
 
   it("never shows a price for other answers while a quote is loading or after it fails", async () => {
     let fail503!: (response: Response) => void;
-    fetchMock.mockResolvedValueOnce(ok(view())).mockReturnValueOnce(new Promise<Response>((resolve) => { fail503 = resolve; }));
+    fetchMock.mockResolvedValueOnce(ok(view())).mockResolvedValueOnce(preview()).mockReturnValueOnce(new Promise<Response>((resolve) => { fail503 = resolve; }));
     render(<ServiceEnrollmentCard requestId="r1" />);
     await answerLarge();
     // The baseline quote ($187.00) is for a standard pool, not the large one on screen.
@@ -78,6 +83,7 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
     const homes = { pool_size: "standard", spa: "yes" };
     fetchMock
       .mockResolvedValueOnce(ok(view()))
+      .mockResolvedValueOnce(preview())
       .mockResolvedValueOnce(ok(view({ joined: true, joinedByYou: false, answers: homes, quote: quote(4, 18_500), quotedAnswers: homes })));
     render(<ServiceEnrollmentCard requestId="r1" />);
     await answerLarge();
@@ -104,6 +110,7 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
   it("shows the new price when it changed before joining", async () => {
     fetchMock
       .mockResolvedValueOnce(ok(view()))
+      .mockResolvedValueOnce(preview())
       .mockResolvedValueOnce(ok(view({ quote: quote(4, 19_500), quotedAnswers: large })))
       .mockResolvedValueOnce(fail(409, "The price changed while you were deciding. Review the new price and join again."))
       .mockResolvedValueOnce(ok(view({ homesJoined: 6, quote: { ...quote(7, 18_000), tierKey: "6_9" as const, tierLabel: "6–9 homes" }, quotedAnswers: large })));
@@ -195,5 +202,41 @@ describe("ServiceEnrollmentCard: per-visit services (#128)", () => {
     render(<ServiceEnrollmentCard requestId="r1" />);
     await screen.findByText("per home per month, all-in");
     expect(screen.queryByText(/a month \(/)).toBeNull();
+  });
+});
+
+describe("ServiceEnrollmentCard: price next to each answer (#118 follow-up)", () => {
+  const prices = {
+    pool_size: { standard: { addsCents: 0 }, large: { addsCents: 2_750 } },
+    spa: { no: { addsCents: 0 }, yes: { addsCents: 1_650 } },
+  };
+
+  it("shows what each option adds, all-in, and nothing on the base answer", async () => {
+    fetchMock.mockResolvedValueOnce(ok(view({ answerPrices: prices })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    expect((await screen.findByLabelText(/^Large/)).closest("label")!.textContent).toBe("Large+ $27.50 per month");
+    expect(screen.getByLabelText(/^Yes/).closest("label")!.textContent).toBe("Yes+ $16.50 per month");
+    expect(screen.getByLabelText(/^Standard/).closest("label")!.textContent).toBe("Standard");
+  });
+
+  it("hides the amounts while they were priced for different answers than the ones on screen", async () => {
+    let later!: (response: Response) => void;
+    fetchMock.mockResolvedValueOnce(ok(view({ answerPrices: prices }))).mockReturnValueOnce(new Promise<Response>((resolve) => { later = resolve; }));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    fireEvent.click(await screen.findByLabelText(/^Large/));
+    expect(screen.queryByText(/\+ \$/)).toBeNull();
+    later(ok(view({ answerPrices: { ...prices, spa: { no: { addsCents: 0 }, yes: { addsCents: 1_800 } } }, quotedAnswers: { pool_size: "large", spa: "no" } })));
+    expect(await screen.findByText("+ $18.00 per month")).toBeTruthy();
+  });
+
+  it("shows the monthly estimate next to each frequency of a per-visit service", async () => {
+    const frequency = { key: "frequency", label: "How often", kind: "service_detail" as const, answers: [{ key: "monthly", label: "Monthly" }, { key: "weekly", label: "Weekly" }] };
+    fetchMock.mockResolvedValueOnce(ok(view({
+      questions: [frequency], quote: { ...quote(4, 8_800), priceUnit: "per_home_per_visit" as const }, quotedAnswers: { frequency: "monthly" }, baseAnswers: { frequency: "monthly" },
+      answerPrices: { frequency: { monthly: { addsCents: 0, monthlyEstimateCents: 9_680 }, weekly: { addsCents: 0, monthlyEstimateCents: 41_947 } } },
+    })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    expect((await screen.findByLabelText(/^Weekly/)).closest("label")!.textContent).toBe("Weeklyabout $419.47 a month");
+    expect(screen.getByLabelText(/^Monthly/).closest("label")!.textContent).toBe("Monthlyabout $96.80 a month");
   });
 });
