@@ -53,7 +53,7 @@ export const boardPacketSections: BoardPacketSection[] = [
         heading: "What the HOA does not do",
         items: [
           "Sign a vendor contract. Residents who join contract for their own service.",
-          "Share a resident roster. Residents sign up themselves from the announcement.",
+          "Hand Bundleen a full resident roster. Residents sign up from the announcement. During the pilot, the manager can also invite individual residents by email so they can join.",
           "Handle billing. Residents pay for the services they choose; the association does not collect or pay for residents’ services.",
           "Handle complaints. Bundleen answers resident questions and service problems.",
         ],

@@ -52,6 +52,13 @@ describe("/hoa/pilot board packet page", () => {
     expect(JSON.stringify(announcement)).not.toMatch(/contact details/i);
   });
 
+  it("is honest that managers may invite residents by email", () => {
+    const overview = JSON.stringify(boardPacketSections.find((section) => section.id === "overview"));
+    expect(overview).not.toMatch(/Share a resident roster/);
+    expect(overview).toMatch(/full resident roster/);
+    expect(overview).toMatch(/invite individual residents by email/);
+  });
+
   it("links to the downloadable board packet PDF", () => {
     render(<BoardPacketPage />);
     const download = screen.getByRole("link", { name: /download board packet/i });
