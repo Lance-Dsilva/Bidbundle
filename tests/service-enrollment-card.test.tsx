@@ -156,6 +156,7 @@ describe("ServiceEnrollmentCard (#118)", () => {
     expect((screen.getByLabelText("Large") as HTMLInputElement).checked).toBe(true);
     expect((screen.getByLabelText("Yes") as HTMLInputElement).checked).toBe(true);
     expect(screen.getAllByText("Saved for your home.")).toHaveLength(2);
+    expect(screen.getByRole("group", { name: "Pool size" }).getAttribute("aria-describedby")).toBe(screen.getAllByText("Saved for your home.")[0].id);
     const items = screen.getAllByRole("listitem").filter((item) => item.closest("ul")?.getAttribute("aria-label") === "Price breakdown").map((item) => item.textContent);
     expect(items).toEqual(["Provider price for 3–5 homes$170.00", "Pool size: Large+ $25.00", "Attached spa: Yes+ $15.00", "Bundleen fee+ $21.00"]);
     expect(fetchMock).toHaveBeenCalledTimes(1);

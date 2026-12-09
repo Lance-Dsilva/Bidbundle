@@ -141,8 +141,11 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
         {view.homesJoined === 1 ? "1 home has" : `${view.homesJoined} homes have`} joined so far.
       </p>
 
-      {view.questions.map((question) => (
-        <fieldset key={question.key} className="mt-3" disabled={view.joined || busy}>
+      {view.questions.map((question) => {
+        const savedNote = !view.joined && question.kind === "home_detail" && answers[question.key] !== undefined && answers[question.key] === view.savedHomeDetails[question.key];
+        const noteId = `${requestId}-${question.key}-saved`;
+        return (
+        <fieldset key={question.key} className="mt-3" disabled={view.joined || busy} aria-describedby={savedNote ? noteId : undefined}>
           <legend className="text-xs font-semibold text-[var(--ink-900)]">{question.label}</legend>
           <div className="mt-1 flex flex-wrap gap-3">
             {question.answers.map((answer) => (
@@ -158,11 +161,10 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
               </label>
             ))}
           </div>
-          {!view.joined && question.kind === "home_detail" && answers[question.key] !== undefined && answers[question.key] === view.savedHomeDetails[question.key] ? (
-            <p className="text-xs text-[var(--muted)]">Saved for your home.</p>
-          ) : null}
+          {savedNote ? <p id={noteId} className="text-xs text-[var(--muted)]">Saved for your home.</p> : null}
         </fieldset>
-      ))}
+        );
+      })}
 
       <div className="mt-3" aria-live="polite">
         {priced ? (
@@ -170,7 +172,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
             <p className="text-sm font-bold text-[var(--ink-900)]">
               {money(current.totalCents)} <span className="text-xs font-normal text-[var(--muted)]">{unit}, all-in</span>
             </p>
-            <ul aria-label="Price breakdown" className="mt-1 space-y-0.5 text-xs text-[var(--muted)]">
+            <ul role="list" aria-label="Price breakdown" className="mt-1 space-y-0.5 text-xs text-[var(--muted)]">
               {current.lines.map((line) => (
                 <li key={`${line.kind}-${line.label}`} className="flex justify-between gap-3">
                   <span>{line.label}</span>
@@ -185,7 +187,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
               <p className="text-xs text-[var(--muted)]">Service starts now at the {current.tierLabel} price.</p>
             ) : null}
             <p className="mt-2 text-xs font-semibold text-[var(--ink-900)]">Your price at each group size</p>
-            <ol aria-label="Your price at each group size" className="text-xs text-[var(--muted)]">
+            <ol role="list" aria-label="Your price at each group size" className="text-xs text-[var(--muted)]">
               {view.tiers.map((tier) => (
                 <li key={tier.tierKey} aria-current={tier.tierKey === current.tierKey ? "true" : undefined}
                   className={`flex justify-between gap-3 ${tier.tierKey === current.tierKey ? "font-semibold text-[var(--ink-900)]" : ""}`}>

@@ -47,6 +47,15 @@ Stacked on #153 (#122 part 2: residents join a standard service). Flag: `SERVICE
 - `tests/service-enrollment-card.test.tsx`: prefill, breakdown, price at every group size, saved note.
 - `tests/postgres/service-template-requests.sql`: allowed details only, one per home, fee settings required and fixed.
 
+## Review follow-ups
+
+- **Joined homes:** a joined home is priced with the fee settings its sign-up recorded, so the card matches what its bills will charge even after the settings change.
+- **One fee reading:** a join reads the fee settings once for the price check and the record. A test makes successive reads differ to prove it, and each catalog template has a test showing the recorded sign-up reproduces the quoted total.
+- **Database list of details:** `tests/home-details-migration.test.ts` fails if the database's allowed details drift from `HOME_DETAILS`.
+- **Saving home details:** one native `INSERT ... ON CONFLICT` per detail, in key order, so two joins on the same home neither collide nor deadlock.
+- **Moving:** saved details stay with the home when residents change. A new resident starts from the previous resident's answers and can change them.
+- **Deploying:** keep `SERVICE_TEMPLATE_REQUESTS` off until #153 and this PR are both deployed. Previews skip migrations, so they won't have the new table or columns. The new guard also rejects sign-ups from #153's code alone, because that code doesn't record fee settings.
+
 ## Not in this PR
 
 - **Quote equals first charge:** needs monthly billing (#122 part 3, #56). The fee settings saved here are what that test will use.

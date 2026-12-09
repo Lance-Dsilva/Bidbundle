@@ -114,8 +114,12 @@ function savedHomeDetailsFor(template: ServiceTemplate, details: Array<{ detailK
   return saved;
 }
 
-function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown, fees: FeeConfig = feeConfig()): ServiceEnrollmentView {
+function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown, currentFees?: FeeConfig): ServiceEnrollmentView {
   const { template, rateCard, homesJoined, mine } = loaded;
+  // A joined home is priced with the fee settings its sign-up recorded, as its bills will be (#118).
+  const fees: FeeConfig = mine && mine.feeBps != null && mine.feeMinCents != null
+    ? { feeBps: mine.feeBps, feeMinCents: mine.feeMinCents }
+    : currentFees ?? feeConfig();
   const saved = (mine?.answers as Record<string, string> | undefined) ?? null;
   const savedHomeDetails = savedHomeDetailsFor(template, loaded.homeDetails);
   // Priced up front when the home's saved details answer every question.
@@ -170,14 +174,14 @@ export async function joinServiceEnrollment(userId: string, requestId: string, i
       },
     });
     // Home details belong to the home: later services start from them (#118).
-    for (const question of loaded.template.priceQuestions) {
-      if (question.kind !== "home_detail") continue;
-      const unitId = loaded.membership.unitId;
-      await tx.communityUnitHomeDetail.upsert({
-        where: { unitId_detailKey: { unitId, detailKey: question.key } },
-        create: { unitId, detailKey: question.key, answerKey: answers[question.key], updatedByUserId: userId },
-        update: { answerKey: answers[question.key], updatedByUserId: userId },
-      });
+    // One native upsert per detail, in key order, so joins of different services
+    // on the same home neither collide on insert nor deadlock.
+    const unitId = loaded.membership.unitId;
+    const details = loaded.template.priceQuestions.filter((question) => question.kind === "home_detail").map((question) => question.key).sort();
+    for (const detailKey of details) {
+      await tx.$executeRaw`INSERT INTO "CommunityUnitHomeDetail" ("unitId", "detailKey", "answerKey", "updatedByUserId", "updatedAt")
+        VALUES (${unitId}, ${detailKey}, ${answers[detailKey]}, ${userId}, CURRENT_TIMESTAMP)
+        ON CONFLICT ("unitId", "detailKey") DO UPDATE SET "answerKey" = EXCLUDED."answerKey", "updatedByUserId" = EXCLUDED."updatedByUserId", "updatedAt" = CURRENT_TIMESTAMP`;
     }
     return view(await load(tx, userId, requestId));
   });

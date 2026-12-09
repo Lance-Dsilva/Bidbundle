@@ -2,25 +2,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   request: vi.fn(), count: vi.fn(), mine: vi.fn(), create: vi.fn(), update: vi.fn(), lock: vi.fn(), resident: vi.fn(),
-  details: vi.fn(), saveDetail: vi.fn(),
+  details: vi.fn(), saveDetail: vi.fn(), fees: vi.fn(),
 }));
 vi.mock("@/lib/server/hoa", () => ({
   HoaWorkflowError: class extends Error { constructor(message: string, readonly status = 400) { super(message); } },
   requireActiveResident: m.resident,
 }));
+// Real fee settings by default; a test can make successive reads differ.
+vi.mock("@/lib/server/fee-config", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/server/fee-config")>();
+  return { ...actual, readFeeConfig: (...args: Parameters<typeof actual.readFeeConfig>) => m.fees(...args) ?? actual.readFeeConfig(...args) };
+});
 vi.mock("@/lib/server/db", () => {
   const tx = {
     $queryRaw: m.lock,
     hoaServiceRequest: { findUnique: m.request },
     serviceTemplateEnrollment: { count: m.count, findFirst: m.mine, create: m.create, update: m.update },
-    communityUnitHomeDetail: { findMany: m.details, upsert: m.saveDetail },
+    communityUnitHomeDetail: { findMany: m.details },
+    $executeRaw: m.saveDetail,
   };
   return { db: { ...tx, $transaction: (fn: (client: typeof tx) => unknown) => fn(tx) } };
 });
 
 import { cancelServiceEnrollment, getServiceEnrollment, joinServiceEnrollment } from "@/lib/server/service-template-enrollment";
 import { templateHash } from "@/lib/server/service-template-requests";
-import { getServiceTemplate } from "@/lib/service-templates/catalog";
+import { SERVICE_TEMPLATES, getServiceTemplate } from "@/lib/service-templates/catalog";
+import { residentQuote } from "@/lib/service-templates/resident-quote";
 
 const pool = structuredClone(getServiceTemplate("pool_care")!);
 const card = { serviceKey: "pool_care", tierCents: { "3_5": 17_000, "6_9": 15_500, "10_19": 13_500, "20_plus": 11_500 }, adjustmentCents: { pool_size: { large: 2_500 }, spa: { yes: 1_500 } } };
@@ -188,14 +195,51 @@ describe("exact all-in quote from home details (#118)", () => {
     // 4th home, large pool, no spa: 17,000 + 2,500 = 19,500 + 12% fee (2,340) = 21,840
     await joinServiceEnrollment("resident-1", "request-1", { answers: large, expectedTotalCents: 21_840 });
     expect(m.create).toHaveBeenCalledWith({ data: expect.objectContaining({ feeBps: 1200, feeMinCents: 300, answers: large }) });
-    expect(m.saveDetail.mock.calls.map(([call]) => [call.where.unitId_detailKey, call.create.answerKey, call.update.answerKey, call.create.updatedByUserId])).toEqual([
-      [{ unitId: "unit-1", detailKey: "pool_size" }, "large", "large", "resident-1"],
-      [{ unitId: "unit-1", detailKey: "spa" }, "no", "no", "resident-1"],
+    // One native upsert per detail, in key order: (unitId, detailKey, answerKey, updatedByUserId).
+    expect(m.saveDetail.mock.calls.map(([sql, ...values]) => [sql.join("?").includes("ON CONFLICT (\"unitId\", \"detailKey\") DO UPDATE"), ...values])).toEqual([
+      [true, "unit-1", "pool_size", "large", "resident-1"],
+      [true, "unit-1", "spa", "no", "resident-1"],
     ]);
   });
 
   it("saves nothing when the price changed", async () => {
     await expect(joinServiceEnrollment("resident-1", "request-1", { answers: large, expectedTotalCents: 1 })).rejects.toMatchObject({ status: 409 });
     expect(m.saveDetail).not.toHaveBeenCalled();
+  });
+
+  it("prices a joined home with the fee settings its sign-up recorded, not today's", async () => {
+    vi.stubEnv("BUNDLEEN_FEE_BPS", "1500");
+    m.mine.mockResolvedValue({ id: "e1", joinedAt: new Date(), answers: large, payerUserId: "resident-1", feeBps: 1000, feeMinCents: 200 });
+    const view = await getServiceEnrollment("resident-1", "request-1");
+    // 3 homes, large pool: 19,500 + 10% (not 15%)
+    expect(view.quote).toMatchObject({ providerCents: 19_500, feeCents: 1_950, totalCents: 21_450 });
+    expect(view.quote.lines.at(-1)).toEqual({ kind: "fee", label: "Bundleen fee", cents: 1_950 });
+    expect(view.tiers.map((tier) => tier.feeCents)).toEqual([1_950, 1_800, 1_600, 1_400]);
+  });
+
+  it("uses one fee reading for the price check and the record, so the record always reproduces the price", async () => {
+    // If the settings were read twice, the record would carry 20% while the price checked used 10%.
+    m.fees.mockReturnValueOnce({ feeBps: 1000, feeMinCents: 200 }).mockReturnValue({ feeBps: 2000, feeMinCents: 500 });
+    await joinServiceEnrollment("resident-1", "request-1", { answers: large, expectedTotalCents: 21_450 });
+    expect(m.create.mock.calls[0][0].data).toMatchObject({ feeBps: 1000, feeMinCents: 200 });
+  });
+
+  it.each(SERVICE_TEMPLATES.map((template) => [template.serviceKey, template] as const))("%s: the recorded sign-up reproduces the quoted total", async (_key, template) => {
+    const service = structuredClone(template);
+    const h = templateHash(service);
+    const rate = {
+      serviceKey: service.serviceKey,
+      tierCents: { "3_5": 17_000, "6_9": 15_500, "10_19": 13_500, "20_plus": 11_500 },
+      adjustmentCents: Object.fromEntries(service.priceQuestions.map((q) => [q.key, Object.fromEntries(q.answers.filter((a) => !a.baseline).map((a, i) => [a.key, 1_000 * (i + 1)]))])),
+    };
+    m.request.mockResolvedValue({ ...awarded(), serviceTemplateKey: service.serviceKey, serviceTemplateSnapshot: service, serviceTemplateHash: h, agreement: { id: "agreement-1", status: "active", rateCard: { rateCard: rate, templateHash: h } } });
+    vi.stubEnv("BUNDLEEN_FEE_BPS", "1100");
+    vi.stubEnv("BUNDLEEN_FEE_MIN_CENTS", "250");
+    // Every question at its most expensive answer.
+    const answers = Object.fromEntries(service.priceQuestions.map((q) => [q.key, q.answers[q.answers.length - 1].key]));
+    const quoted = (await getServiceEnrollment("resident-1", "request-1", answers)).quote;
+    await joinServiceEnrollment("resident-1", "request-1", { answers, expectedTotalCents: quoted.totalCents });
+    const record = m.create.mock.calls[0][0].data;
+    expect(residentQuote(service, rate, quoted.homeCount, record.answers, { feeBps: record.feeBps, feeMinCents: record.feeMinCents })).toEqual(quoted);
   });
 });
