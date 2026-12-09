@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="theme-color" content="#142c26">
+  <title>Bundleen · Agent mode</title>
+  <link rel="stylesheet" href="/chatty/workspace/workspace.css">
+  <link rel="stylesheet" href="/chatty/workspace/phone.css">
+  <link rel="stylesheet" href="/chatty/workspace/agent-live.css">
+  <script src="/chatty/workspace/model.js" defer></script>
+  <script src="/chatty/workspace/agent-live.js" defer></script>
+</head>
+<body class="agent sheet-open" data-state="ready">
+  <header class="agent-header">
+    <div class="brand"><img src="/bundleen/brand/bundleen-company-icon.svg" alt="">Bundleen</div>
+    <span class="header-scope">Cedar Grove HOA</span>
+    <div class="call-controls">
+      <button type="button" id="mute" aria-pressed="false" aria-label="Mute microphone" title="Mute microphone"><span class="mic-icon" aria-hidden="true"></span><span id="mute-label">Mute</span></button>
+      <a id="back-chat" class="studio-close" href="/chatty/chat?resume=1" aria-label="Close agent mode and return to chat"><span aria-hidden="true">×</span></a>
+    </div>
+  </header>
+  <main class="studio">
+    <div class="studio-top"><p class="micro"><span class="status-dot"></span> Agent mode</p><span>Weekly pool care <i>/</i> CG-204</span></div>
+    <div class="stage">
+      <section class="presence-side" aria-label="Conversation">
+        <div class="halo"><div class="orb agent-orb" aria-hidden="true"><img src="/chatty/workspace/presence.png" alt=""><i></i><b></b></div></div>
+      </section>
+      <section class="evidence-side" aria-label="Current conversation evidence">
+        <div class="evidence" id="evidence">
+          <div class="cover-photo"></div>
+          <div class="ev-main"><span class="micro">Cedar Grove HOA · Sample request</span><h1>Weekly <em>pool care.</em></h1><div class="ev-footer"><span>20 homes</span><span>2 provider bids</span><span>3 months</span></div></div>
+        </div>
+      </section>
+    </div>
+    <div class="sr">
+      <p id="speaker" role="status">Bundleen guide · Ready</p>
+      <p id="spoken" aria-live="polite">Hi, I’m your Bundleen guide. What would you like to explore?</p>
+      <p id="mic-status" role="status"></p>
+      <p id="live-status" role="alert"></p>
+    </div>
+  </main>
+</body>
+</html>

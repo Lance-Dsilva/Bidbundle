@@ -26,6 +26,7 @@ const BOARD_VENDOR_TRANSITION={
 const COMBINED_RELEASE79='8861c2c52c3c1cc3e699a4a84f4fb15e0218282a5ca94a26cef95b4619f16368';
 const flags = ['STRIPE_TEST_CONNECT', 'STRIPE_TEST_CARD_SETUP', 'STRIPE_TEST_PAYMENTS', 'STRIPE_TEST_TRANSFERS', 'STRIPE_TEST_REFUNDS', 'STRIPE_TEST_WEBHOOK_INTAKE'];
 const requiredTables = ['User','ProviderProfile','Community','CommunityUnit','HoaServiceRequest','HoaRequestParticipation','ServiceBid','ServiceAgreement','ServiceOccurrence','ServiceVisit','SupportTicket','OutboxEvent'];
+const CHATTY_RELEASE80='0203760c3846b286e4810b96a339695f1393afcf61befd0006831846ae8301b7';
 export async function migrationManifest(root) {
   const entries = await readdir(root, { withFileTypes: true });
   const manifest = new Map();
@@ -90,6 +91,7 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
     const manifestSha256=hashPairs(ordered.map(name=>[name,manifest.get(name)]));
     const boardVendorRepaired=historySha256===BOARD_VENDOR_TRANSITION.to && manifestSha256===BOARD_VENDOR_TRANSITION.to;
     const combinedRelease79=historySha256===COMBINED_RELEASE79 && manifestSha256===COMBINED_RELEASE79;
+    const chattyUpgrade=manifestSha256===CHATTY_RELEASE80 && [COMBINED_RELEASE79,CHATTY_RELEASE80].includes(historySha256);
     let approved;
     const loadReferences=async()=>approved ??= references ?? JSON.parse(await readFile(new URL('./community-schema-references.json',import.meta.url),'utf8'));
     let gap=false, appliedAfterGap=false;
@@ -120,7 +122,7 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
       }
       boardVendorTransition=true;
     }
-    if(legacyCompatibility || boardVendorTransition || boardVendorRepaired || combinedRelease79){
+    if(legacyCompatibility || boardVendorTransition || boardVendorRepaired || combinedRelease79 || chattyUpgrade){
       if(manifest.get(RESTORE_NAME)!==RESTORE_CHECKSUM || !history.some(row=>row.migration_name===RESTORE_NAME && row.checksum===RESTORE_CHECKSUM && row.finished_at)) throw new Error('Legacy compatibility requires the exact restore migration');
       const refs=await loadReferences();
       const matches=Array.isArray(refs)?refs.filter(row=>row.historySha256===historySha256):[];

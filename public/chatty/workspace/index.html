@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="theme-color" content="#f5f7ee"><title>Bundleen · Cedar Grove workspace</title>
+  <link rel="stylesheet" href="/chatty/workspace/agent-overlay.css"><script src="/chatty/workspace/agent-entry.js"></script>
+  <link rel="stylesheet" href="/chatty/workspace/workspace.css"><link rel="stylesheet" href="/chatty/workspace/phone.css"><script src="/chatty/workspace/model.js" defer></script><script src="/chatty/workspace/workspace.js" defer></script>
+</head>
+<body class="workspace">
+  <aside class="rail" id="rail" aria-label="Workspace navigation">
+    <div class="brand"><img src="/bundleen/brand/bundleen-company-icon.svg" alt="">Bundleen</div>
+    <button type="button" class="phone-only nav-done" id="nav-done">Done</button>
+    <button type="button" class="new-thread" id="new"><img src="/bundleen/icons/edit.svg" alt="">New chat <span>＋</span></button>
+    <p class="micro nav-title">Recent chats</p>
+    <button type="button" id="recent" class="recent"><img src="/bundleen/icons/chat.svg" alt="">Weekly pool care</button>
+    <div class="account"><span class="initials">MC</span><div><strong>Maya Chen</strong><small>Community manager</small></div></div>
+  </aside>
+  <button type="button" class="scrim" id="dismiss" aria-label="Close navigation"></button>
+  <main class="main">
+    <header class="topbar">
+      <div class="scope"><button type="button" id="menu" aria-controls="rail" aria-expanded="false" aria-label="Open navigation"><span class="nav-glyph" aria-hidden="true"></span></button><span class="status-dot"></span><span>Cedar Grove HOA</span></div>
+      <a class="dashboard" href="/app/hoa/dashboard"><img src="/bundleen/icons/more-grid.svg" alt="">Open dashboard <span aria-hidden="true">↗</span></a>
+    </header>
+    <section class="chat-body" id="chat-body" aria-label="Conversation">
+      <div class="welcome" id="welcome">
+        <div class="orb welcome-orb" aria-hidden="true"><img src="/chatty/workspace/presence.png" alt=""><i></i><b></b></div>
+        <p class="hello">Good morning, Maya.</p>
+        <h1>Where shall <em>we start?</em></h1>
+      </div>
+      <div id="thread" class="thread" hidden></div>
+      <div id="dock" class="dock">
+        <form id="composer" class="composer">
+          <label class="sr" for="message">Message your community guide</label>
+          <input id="message" autocomplete="off" placeholder="Ask about your community…">
+          <div class="composer-tools"><a id="agent-link" class="agent-link" href="/chatty/agent"><span class="voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>Agent mode</a><button id="send" type="submit" aria-label="Send message" disabled>↑</button></div>
+        </form>
+        <div class="suggestions" id="suggestions"><button data-starter="compare"><img class="phone-only task-icon" src="/bundleen/icons/scale.svg" alt=""><span class="task-copy">Compare the pool bids<small class="phone-only">Weekly pool care · 2 proposals</small></span><span class="task-arrow">↗</span></button><button data-starter="dates"><img class="phone-only task-icon" src="/bundleen/icons/calendar.svg" alt=""><span class="task-copy">Who can start sooner?</span><span class="task-arrow">↗</span></button></div>
+      </div>
+    </section>
+  </main>
+  <div class="sr" id="announce" aria-live="polite"></div>
+</body>
+</html>
