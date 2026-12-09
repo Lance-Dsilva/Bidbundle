@@ -45,6 +45,13 @@ describe("/hoa/pilot board packet page", () => {
     expect(document.body.textContent).not.toMatch(/\d+\s?%|\$\d/);
   });
 
+  it("does not promise residents that the HOA keeps their contact details private", () => {
+    // HOA managers invite residents by email, so the sample announcement must
+    // not tell residents the association "does not share your contact details".
+    const announcement = boardPacketSections.find((section) => section.id === "resident-announcement")!;
+    expect(JSON.stringify(announcement)).not.toMatch(/contact details/i);
+  });
+
   it("links to the downloadable board packet PDF", () => {
     render(<BoardPacketPage />);
     const download = screen.getByRole("link", { name: /download board packet/i });

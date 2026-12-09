@@ -93,7 +93,7 @@ export const boardPacketSections: BoardPacketSection[] = [
           "Subject: An optional home services program for [Community name] residents",
           "Dear neighbors,",
           "The board has agreed to let Bundleen tell you about an optional resident program for recurring home services, starting with pool care and a gardener.",
-          "This is an optional resident program, not an HOA vendor contract. The association is not hiring a provider, does not share your contact details, and does not handle billing or service questions. If you join, you sign up and pay for your own service directly through Bundleen.",
+          "This is an optional resident program, not an HOA vendor contract. The association is not hiring a provider and does not handle billing or service questions. If you join, you sign up and pay for your own service directly through Bundleen.",
           "Neighbors who choose the same service are grouped, and the price for every home drops when the group reaches the next size band. Licensed, insured local providers quote one price per group size.",
           "To learn more or sign up, visit [community link]. Questions go to Bundleen at [support contact], not to the HOA or the management company.",
           "— The [Community name] Board",
