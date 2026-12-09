@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { AudienceLanding } from "@/components/marketing/AudienceLanding";
 
 export const metadata: Metadata = {
-  title: "Bundleen for HOAs — Recurring home services, cheaper with your neighbors",
+  title: "Bundleen for HOAs — Recurring services, cheaper with neighbors",
   description:
     "Bring recurring home services to your HOA's residents at no cost to the association. Neighbors join the same service, and the price drops as more homes sign up.",
 };
