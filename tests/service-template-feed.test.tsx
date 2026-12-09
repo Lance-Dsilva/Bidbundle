@@ -50,6 +50,13 @@ it("opens the rate card form, never the whole-job or v1 pool form", async () => 
   expect(within(card).queryByText("Pool-cleaning bid")).not.toBeInTheDocument();
 });
 
+it("says what the group prices are for, so extras are not counted twice (#128)", async () => {
+  const card = await load();
+  fireEvent.click(within(card).getByRole("button", { name: "Submit bid" }));
+  const note = within(card).getByText(/Group prices are for a home with:/);
+  expect(note.textContent).toBe("Group prices are for a home with: Pool size: Standard · Attached spa: No. Each extra below is added on top, per home per month.");
+});
+
 it("shows the provider's own rate card without a legacy-pricing notice", async () => {
   const card = await load(ownRateCard);
   expect(within(card).getByText("Provider’s rate card (per home per month)")).toBeInTheDocument();

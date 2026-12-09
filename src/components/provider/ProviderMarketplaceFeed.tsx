@@ -616,6 +616,7 @@ export function RateCardForm({ item, disabled, onSubmit }: { item: ProviderFeedI
       <p className="font-semibold">Included</p><ul className="list-disc pl-5">{template.scope.map((line) => <li key={line}>{line}</li>)}</ul>
       <p className="mt-1 font-semibold">Not included</p><ul className="list-disc pl-5">{template.notIncluded.map((line) => <li key={line}>{line}</li>)}</ul>
     </details>
+    {template.basePriceFor.length ? <p className="mt-2 text-xs leading-5">Group prices are for a home with: <strong>{template.basePriceFor.join(" · ")}</strong>. Each extra below is added on top, {unit}.</p> : null}
     <fieldset disabled={disabled} className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
       <legend className="sr-only">Rate card</legend>
       {NEIGHBOR_TIERS.map((tier) => <label className="block text-xs" key={tier.key}>{TIER_LABELS[tier.key]} — USD {unit}<input className="mt-1" style={poolInputStyle} inputMode="decimal" type="text" name={`tier-${tier.key}`} {...invalid(`tier-${tier.key}`)} required defaultValue={centsToInput(current?.tierCents[tier.key])} /></label>)}

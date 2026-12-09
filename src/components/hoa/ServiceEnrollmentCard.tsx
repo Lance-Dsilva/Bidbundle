@@ -183,6 +183,11 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
             <p className="mt-1 text-xs text-[var(--muted)]">
               Price for a group of {current.homeCount} {current.homeCount === 1 ? "home" : "homes"} ({current.tierLabel}). No other fees.
             </p>
+            {current.monthlyEstimateCents !== null && current.visitsPerYear !== null ? (
+              <p className="text-xs font-semibold text-[var(--ink-900)]">
+                About {money(current.monthlyEstimateCents)} a month ({current.visitsPerYear} visits a year). You pay only for visits done.
+              </p>
+            ) : null}
             {current.homeCount < MIN_GROUP_HOMES ? (
               <p className="text-xs text-[var(--muted)]">Service starts now at the {current.tierLabel} price.</p>
             ) : null}

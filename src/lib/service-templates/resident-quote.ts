@@ -15,7 +15,7 @@
 import { priceCharge, type FeeConfig } from "@/lib/resident-price";
 import { NEIGHBOR_TIER_LABELS } from "@/lib/service-templates/display";
 import { providerPriceCents } from "@/lib/service-templates/pricing";
-import { MIN_GROUP_HOMES, NEIGHBOR_TIERS, type NeighborTierKey, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
+import { CADENCE_ANSWERS, FREQUENCY_QUESTION, MIN_GROUP_HOMES, NEIGHBOR_TIERS, type Cadence, type NeighborTierKey, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
 
 export type QuoteLine = { kind: "tier" | "option" | "fee"; label: string; cents: number };
 
@@ -30,6 +30,13 @@ export type ResidentQuote = {
   totalCents: number;
   /** Provider tier price, each paid option, then Bundleen's fee. Sums to totalCents. */
   lines: QuoteLine[];
+  /**
+   * Per-visit services with a resident-chosen frequency (#128): visits a year for
+   * the chosen frequency and the resulting average month, rounded to the cent.
+   * Bills charge the visits actually done; this is the estimate shown before joining.
+   */
+  visitsPerYear: number | null;
+  monthlyEstimateCents: number | null;
 };
 
 export type TierQuote = Omit<ResidentQuote, "homeCount"> & { minHomes: number; maxHomes: number | null };
@@ -52,6 +59,9 @@ export function residentQuote(
     { kind: "fee", label: "Bundleen fee", cents: charge.feeCents },
   ];
   if (lines.reduce((sum, line) => sum + line.cents, 0) !== charge.totalCents) throw new RangeError("Quote lines do not add up");
+  const chosen = template.frequency.cadence === "resident_choice" ? CADENCE_ANSWERS[answers[FREQUENCY_QUESTION] as Cadence] : undefined;
+  if (template.frequency.cadence === "resident_choice" && !chosen) throw new RangeError("Choose how often");
+  const visitsPerYear = chosen?.visitsPerYear ?? null;
   return {
     homeCount,
     tierKey: price.tierKey,
@@ -61,6 +71,8 @@ export function residentQuote(
     feeCents: charge.feeCents,
     totalCents: charge.totalCents,
     lines,
+    visitsPerYear,
+    monthlyEstimateCents: visitsPerYear === null ? null : Math.round((charge.totalCents * visitsPerYear) / 12),
   };
 }
 

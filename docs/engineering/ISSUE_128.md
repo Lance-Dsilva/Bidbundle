@@ -9,17 +9,19 @@ Stacked on #154 (#118). The template format is from #121, the saved home details
 - **Scope:** mow and edge, trim bushes and hedges, weed beds, blow, and haul away green waste. Haul-away is included at no extra charge, unlike competitors who charge for it.
 - **Provider requirements:** business license and general liability insurance.
 - **Price questions:** counted or pointed-to answers, as providers quote them. A competitor review showed bush counts in bands and weeding by front or back beds.
+- **Pricing:** per visit (owner decision after review). Providers quote a price per visit for each group size, plus per-visit extras for the yard. The frequency adds no price; it sets how many visits are billed. The resident card shows the price per visit and an estimate for the month (visits a year ÷ 12). Bills charge the visits actually done.
+- **Providers:** lawn care and landscaping providers both see and bid on gardener requests (owner decision). The template's category is `lawn`, with `alsoMatches: ["landscaping"]`, so vendor sourcing doesn't require the CSLB C-27 that `landscaping` sourcing uses.
 
 ## Template (`src/content/service-templates.json`, `gardener`)
 
 | Question | Kind | Answers (first = base price) |
 | --- | --- | --- |
-| How often | service detail | Monthly · Every 2 weeks (biweekly) · Weekly |
+| How often | service detail (no price; sets visits) | Monthly · Every 2 weeks (biweekly) · Weekly |
 | Lawn size | home detail | No lawn · Small (under 1,500 sq ft) · Medium (1,500 to 4,000 sq ft) · Large (over 4,000 sq ft) |
 | Bushes and hedges to trim | home detail | None · 1 to 5 · 6 to 10 · 11 to 20 · 21 or more |
 | Beds to weed | home detail | None · Front beds · Back beds · Front and back beds |
 
-- **Pricing:** per home per month. Providers price the monthly visit for each group size, plus a monthly extra for each other answer: every 2 weeks, weekly, a bigger lawn, more bushes, more beds.
+- **Pricing:** per home per visit. The rate card form tells providers what the group prices are for ("No lawn · None · None"), so yard extras are added on top and not counted twice.
 - **Not included:**
   - trees over 12 ft;
   - irrigation repair;
@@ -30,7 +32,12 @@ Stacked on #154 (#118). The template format is from #121, the saved home details
 
 ## Format change: resident-chosen frequency
 
-- `frequency.cadence` may be `resident_choice`. The template must then ask a `service_detail` question keyed `frequency` whose answers are cadences, with the least frequent as the baseline, because more visits only add to the price. A fixed-cadence template may not ask `frequency`.
+- `frequency.cadence` may be `resident_choice`. The template must then:
+  - be priced per visit;
+  - ask a `service_detail` question keyed `frequency` whose answers are cadences with their shared labels (`CADENCE_ANSWERS`), least frequent first.
+
+  `pricedQuestions()` leaves that question out of rate cards, prices and displays. A fixed-cadence template may not ask `frequency`.
+- `alsoMatches` names other provider trades that see and bid on the service. `requestTradeCategories()` is used by the provider feed, new-request notices and bid submission.
 - `cadenceLabel` reads "Each home chooses: monthly, every 2 weeks (biweekly) or weekly, year-round".
 - Each sign-up's answers record its frequency, ready for scheduling (#138).
 

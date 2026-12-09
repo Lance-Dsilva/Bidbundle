@@ -5,7 +5,7 @@
  * This is the provider's price only. The resident's all-in price adds Bundleen's
  * fee on top with the #137 helpers (priceCharge in src/lib/resident-price.ts).
  */
-import { MIN_GROUP_HOMES, NEIGHBOR_TIERS, MAX_PRICE_CENTS, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
+import { MIN_GROUP_HOMES, NEIGHBOR_TIERS, MAX_PRICE_CENTS, pricedQuestions, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
 
 export function neighborTierFor(homeCount: number) {
   if (!Number.isSafeInteger(homeCount) || homeCount < 0) throw new RangeError("Home count must be a whole number");
@@ -32,6 +32,7 @@ export function providerPriceCents(
   for (const question of template.priceQuestions) {
     const answer = question.answers.find((option) => option.key === answers[question.key]);
     if (!answer) throw new RangeError(`Answer needed for: ${question.label}`);
+    if (!pricedQuestions(template).includes(question)) continue;
     if (!answer.baseline) {
       const price = rateCard.adjustmentCents[question.key]?.[answer.key];
       if (!Number.isSafeInteger(price) || price < 0 || price > MAX_PRICE_CENTS) throw new RangeError("Rate card is missing a valid price for this answer");

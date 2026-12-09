@@ -20,6 +20,7 @@ describe("residentQuote (#122 part 2)", () => {
         { kind: "tier", label: "Provider price for 3–5 homes", cents: 17_000 },
         { kind: "fee", label: "Bundleen fee", cents: 1_700 },
       ],
+      visitsPerYear: null, monthlyEstimateCents: null,
     });
   });
 
@@ -87,5 +88,27 @@ describe("exact all-in quote (#118)", () => {
   it("applies the $2 minimum fee at every tier", () => {
     const cheap = parseRateCard(pool, { serviceKey: "pool_care", tierCents: { "3_5": 1_500, "6_9": 1_200, "10_19": 1_000, "20_plus": 900 }, adjustmentCents: { pool_size: { large: 0 }, spa: { yes: 0 } } });
     expect(residentTierQuotes(pool, cheap, basic, LAUNCH).map((tier) => tier.feeCents)).toEqual([200, 200, 200, 200]);
+  });
+});
+
+describe("gardener: priced per visit, frequency chosen by the home (#128)", () => {
+  const gardener = getServiceTemplate("gardener")!;
+  const yardCard = parseRateCard(gardener, {
+    serviceKey: "gardener", tierCents: { "3_5": 6_000, "6_9": 5_500, "10_19": 5_000, "20_plus": 4_500 },
+    adjustmentCents: { lawn_size: { small: 500, medium: 1_000, large: 2_000 }, shrubs: { up_to_5: 500, from_6_to_10: 1_000, from_11_to_20: 2_000, over_20: 3_000 }, weed_beds: { front: 800, back: 800, front_and_back: 1_500 } },
+  });
+  const yard = { lawn_size: "medium", shrubs: "from_6_to_10", weed_beds: "front" };
+
+  it("charges the same per visit at any frequency, and estimates the month from the visits a year", () => {
+    // 4 homes: 6,000 + 1,000 + 1,000 + 800 = 8,800 per visit + 10% fee = 9,680
+    const at = (frequency: string) => residentQuote(gardener, yardCard, 4, { frequency, ...yard }, LAUNCH);
+    expect([at("monthly"), at("every_2_weeks"), at("weekly")].map((q) => [q.totalCents, q.visitsPerYear, q.monthlyEstimateCents])).toEqual([
+      [9_680, 12, 9_680], [9_680, 26, 20_973], [9_680, 52, 41_947],
+    ]);
+    expect(at("weekly").lines.map((line) => line.label)).toEqual(["Provider price for 3–5 homes", "Lawn size: Medium (1,500 to 4,000 sq ft)", "Bushes and hedges to trim: 6 to 10", "Beds to weed: Front beds", "Bundleen fee"]);
+  });
+
+  it("needs a frequency", () => {
+    expect(() => residentQuote(gardener, yardCard, 4, { frequency: "daily", ...yard }, LAUNCH)).toThrow();
   });
 });

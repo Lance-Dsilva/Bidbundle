@@ -12,7 +12,8 @@ import { createHash } from "node:crypto";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { cadenceLabel, neighborTierLabel, templateDisplay } from "@/lib/service-templates/display";
 import { SERVICE_TEMPLATES, getServiceTemplate } from "@/lib/service-templates/catalog";
-import { NEIGHBOR_TIERS, parseRateCard, serviceTemplateSchema, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
+import { NEIGHBOR_TIERS, parseRateCard, serviceTemplateSchema, type RateCard, type ServiceTemplate, pricedQuestions } from "@/lib/service-templates/schema";
+import { normalizeServiceCategory, type ServiceCategory } from "@/lib/service-categories";
 
 export { cadenceLabel };
 
@@ -101,10 +102,21 @@ export function rateCardSummary(template: ServiceTemplate, rateCard: RateCard): 
       label: neighborTierLabel(tier),
       cents: rateCard.tierCents[tier.key],
     })),
-    options: template.priceQuestions.flatMap((question) => question.answers
+    options: pricedQuestions(template).flatMap((question) => question.answers
       .filter((answer) => !answer.baseline)
       .map((answer) => ({ label: `${question.label}: ${answer.label}`, cents: rateCard.adjustmentCents[question.key]?.[answer.key] ?? 0 }))),
   };
+}
+
+/**
+ * Provider trades that see and may bid on a request: its own category plus any
+ * other trades its standard service names (#128: the gardener reaches lawn care
+ * and landscaping providers). Follows the current catalog, like provider matching.
+ */
+export function requestTradeCategories(request: { category: string; serviceTemplateKey?: string | null }): ServiceCategory[] {
+  const own = normalizeServiceCategory(request.category);
+  const extra = request.serviceTemplateKey ? getServiceTemplate(request.serviceTemplateKey)?.alsoMatches ?? [] : [];
+  return [...new Set([...(own ? [own] : []), ...extra])];
 }
 
 /** Standard services a manager may open, or none while the flag is off. */

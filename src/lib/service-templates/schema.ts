@@ -70,10 +70,20 @@ const month = z.number().int().min(1).max(12);
 
 /** Fixed cadences, least frequent last. */
 export const CADENCES = ["weekly", "every_2_weeks", "monthly", "every_2_months", "quarterly"] as const;
+export type Cadence = (typeof CADENCES)[number];
+/** One label and visit count per cadence, so a resident's choice reads and schedules the same everywhere. */
+export const CADENCE_ANSWERS: Record<Cadence, { label: string; visitsPerYear: number }> = {
+  weekly: { label: "Weekly", visitsPerYear: 52 },
+  every_2_weeks: { label: "Every 2 weeks (biweekly)", visitsPerYear: 26 },
+  monthly: { label: "Monthly", visitsPerYear: 12 },
+  every_2_months: { label: "Every 2 months", visitsPerYear: 6 },
+  quarterly: { label: "Every 3 months", visitsPerYear: 4 },
+};
 /**
- * "resident_choice": each resident picks how often (#128). The template then asks
- * a service_detail question keyed FREQUENCY_QUESTION whose answers are cadences,
- * with the least frequent as the baseline, since more visits only add to the price.
+ * "resident_choice" (#128, owner decision): each home picks how often. The template
+ * is priced per visit; the frequency sets how many visits are billed and adds no
+ * price of its own. It asks a service_detail question keyed FREQUENCY_QUESTION
+ * whose answers are cadences with their shared labels, least frequent first.
  */
 export const FREQUENCY_QUESTION = "frequency";
 
@@ -83,6 +93,8 @@ export const serviceTemplateSchema = z.strictObject({
   displayName: text,
   /** Provider matching still uses SERVICE_CATEGORIES; several templates may share one. */
   category: z.enum(SERVICE_CATEGORIES),
+  /** Other provider trades that also see and bid on this service (#128: gardener → lawn care and landscaping). */
+  alsoMatches: z.array(z.enum(SERVICE_CATEGORIES)).min(1).max(3).optional(),
   scope: textList,
   notIncluded: textList,
   frequency: z.strictObject({
@@ -101,14 +113,20 @@ export const serviceTemplateSchema = z.strictObject({
 }).superRefine((template, ctx) => {
   const keys = template.priceQuestions.map((question) => question.key);
   if (new Set(keys).size !== keys.length) ctx.addIssue({ code: "custom", message: "Question keys must be unique" });
+  if (template.alsoMatches && (template.alsoMatches.includes(template.category) || new Set(template.alsoMatches).size !== template.alsoMatches.length)) {
+    ctx.addIssue({ code: "custom", message: "alsoMatches lists other categories, once each" });
+  }
   const frequency = template.priceQuestions.find((question) => question.key === FREQUENCY_QUESTION);
   if (template.frequency.cadence === "resident_choice") {
     const cadences: readonly string[] = CADENCES;
-    const offered = frequency?.answers.map((answer) => answer.key) ?? [];
-    const leastFrequent = [...offered].sort((a, b) => cadences.indexOf(b) - cadences.indexOf(a))[0];
-    if (!frequency || frequency.kind !== "service_detail" || offered.some((key) => !cadences.includes(key))
-        || frequency.answers.find((answer) => answer.baseline)?.key !== leastFrequent) {
-      ctx.addIssue({ code: "custom", message: `A resident-chosen frequency needs a service_detail "${FREQUENCY_QUESTION}" question of cadences, with the least frequent as the baseline` });
+    const offered = frequency?.answers ?? [];
+    const leastFrequentFirst = offered.every((answer, i) => i === 0 || cadences.indexOf(answer.key) < cadences.indexOf(offered[i - 1].key));
+    const sharedLabels = offered.every((answer) => cadences.includes(answer.key) && CADENCE_ANSWERS[answer.key as Cadence].label === answer.label);
+    if (!frequency || frequency.kind !== "service_detail" || !sharedLabels || !leastFrequentFirst || !offered[0]?.baseline) {
+      ctx.addIssue({ code: "custom", message: `A resident-chosen frequency needs a service_detail "${FREQUENCY_QUESTION}" question of cadences with their shared labels, least frequent first` });
+    }
+    if (template.priceUnit !== "per_home_per_visit") {
+      ctx.addIssue({ code: "custom", message: "A resident-chosen frequency is priced per visit" });
     }
   } else if (frequency) {
     ctx.addIssue({ code: "custom", message: `Only a resident-chosen frequency may ask "${FREQUENCY_QUESTION}"` });
@@ -126,6 +144,11 @@ export const serviceTemplateSchema = z.strictObject({
 
 export type ServiceTemplate = z.infer<typeof serviceTemplateSchema>;
 
+/** Questions that carry a price. A resident-chosen frequency sets the number of visits, not the price per visit. */
+export function pricedQuestions(template: ServiceTemplate) {
+  return template.priceQuestions.filter((question) => !(template.frequency.cadence === "resident_choice" && question.key === FREQUENCY_QUESTION));
+}
+
 const cents = z.number().int().min(0).max(MAX_PRICE_CENTS);
 
 export type RateCard = {
@@ -142,7 +165,7 @@ export type RateCard = {
  */
 export function parseRateCard(template: ServiceTemplate, input: unknown): RateCard {
   const tierShape = Object.fromEntries(NEIGHBOR_TIERS.map((tier) => [tier.key, cents.min(1)])) as Record<NeighborTierKey, typeof cents>;
-  const adjustmentShape = Object.fromEntries(template.priceQuestions.map((question) => [
+  const adjustmentShape = Object.fromEntries(pricedQuestions(template).map((question) => [
     question.key,
     z.strictObject(Object.fromEntries(question.answers.filter((answer) => !answer.baseline).map((answer) => [answer.key, cents]))),
   ]));

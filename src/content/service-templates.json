@@ -60,7 +60,10 @@
     "version": 1,
     "serviceKey": "gardener",
     "displayName": "Gardener",
-    "category": "landscaping",
+    "category": "lawn",
+    "alsoMatches": [
+      "landscaping"
+    ],
     "scope": [
       "Mow and edge the lawn",
       "Trim bushes and hedges, up to the number you choose",
@@ -79,7 +82,7 @@
       "cadence": "resident_choice",
       "season": "year_round"
     },
-    "priceUnit": "per_home_per_month",
+    "priceUnit": "per_home_per_visit",
     "priceQuestions": [
       {
         "key": "frequency",

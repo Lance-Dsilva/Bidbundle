@@ -114,7 +114,7 @@ describe("display data", () => {
     expect(managerServiceTemplates({ SERVICE_TEMPLATE_REQUESTS: "1" })).toEqual([
       expect.objectContaining({ serviceKey: "pool_care", category: "pool_care", displayName: "Weekly pool care" }),
       // #128: the gardener launches with pool care; each home picks its frequency.
-      expect.objectContaining({ serviceKey: "gardener", category: "landscaping", displayName: "Gardener", cadenceLabel: "Each home chooses: monthly, every 2 weeks (biweekly) or weekly, year-round" }),
+      expect.objectContaining({ serviceKey: "gardener", category: "lawn", displayName: "Gardener", cadenceLabel: "Each home chooses: monthly, every 2 weeks (biweekly) or weekly, year-round" }),
     ]);
   });
 
@@ -125,5 +125,14 @@ describe("display data", () => {
       { questionKey: "pool_size", answerKey: "large", label: "Pool size: Large" },
       { questionKey: "spa", answerKey: "yes", label: "Attached spa: Yes" },
     ] });
+  });
+});
+
+describe("requestTradeCategories (#128)", () => {
+  it("lets lawn care and landscaping providers see a gardener request, and only pool providers see pool care", async () => {
+    const { requestTradeCategories } = await import("@/lib/server/service-template-requests");
+    expect(requestTradeCategories({ category: "lawn", serviceTemplateKey: "gardener" })).toEqual(["lawn", "landscaping"]);
+    expect(requestTradeCategories({ category: "pool_care", serviceTemplateKey: "pool_care" })).toEqual(["pool_care"]);
+    expect(requestTradeCategories({ category: "cleaning", serviceTemplateKey: null })).toEqual(["cleaning"]);
   });
 });
