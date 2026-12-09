@@ -22,7 +22,7 @@ const NAVIGATION = [
   ["Sign in", "/sign-in"],
 ] as const;
 const AUDIENCES = [
-  { name: "HOA", Page: HomePage, heading: "Home services, better together.", action: "Bring Bundleen to your community", href: "/community-onboarding" },
+  { name: "HOA", Page: HomePage, heading: "Recurring home services, cheaper with your neighbors.", action: "Bring Bundleen to your community", href: "/community-onboarding" },
   { name: "resident", Page: ResidentsPage, heading: "Your neighbors. Your next service.", action: "Open my community", href: "/app/homeowner/community" },
   { name: "provider", Page: ProvidersPage, heading: "Nearby homes. Better routes.", action: "Apply as a provider", href: "/get-started?role=provider" },
 ] as const;
@@ -154,10 +154,12 @@ describe("service catalog", () => {
     const catalog = section("services");
     const items = within(catalog).getAllByRole("listitem");
     expect(items.map((item) => within(item).getByRole("heading").textContent)).toEqual(serviceCatalogData.services.map((service) => service.name));
-    const pool = items.find((item) => within(item).queryByRole("heading", { name: "Pool care" }))!;
-    expect(pool).toHaveTextContent("Launching first in California");
-    expect(pool).toHaveTextContent("Weekly");
-    for (const item of items.filter((entry) => entry !== pool)) expect(item).toHaveTextContent("Coming soon");
+    // Owner decision: pool care and a gardener launch first, in California.
+    const launching = items.filter((item) => item.textContent!.includes("Launching first in California"));
+    expect(launching.map((item) => within(item).getByRole("heading").textContent)).toEqual(["Pool care", "Gardener"]);
+    expect(launching[0]).toHaveTextContent("Weekly");
+    expect(launching[1]).toHaveTextContent("Every two weeks");
+    for (const item of items.filter((entry) => !launching.includes(entry))) expect(item).toHaveTextContent("Coming soon");
     expect(catalog.querySelector("a,button,input,select,form")).toBeNull();
   });
 

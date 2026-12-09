@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { AudienceLanding } from "@/components/marketing/AudienceLanding";
 
 export const metadata: Metadata = {
-  title: "Bundleen for HOAs — Recurring home services, better together",
+  title: "Bundleen for HOAs — Recurring home services, cheaper with your neighbors",
   description:
     "Bring recurring home services to your HOA's residents at no cost to the association. Neighbors join the same service, and the price drops as more homes sign up.",
 };
@@ -13,8 +13,8 @@ export default function HomePage() {
     <AudienceLanding
       audience="hoa"
       eyebrow="For HOA boards and community managers"
-      title={<>Home services, <em>better together.</em></>}
-      description="Recurring home services for your residents, at no cost to your HOA. Pool care comes first, with lawn care, pest control and more to follow. The more neighbors join a service, the lower the price for everyone."
+      title={<>Recurring home services, <em>cheaper with your neighbors.</em></>}
+      description="Recurring home services for your residents, at no cost to your HOA. Pool care and a gardener come first, with pest control and more to follow. The more neighbors join a service, the lower the price for everyone."
       action={{ href: "/community-onboarding", label: "Bring Bundleen to your community" }}
       pricingExample
       serviceCatalog
@@ -34,12 +34,12 @@ export default function HomePage() {
       }}
       steps={[
         { title: "Introduce your community.", body: "Tell us about your HOA through community onboarding, and approve the announcement we prepare for your residents." },
-        { title: "Residents choose services.", body: "Homeowners sign up for the services they want, starting with pool care." },
+        { title: "Residents choose services.", body: "Homeowners sign up for the services they want, starting with pool care and a gardener." },
         { title: "Service starts with the first homes.", body: "A licensed, insured local provider begins once neighbors join, at the price for the smallest group." },
         { title: "Prices drop as the group grows.", body: "When the group reaches the next size band, everyone’s price drops, and residents see where it stands." },
       ]}
       questions={[
-        { question: "Who is Bundleen for?", answer: "HOA boards and community managers bring Bundleen to the community. Residents then sign up for the recurring home services they want. We launch one service at a time, starting with pool care, and add lawn care, pest control and more as residents ask for them." },
+        { question: "Who is Bundleen for?", answer: "HOA boards and community managers bring Bundleen to the community. Residents then sign up for the recurring home services they want. We start with pool care and a gardener, and add pest control and more as residents ask for them." },
         { question: "Does the association pay to get started?", answer: "Bringing Bundleen to your HOA has no cost to the association. Residents pay for the services they choose, with any paid pilot terms shared before they commit." },
         { question: "Who selects the provider?", answer: "Bundleen collects quotes from licensed, insured local providers. Your community’s authorized manager reviews them before a provider is selected, and your HOA’s own approval requirements still apply." },
         { question: "What sets the residents’ price?", answer: "The provider quotes one price for each group size. Residents see one all-in monthly price, with no other fees. It drops when the group reaches the next size band." },

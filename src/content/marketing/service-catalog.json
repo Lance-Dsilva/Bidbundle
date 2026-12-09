@@ -13,13 +13,15 @@
       "status": "launching"
     },
     {
-      "key": "pest_control",
-      "name": "Pest control",
-      "status": "coming_soon"
+      "key": "gardener",
+      "name": "Gardener",
+      "status": "launching",
+      "cadence": "Every two weeks",
+      "summary": "Mow, trim, weed beds and blow, green waste hauled away."
     },
     {
-      "key": "yard_maintenance",
-      "name": "Yard maintenance",
+      "key": "pest_control",
+      "name": "Pest control",
       "status": "coming_soon"
     },
     {

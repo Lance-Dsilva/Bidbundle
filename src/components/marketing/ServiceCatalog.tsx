@@ -22,7 +22,7 @@ export function ServiceCatalog() {
           <p className="eyebrow">Services</p>
           <h2 id="catalog-title">One place for the<br />{" "}services homes need.</h2>
         </div>
-        <p>We launch one service at a time, starting with pool care in California. The rest follow as residents ask for them.</p>
+        <p>We start in California with pool care and a gardener. More services follow as residents ask for them.</p>
       </div>
       <ul className="catalog-list" role="list">
         {(catalog.services as Service[]).map((service) => {
