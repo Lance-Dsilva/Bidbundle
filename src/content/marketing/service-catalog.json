@@ -1,0 +1,53 @@
+{
+  "statuses": {
+    "live": "Live",
+    "launching": "Launching first in California",
+    "coming_soon": "Coming soon"
+  },
+  "services": [
+    {
+      "key": "pool_care",
+      "name": "Pool care",
+      "cadence": "Weekly",
+      "summary": "Clean, balance and check equipment, chemicals included.",
+      "status": "launching"
+    },
+    {
+      "key": "gardener",
+      "name": "Gardener",
+      "status": "launching",
+      "cadence": "Every two weeks",
+      "summary": "Mow, trim, weed beds and blow, green waste hauled away."
+    },
+    {
+      "key": "pest_control",
+      "name": "Pest control",
+      "status": "coming_soon"
+    },
+    {
+      "key": "mosquito_control",
+      "name": "Mosquito control",
+      "status": "coming_soon"
+    },
+    {
+      "key": "solar_cleaning",
+      "name": "Solar panel cleaning",
+      "status": "coming_soon"
+    },
+    {
+      "key": "hedge_trimming",
+      "name": "Bush & hedge trimming",
+      "status": "coming_soon"
+    },
+    {
+      "key": "pet_waste",
+      "name": "Pet waste removal",
+      "status": "coming_soon"
+    },
+    {
+      "key": "house_cleaning",
+      "name": "House cleaning",
+      "status": "coming_soon"
+    }
+  ]
+}

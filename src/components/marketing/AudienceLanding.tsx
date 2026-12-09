@@ -7,6 +7,7 @@ import { ServiceGuarantee, serviceGuaranteeEnabled } from "@/components/sharing/
 import { BundleenCompanyIcon } from "@/components/brand/BundleenCompanyIcon";
 import { LandingInteractions } from "./LandingInteractions";
 import { PricingExample } from "./PricingExample";
+import { ServiceCatalog } from "./ServiceCatalog";
 
 import "@/app/landing.css";
 
@@ -21,6 +22,8 @@ type AudienceLandingProps = {
   action: Action;
   entryGuidance?: ReactNode;
   pricingExample?: boolean;
+  /** Show the public list of recurring services and their launch status. */
+  serviceCatalog?: boolean;
   benefitsTitle: ReactNode;
   benefits: Benefit[];
   story: { title: ReactNode; paragraphs: string[]; plannedTerms: string };
@@ -114,8 +117,10 @@ export function AudienceLanding(props: AudienceLandingProps) {
           <figure className="hero-scene">
             <Image src="/marketing/homepage-v5/neighborhood-hero.png" width={1536} height={1024} alt="Illustrative scene of a homeowner and a service professional outside a home." priority sizes="(max-width: 899px) 100vw, (max-width: 1279px) 900px, (max-width: 1440px) 65.5vw, 944px" />
           </figure>
-          <Link className="hero-scroll" href="#benefits"><span>Explore the benefits</span><span aria-hidden="true">↓</span></Link>
+          <Link className="hero-scroll" href={props.serviceCatalog ? "#services" : "#benefits"}><span>{props.serviceCatalog ? "See the services" : "Explore the benefits"}</span><span aria-hidden="true">↓</span></Link>
         </section>
+
+        {props.serviceCatalog && <ServiceCatalog />}
 
         <section className="services shell" id="benefits" aria-labelledby="benefits-title">
           <div className="section-heading"><div><p className="eyebrow">For {props.audience === "hoa" ? "HOA boards and managers" : props.audience === "providers" ? "local service providers" : "your home and community"}</p><h2 id="benefits-title">{props.benefitsTitle}</h2></div></div>
