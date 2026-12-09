@@ -85,6 +85,7 @@ describe("HOA tour (/test)", () => {
     expect(byId("join-gardener").getAttribute("aria-pressed")).toBe("true");
     expect(byId("join-gardener").textContent).toBe("Join");
     expect(text("gathering")).toContain("3 of 3 homes joined, ready to start");
+    expect(text("join-gardener-status")).toBe("You joined the gardener in this preview. 3 of 3 homes joined, ready to start.");
     byId("start").click();
     byId("askServices").click();
     expect(text("reply")).toContain("The gardener has 3 of 3 homes and is ready to start.");
