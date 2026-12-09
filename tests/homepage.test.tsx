@@ -3,6 +3,8 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
+import serviceCatalogData from "@/content/marketing/service-catalog.json";
+import { catalogStatus } from "@/components/marketing/ServiceCatalog";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -110,7 +112,7 @@ describe("qualified examples and planned terms", () => {
     render(<Page />);
     const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
     const example = within(hero).getByText("Example · Weekly pool care").parentElement!;
-    // All-in (#118): the provider's example quote plus Bundleen's 10% fee.
+    // All-in (#118): an example provider quote of $170/$155/$135/$115 plus Bundleen's 10% fee.
     for (const [homes, price] of [["3–5 homes", "$187"], ["6–9 homes", "$170.50"], ["10–19 homes", "$148.50"], ["20+ homes", "$126.50"]]) {
       const tier = within(example).getByText(homes).parentElement!;
       expect(within(tier).getByText(price)).toBeInTheDocument();
@@ -118,8 +120,9 @@ describe("qualified examples and planned terms", () => {
     }
     // Owner decision: service starts with the first homes, at the 3–5 home price.
     expect(example).toHaveTextContent("Service starts with the first homes at the 3–5 home price, and drops as the group grows.");
-    expect(example).toHaveTextContent("Example pricing: a provider’s quote plus Bundleen’s fee, no other fees. Your community’s price is set by real provider quotes.");
-    expect(screen.getAllByText("Example pricing: a provider’s quote plus Bundleen’s fee, no other fees. Your community’s price is set by real provider quotes.")).toHaveLength(1);
+    expect(example).toHaveTextContent("Example pricing: one all-in monthly price per home, with no other fees. Your community’s price is set by real provider quotes.");
+    expect(screen.getAllByText("Example pricing: one all-in monthly price per home, with no other fees. Your community’s price is set by real provider quotes.")).toHaveLength(1);
+    expect(example.getAttribute("role")).toBe("group");
     expect(document.body).not.toHaveTextContent(/not guaranteed|opportunity for better pricing/i);
   });
 
@@ -150,9 +153,10 @@ describe("service catalog", () => {
     render(<HomePage />);
     const catalog = section("services");
     const items = within(catalog).getAllByRole("listitem");
-    expect(items.length).toBeGreaterThanOrEqual(4);
+    expect(items.map((item) => within(item).getByRole("heading").textContent)).toEqual(serviceCatalogData.services.map((service) => service.name));
     const pool = items.find((item) => within(item).queryByRole("heading", { name: "Pool care" }))!;
-    expect(pool).toHaveTextContent("Launching first");
+    expect(pool).toHaveTextContent("Launching first in California");
+    expect(pool).toHaveTextContent("Weekly");
     for (const item of items.filter((entry) => entry !== pool)) expect(item).toHaveTextContent("Coming soon");
     expect(catalog.querySelector("a,button,input,select,form")).toBeNull();
   });
@@ -334,16 +338,40 @@ describe("semantics and original scenes", () => {
 });
 
 describe("group pricing copy matches the service rules", () => {
-  it("never says service waits for three homes or that every new home lowers the price", () => {
+  it("says service starts with the first homes and prices drop by size band", () => {
     render(<HomePage />);
-    const text = document.body.textContent ?? "";
-    expect(text).not.toMatch(/starts at (3|three) homes|once three neighbors|each new home lowers|every neighbor who joins lowers/i);
+    expect(screen.getByText("Service starts with the first homes.")).toBeInTheDocument();
+    expect(screen.getByText("Prices drop as the group grows.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/starts at (3|three) homes|once three neighbors|each new home lowers|every neighbor who joins lowers/i);
   });
 
-  it("says residents pay the provider's quote plus Bundleen's fee, with no other fees", () => {
+  it("promises one all-in monthly price with no other fees, without describing billing that is not live", () => {
     render(<HomePage />);
     const faq = screen.getByText("What sets the residents’ price?").closest("details, div, li")!;
-    expect(faq).toHaveTextContent("plus Bundleen’s fee");
-    expect(faq).toHaveTextContent("no other fees");
+    expect(faq).toHaveTextContent("one all-in monthly price, with no other fees");
+    const benefits = screen.getByRole("heading", { name: "Light work for your HOA" }).parentElement!;
+    expect(benefits).not.toHaveTextContent(/billing/i);
+  });
+});
+
+describe("service catalog data", () => {
+  it("uses only known statuses and unique keys", () => {
+    expect(new Set(serviceCatalogData.services.map((service) => service.key)).size).toBe(serviceCatalogData.services.length);
+    for (const service of serviceCatalogData.services) expect(() => catalogStatus(service.status)).not.toThrow();
+    expect(() => catalogStatus("soon")).toThrow("Unknown service status");
+  });
+
+  it("describes scope only for services that are launching or live", () => {
+    render(<HomePage />);
+    for (const service of serviceCatalogData.services.filter((entry) => entry.status === "coming_soon")) {
+      const card = within(section("services")).getByRole("heading", { name: service.name }).closest("li")!;
+      expect(card.querySelectorAll("p")).toHaveLength(1);
+      expect(card).toHaveTextContent("Coming soon");
+    }
+  });
+
+  it("points the hero link at the catalog on the HOA page", () => {
+    render(<HomePage />);
+    expect(screen.getByRole("link", { name: /See the services/ }).getAttribute("href")).toBe("#services");
   });
 });

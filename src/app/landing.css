@@ -253,43 +253,10 @@
   line-height: 1.5;
   font-weight: 700;
 }
-.landing-shell .example-prices {
-  display: grid;
-  grid-template-columns: repeat(2,minmax(0,1fr));
-  gap: 16px;
-  margin: 10px 0;
-}
-.landing-shell .example-prices dt {
+.landing-shell .example-note,.landing-shell .example-request {
   font-size: 14px;
   line-height: 1.5;
   color: var(--muted);
-}
-.landing-shell .example-prices dd {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  column-gap: 4px;
-  margin: 3px 0 0;
-  line-height: 1.4;
-}
-.landing-shell .example-prices strong {
-  display: block;
-  font-size: 30px;
-  letter-spacing: -1px;
-  font-weight: 600;
-}
-.landing-shell .example-prices span,.landing-shell .example-note {
-  font-size: 14px;
-  line-height: 1.5;
-  color: var(--muted);
-}
-.landing-shell .example-savings,.landing-shell .example-request {
-  font-size: 14px;
-  line-height: 1.5;
-}
-.landing-shell .example-savings {
-  font-weight: 700;
-  margin-bottom: 5px;
 }
 .landing-shell .example-request {
   color: var(--muted);
@@ -1521,7 +1488,8 @@
 }
 .landing-shell .example-tiers {
   display: grid;
-  grid-template-columns: repeat(4,minmax(0,1fr));
+  /* 2×2: the example box is 440px wide at every screen size. */
+  grid-template-columns: repeat(2,minmax(0,1fr));
   gap: 12px;
   margin: 10px 0;
 }
@@ -1600,7 +1568,6 @@
 @media (max-width: 760px) {
   .landing-shell .catalog-list { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
   .landing-shell .catalog { padding-top: 48px; padding-bottom: 48px; }
-  .landing-shell .example-tiers { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @media (max-width: 359px) {
   .landing-shell .catalog-list { grid-template-columns: minmax(0,1fr); }

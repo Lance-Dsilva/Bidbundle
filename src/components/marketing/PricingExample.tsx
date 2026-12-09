@@ -11,12 +11,12 @@ function homesLabel(minHomes: number, maxHomes: number | null) {
 }
 
 /**
- * Illustrative all-in group prices (#118): an example provider quote plus
- * Bundleen's fee, which is what residents pay. Real prices come from provider quotes.
+ * Illustrative all-in group prices (#118): what a resident pays per month,
+ * with no other fees. Real prices come from provider quotes.
  */
 export function PricingExample() {
   return (
-    <div className="hero-example" aria-labelledby="pricing-example-title">
+    <div className="hero-example" role="group" aria-labelledby="pricing-example-title">
       <p className="example-label" id="pricing-example-title">Example · {pricingExample.service}</p>
       <dl className="example-tiers">
         {pricingExample.tiers.map((tier) => (
@@ -27,7 +27,7 @@ export function PricingExample() {
         ))}
       </dl>
       <p className="example-request">Service starts with the first homes at the 3–5 home price, and drops as the group grows.</p>
-      <p className="example-note">Example pricing: a provider’s quote plus Bundleen’s fee, no other fees. Your community’s price is set by real provider quotes.</p>
+      <p className="example-note">Example pricing: one all-in monthly price per home, with no other fees. Your community’s price is set by real provider quotes.</p>
     </div>
   );
 }

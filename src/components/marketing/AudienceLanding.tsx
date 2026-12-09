@@ -117,7 +117,7 @@ export function AudienceLanding(props: AudienceLandingProps) {
           <figure className="hero-scene">
             <Image src="/marketing/homepage-v5/neighborhood-hero.png" width={1536} height={1024} alt="Illustrative scene of a homeowner and a service professional outside a home." priority sizes="(max-width: 899px) 100vw, (max-width: 1279px) 900px, (max-width: 1440px) 65.5vw, 944px" />
           </figure>
-          <Link className="hero-scroll" href="#benefits"><span>Explore the benefits</span><span aria-hidden="true">↓</span></Link>
+          <Link className="hero-scroll" href={props.serviceCatalog ? "#services" : "#benefits"}><span>{props.serviceCatalog ? "See the services" : "Explore the benefits"}</span><span aria-hidden="true">↓</span></Link>
         </section>
 
         {props.serviceCatalog && <ServiceCatalog />}

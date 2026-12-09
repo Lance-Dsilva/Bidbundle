@@ -22,7 +22,7 @@ export default function HomePage() {
       benefits={[
         { icon: "leaf", title: "Prices that drop together", body: "Service can start with the first homes. As more neighbors join, the group reaches lower price bands and everyone pays less." },
         { icon: "clean", title: "One trusted provider per service", body: "Licensed, insured local providers quote one price per group size, so residents compare like with like." },
-        { icon: "calendar", title: "Light work for your HOA", body: "Approve the announcement to residents. Bundleen handles sign-ups, scheduling, billing and resident questions." },
+        { icon: "calendar", title: "Light work for your HOA", body: "Approve the announcement to residents. Bundleen handles sign-ups, scheduling and resident questions." },
       ]}
       story={{
         title: <>More homes.<br />{" "}<em>Lower prices.</em></>,
@@ -42,7 +42,7 @@ export default function HomePage() {
         { question: "Who is Bundleen for?", answer: "HOA boards and community managers bring Bundleen to the community. Residents then sign up for the recurring home services they want. We launch one service at a time, starting with pool care, and add lawn care, pest control and more as residents ask for them." },
         { question: "Does the association pay to get started?", answer: "Bringing Bundleen to your HOA has no cost to the association. Residents pay for the services they choose, with any paid pilot terms shared before they commit." },
         { question: "Who selects the provider?", answer: "Bundleen collects quotes from licensed, insured local providers. Your community’s authorized manager reviews them before a provider is selected, and your HOA’s own approval requirements still apply." },
-        { question: "What sets the residents’ price?", answer: "The provider quotes one price for each group size. Residents see one monthly price: that quote plus Bundleen’s fee, with no other fees. It drops when the group reaches the next size band." },
+        { question: "What sets the residents’ price?", answer: "The provider quotes one price for each group size. Residents see one all-in monthly price, with no other fees. It drops when the group reaches the next size band." },
       ]}
       start={{ title: <>Bring your<br />{" "}<em>community together.</em></>, body: "Start a conversation about your HOA’s residents and the services they need." }}
     />
