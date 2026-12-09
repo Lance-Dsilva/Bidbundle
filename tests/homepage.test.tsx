@@ -159,6 +159,9 @@ describe("service catalog", () => {
     expect(launching.map((item) => within(item).getByRole("heading").textContent)).toEqual(["Pool care", "Gardener"]);
     expect(launching[0]).toHaveTextContent("Weekly");
     expect(launching[1]).toHaveTextContent("Every two weeks");
+    // Owner decision: mowing is part of the gardener, not a separate card.
+    expect(launching[1]).toHaveTextContent("Mow");
+    expect(within(catalog).queryByRole("heading", { name: "Lawn mowing" })).toBeNull();
     for (const item of items.filter((entry) => !launching.includes(entry))) expect(item).toHaveTextContent("Coming soon");
     expect(catalog.querySelector("a,button,input,select,form")).toBeNull();
   });
