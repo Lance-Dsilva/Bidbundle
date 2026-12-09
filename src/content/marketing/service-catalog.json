@@ -21,12 +21,7 @@
     },
     {
       "key": "pest_control",
-      "name": "Pest control",
-      "status": "coming_soon"
-    },
-    {
-      "key": "mosquito_control",
-      "name": "Mosquito control",
+      "name": "Pest & mosquito control",
       "status": "coming_soon"
     },
     {
