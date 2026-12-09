@@ -1,17 +1,19 @@
 import pricingExample from "@/content/marketing/homepage-example.json";
 
-const money = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: pricingExample.currency,
-  minimumFractionDigits: 0,
-  maximumFractionDigits: 2,
-});
+/** Whole dollars as $187; anything with cents as $170.50. */
+function money(cents: number) {
+  const digits = cents % 100 === 0 ? 0 : 2;
+  return new Intl.NumberFormat("en-US", { style: "currency", currency: pricingExample.currency, minimumFractionDigits: digits, maximumFractionDigits: digits }).format(cents / 100);
+}
 
 function homesLabel(minHomes: number, maxHomes: number | null) {
   return maxHomes === null ? `${minHomes}+ homes` : `${minHomes}–${maxHomes} homes`;
 }
 
-/** Illustrative group price tiers; real prices come from provider quotes. */
+/**
+ * Illustrative all-in group prices (#118): an example provider quote plus
+ * Bundleen's fee, which is what residents pay. Real prices come from provider quotes.
+ */
 export function PricingExample() {
   return (
     <div className="hero-example" aria-labelledby="pricing-example-title">
@@ -20,12 +22,12 @@ export function PricingExample() {
         {pricingExample.tiers.map((tier) => (
           <div key={tier.minHomes}>
             <dt>{homesLabel(tier.minHomes, tier.maxHomes)}</dt>
-            <dd><strong>{money.format(tier.monthlyCents / 100)}</strong><span> /month per home</span></dd>
+            <dd><strong>{money(tier.monthlyAllInCents)}</strong><span> /month per home, all-in</span></dd>
           </div>
         ))}
       </dl>
-      <p className="example-request">Service starts at {pricingExample.startHomes} homes. The price drops as more neighbors join.</p>
-      <p className="example-note">Example pricing. Your community’s price is set by real provider quotes.</p>
+      <p className="example-request">Service starts with the first homes at the 3–5 home price, and drops as the group grows.</p>
+      <p className="example-note">Example pricing: a provider’s quote plus Bundleen’s fee, no other fees. Your community’s price is set by real provider quotes.</p>
     </div>
   );
 }

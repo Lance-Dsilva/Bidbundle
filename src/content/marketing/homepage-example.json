@@ -1,27 +1,26 @@
 {
   "service": "Weekly pool care",
   "currency": "USD",
-  "startHomes": 3,
   "tiers": [
     {
       "minHomes": 3,
       "maxHomes": 5,
-      "monthlyCents": 17000
+      "monthlyAllInCents": 18700
     },
     {
       "minHomes": 6,
       "maxHomes": 9,
-      "monthlyCents": 15500
+      "monthlyAllInCents": 17050
     },
     {
       "minHomes": 10,
       "maxHomes": 19,
-      "monthlyCents": 13500
+      "monthlyAllInCents": 14850
     },
     {
       "minHomes": 20,
       "maxHomes": null,
-      "monthlyCents": 11500
+      "monthlyAllInCents": 12650
     }
   ]
 }

@@ -110,14 +110,16 @@ describe("qualified examples and planned terms", () => {
     render(<Page />);
     const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
     const example = within(hero).getByText("Example · Weekly pool care").parentElement!;
-    for (const [homes, price] of [["3–5 homes", "$170"], ["6–9 homes", "$155"], ["10–19 homes", "$135"], ["20+ homes", "$115"]]) {
+    // All-in (#118): the provider's example quote plus Bundleen's 10% fee.
+    for (const [homes, price] of [["3–5 homes", "$187"], ["6–9 homes", "$170.50"], ["10–19 homes", "$148.50"], ["20+ homes", "$126.50"]]) {
       const tier = within(example).getByText(homes).parentElement!;
       expect(within(tier).getByText(price)).toBeInTheDocument();
-      expect(within(tier).getByText("/month per home")).toBeInTheDocument();
+      expect(within(tier).getByText("/month per home, all-in")).toBeInTheDocument();
     }
-    expect(example).toHaveTextContent("Service starts at 3 homes. The price drops as more neighbors join.");
-    expect(example).toHaveTextContent("Example pricing. Your community’s price is set by real provider quotes.");
-    expect(screen.getAllByText("Example pricing. Your community’s price is set by real provider quotes.")).toHaveLength(1);
+    // Owner decision: service starts with the first homes, at the 3–5 home price.
+    expect(example).toHaveTextContent("Service starts with the first homes at the 3–5 home price, and drops as the group grows.");
+    expect(example).toHaveTextContent("Example pricing: a provider’s quote plus Bundleen’s fee, no other fees. Your community’s price is set by real provider quotes.");
+    expect(screen.getAllByText("Example pricing: a provider’s quote plus Bundleen’s fee, no other fees. Your community’s price is set by real provider quotes.")).toHaveLength(1);
     expect(document.body).not.toHaveTextContent(/not guaranteed|opportunity for better pricing/i);
   });
 
@@ -328,5 +330,20 @@ describe("semantics and original scenes", () => {
       expect(image).toHaveAttribute("height", "1024");
       expect(image.closest("figure")?.querySelector("figcaption")).toBeNull();
     }
+  });
+});
+
+describe("group pricing copy matches the service rules", () => {
+  it("never says service waits for three homes or that every new home lowers the price", () => {
+    render(<HomePage />);
+    const text = document.body.textContent ?? "";
+    expect(text).not.toMatch(/starts at (3|three) homes|once three neighbors|each new home lowers|every neighbor who joins lowers/i);
+  });
+
+  it("says residents pay the provider's quote plus Bundleen's fee, with no other fees", () => {
+    render(<HomePage />);
+    const faq = screen.getByText("What sets the residents’ price?").closest("details, div, li")!;
+    expect(faq).toHaveTextContent("plus Bundleen’s fee");
+    expect(faq).toHaveTextContent("no other fees");
   });
 });
