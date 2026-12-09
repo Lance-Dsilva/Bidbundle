@@ -496,6 +496,7 @@ export async function createHoaRequest(
           title: input.title,
           category: input.category,
           serviceTemplateKey: input.serviceTemplateKey ?? null,
+          serviceTemplateSnapshot: templateFields?.serviceTemplateSnapshot,
           biddingClosesAt: input.biddingClosesAt ? new Date(input.biddingClosesAt) : null,
         })
       : [];
@@ -853,6 +854,7 @@ export async function transitionHoaRequest(
             title: request.title,
             category: request.category,
             serviceTemplateKey: request.serviceTemplateKey,
+            serviceTemplateSnapshot: request.serviceTemplateSnapshot,
             biddingClosesAt: input.biddingClosesAt
               ? new Date(input.biddingClosesAt)
               : request.biddingClosesAt,
@@ -1453,6 +1455,7 @@ export async function eligibleProviderIntentsForRequest(input: {
   title: string;
   category: string;
   serviceTemplateKey?: string | null;
+  serviceTemplateSnapshot?: unknown;
   biddingClosesAt: Date | null;
 }): Promise<NotificationIntent[]> {
   const categories = requestTradeCategories(input);

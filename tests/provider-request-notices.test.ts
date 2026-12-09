@@ -48,3 +48,11 @@ it("keeps a plain lawn request to lawn care providers", async () => {
 it("keeps pool care to pool providers", async () => {
   expect((await request("pool_care", "pool_care")).map((intent) => intent.userId)).toEqual(["pool"]);
 });
+
+it("follows the request's frozen template once it has one", async () => {
+  const intents = await eligibleProviderIntentsForRequest({
+    requestId: "request-1", communityId: "hoa-1", communityName: "Test HOA", title: "Gardener", category: "lawn",
+    serviceTemplateKey: "gardener", serviceTemplateSnapshot: { alsoMatches: [] }, biddingClosesAt: new Date(Date.now() + 86_400_000),
+  });
+  expect(intents.map((intent) => intent.userId)).toEqual(["mower"]);
+});
