@@ -149,7 +149,7 @@ describe("gardener template (#128, owner decisions 2026-12-08)", () => {
       "Trim bushes and hedges, up to the number you choose",
       "Weed the beds you choose",
       "Blow paths, driveway and patio",
-      "Haul away all green waste, at no extra charge",
+      "Haul away the green waste from each visit, at no extra charge",
     ]);
     expect(gardener().providerRequirements).toEqual(["Business license", "General liability insurance"]);
   });
@@ -165,7 +165,7 @@ describe("gardener template (#128, owner decisions 2026-12-08)", () => {
   it("asks about the yard with countable answers saved to the home", () => {
     const questions = gardener().priceQuestions.slice(1);
     expect(questions.map((q) => [q.key, q.kind, q.answers.map((a) => a.label)])).toEqual([
-      ["lawn_size", "home_detail", ["No lawn", "Small (up to 1,500 sq ft)", "Medium (1,500 to 4,000 sq ft)", "Large (over 4,000 sq ft)"]],
+      ["lawn_size", "home_detail", ["No lawn", "Small (under 1,500 sq ft)", "Medium (1,500 to 4,000 sq ft)", "Large (over 4,000 sq ft)"]],
       ["shrubs", "home_detail", ["None", "1 to 5", "6 to 10", "11 to 20", "21 or more"]],
       ["weed_beds", "home_detail", ["None", "Front beds", "Back beds", "Front and back beds"]],
     ]);
@@ -173,7 +173,7 @@ describe("gardener template (#128, owner decisions 2026-12-08)", () => {
   });
 
   it("states what is not included, so nothing is charged later as extra", () => {
-    expect(gardener().notIncluded).toEqual(expect.arrayContaining(["Trees over 12 ft", "Irrigation repair", "One-time cleanup of an overgrown yard"]));
+    expect(gardener().notIncluded).toEqual(expect.arrayContaining(["Trees and hedges over 12 ft", "Irrigation repair", "One-time cleanup of an overgrown yard"]));
   });
 });
 

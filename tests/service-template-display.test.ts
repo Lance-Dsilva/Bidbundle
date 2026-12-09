@@ -8,6 +8,6 @@ describe("cadenceLabel (#128)", () => {
   });
 
   it("lists the frequencies a resident can choose, in the template's order", () => {
-    expect(cadenceLabel(getServiceTemplate("gardener")!)).toBe("You choose: monthly, every 2 weeks (biweekly) or weekly, year-round");
+    expect(cadenceLabel(getServiceTemplate("gardener")!)).toBe("Each home chooses: monthly, every 2 weeks (biweekly) or weekly, year-round");
   });
 });

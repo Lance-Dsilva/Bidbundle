@@ -114,7 +114,7 @@ describe("display data", () => {
     expect(managerServiceTemplates({ SERVICE_TEMPLATE_REQUESTS: "1" })).toEqual([
       expect.objectContaining({ serviceKey: "pool_care", category: "pool_care", displayName: "Weekly pool care" }),
       // #128: the gardener launches with pool care; each home picks its frequency.
-      expect.objectContaining({ serviceKey: "gardener", category: "landscaping", displayName: "Gardener", cadenceLabel: "You choose: monthly, every 2 weeks (biweekly) or weekly, year-round" }),
+      expect.objectContaining({ serviceKey: "gardener", category: "landscaping", displayName: "Gardener", cadenceLabel: "Each home chooses: monthly, every 2 weeks (biweekly) or weekly, year-round" }),
     ]);
   });
 

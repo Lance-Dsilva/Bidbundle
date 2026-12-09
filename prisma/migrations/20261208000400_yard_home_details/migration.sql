@@ -3,8 +3,9 @@
 -- src/lib/service-templates/schema.ts (tests/home-details-migration.test.ts keeps
 -- the two in step). Existing rows all stay valid: nothing is removed.
 
-ALTER TABLE "CommunityUnitHomeDetail" DROP CONSTRAINT "CommunityUnitHomeDetail_known_detail";
-ALTER TABLE "CommunityUnitHomeDetail" ADD CONSTRAINT "CommunityUnitHomeDetail_known_detail" CHECK (("detailKey", "answerKey") IN (
+ALTER TABLE "CommunityUnitHomeDetail"
+  DROP CONSTRAINT "CommunityUnitHomeDetail_known_detail",
+  ADD CONSTRAINT "CommunityUnitHomeDetail_known_detail" CHECK (("detailKey", "answerKey") IN (
     ('pool_size', 'standard'), ('pool_size', 'large'),
     ('spa', 'no'), ('spa', 'yes'),
     ('lot_size', 'under_8000_sqft'), ('lot_size', 'over_8000_sqft'),

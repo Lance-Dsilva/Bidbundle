@@ -19,10 +19,7 @@
       "Green-pool recovery",
       "Acid wash"
     ],
-    "frequency": {
-      "cadence": "weekly",
-      "season": "year_round"
-    },
+    "frequency": { "cadence": "weekly", "season": "year_round" },
     "priceUnit": "per_home_per_month",
     "priceQuestions": [
       {
@@ -30,15 +27,8 @@
         "label": "Pool size",
         "kind": "home_detail",
         "answers": [
-          {
-            "key": "standard",
-            "label": "Standard",
-            "baseline": true
-          },
-          {
-            "key": "large",
-            "label": "Large"
-          }
+          { "key": "standard", "label": "Standard", "baseline": true },
+          { "key": "large", "label": "Large" }
         ]
       },
       {
@@ -46,15 +36,8 @@
         "label": "Attached spa",
         "kind": "home_detail",
         "answers": [
-          {
-            "key": "no",
-            "label": "No",
-            "baseline": true
-          },
-          {
-            "key": "yes",
-            "label": "Yes"
-          }
+          { "key": "no", "label": "No", "baseline": true },
+          { "key": "yes", "label": "Yes" }
         ]
       }
     ],
@@ -83,10 +66,10 @@
       "Trim bushes and hedges, up to the number you choose",
       "Weed the beds you choose",
       "Blow paths, driveway and patio",
-      "Haul away all green waste, at no extra charge"
+      "Haul away the green waste from each visit, at no extra charge"
     ],
     "notIncluded": [
-      "Trees over 12 ft",
+      "Trees and hedges over 12 ft",
       "Irrigation repair",
       "Planting and new landscaping",
       "One-time cleanup of an overgrown yard",
@@ -130,7 +113,7 @@
           },
           {
             "key": "small",
-            "label": "Small (up to 1,500 sq ft)"
+            "label": "Small (under 1,500 sq ft)"
           },
           {
             "key": "medium",

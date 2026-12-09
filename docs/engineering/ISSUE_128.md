@@ -15,7 +15,7 @@ Stacked on #154 (#118). The template format is from #121, the saved home details
 | Question | Kind | Answers (first = base price) |
 | --- | --- | --- |
 | How often | service detail | Monthly · Every 2 weeks (biweekly) · Weekly |
-| Lawn size | home detail | No lawn · Small (up to 1,500 sq ft) · Medium (1,500 to 4,000 sq ft) · Large (over 4,000 sq ft) |
+| Lawn size | home detail | No lawn · Small (under 1,500 sq ft) · Medium (1,500 to 4,000 sq ft) · Large (over 4,000 sq ft) |
 | Bushes and hedges to trim | home detail | None · 1 to 5 · 6 to 10 · 11 to 20 · 21 or more |
 | Beds to weed | home detail | None · Front beds · Back beds · Front and back beds |
 
@@ -31,7 +31,7 @@ Stacked on #154 (#118). The template format is from #121, the saved home details
 ## Format change: resident-chosen frequency
 
 - `frequency.cadence` may be `resident_choice`. The template must then ask a `service_detail` question keyed `frequency` whose answers are cadences, with the least frequent as the baseline, because more visits only add to the price. A fixed-cadence template may not ask `frequency`.
-- `cadenceLabel` reads "You choose: monthly, every 2 weeks (biweekly) or weekly, year-round".
+- `cadenceLabel` reads "Each home chooses: monthly, every 2 weeks (biweekly) or weekly, year-round".
 - Each sign-up's answers record its frequency, ready for scheduling (#138).
 
 ## Home details

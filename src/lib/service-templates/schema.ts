@@ -61,7 +61,7 @@ export const HOME_DETAILS = {
   lot_size: { label: "Lot size", answers: [["under_8000_sqft", "Under 8,000 sq ft"], ["over_8000_sqft", "Over 8,000 sq ft"]] },
   stories: { label: "Stories", answers: [["one", "One story"], ["two", "Two stories"]] },
   // Yard details (#128): things a resident can count or point to, as providers quote them.
-  lawn_size: { label: "Lawn size", answers: [["none", "No lawn"], ["small", "Small (up to 1,500 sq ft)"], ["medium", "Medium (1,500 to 4,000 sq ft)"], ["large", "Large (over 4,000 sq ft)"]] },
+  lawn_size: { label: "Lawn size", answers: [["none", "No lawn"], ["small", "Small (under 1,500 sq ft)"], ["medium", "Medium (1,500 to 4,000 sq ft)"], ["large", "Large (over 4,000 sq ft)"]] },
   shrubs: { label: "Bushes and hedges to trim", answers: [["none", "None"], ["up_to_5", "1 to 5"], ["from_6_to_10", "6 to 10"], ["from_11_to_20", "11 to 20"], ["over_20", "21 or more"]] },
   weed_beds: { label: "Beds to weed", answers: [["none", "None"], ["front", "Front beds"], ["back", "Back beds"], ["front_and_back", "Front and back beds"]] },
 } as const satisfies Record<string, { label: string; answers: readonly (readonly [string, string])[] }>;

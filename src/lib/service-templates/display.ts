@@ -22,7 +22,7 @@ export function cadenceLabel(template: ServiceTemplate) {
   const season = template.frequency.season;
   const cadence = template.frequency.cadence;
   const how = cadence === "resident_choice"
-    ? `You choose: ${listOf((template.priceQuestions.find((q) => q.key === FREQUENCY_QUESTION)?.answers ?? []).map((a) => a.label.charAt(0).toLowerCase() + a.label.slice(1)))}`
+    ? `Each home chooses: ${listOf((template.priceQuestions.find((q) => q.key === FREQUENCY_QUESTION)?.answers ?? []).map((a) => a.label.charAt(0).toLowerCase() + a.label.slice(1)))}`
     : CADENCE_LABELS[cadence];
   return `${how}, ${season === "year_round" ? "year-round" : `${MONTHS[season.startMonth - 1]} to ${MONTHS[season.endMonth - 1]}`}`;
 }
