@@ -33,7 +33,7 @@ function loadFonts() {
 export async function renderBoardPacket(): Promise<Uint8Array> {
   const fonts = await loadFonts();
   const doc = new PDFDocument({ size: "LETTER", margins: { top: 64, bottom: 58, left: LEFT, right: 48 },
-    bufferPages: true, autoFirstPage: false,
+    bufferPages: true, autoFirstPage: false, tagged: true, lang: "en-US", displayTitle: true,
     info: { Title: "Bundleen board packet (draft, pending legal review)", Author: "Bundleen", Creator: "Bundleen" } });
   for (const font of fonts) doc.registerFont(font.name, font.bytes);
   const chunks: Buffer[] = [];

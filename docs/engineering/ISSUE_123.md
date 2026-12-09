@@ -1,6 +1,6 @@
 # Issue #123: board packet page and PDF for HOA boards
 
-Stage: implemented and locally verified on branch `rafayelmirijanyan1997/issue-123-board-packet` (from `origin/main` 5defdd8). Not yet committed or published.
+Stage: in review as a draft PR from branch `rafayelmirijanyan1997/issue-123-board-packet` (based on `origin/main` 5defdd8). The legal text stays a placeholder until counsel reviews it, so the issue stays open after this PR merges.
 
 ## What ships
 

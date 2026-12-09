@@ -45,7 +45,7 @@ export const boardPacketSections: BoardPacketSection[] = [
     summary: "What Bundleen is, and the one thing the HOA is asked to do.",
     legalDraft: false,
     blocks: [
-      { kind: "paragraph", text: "Bundleen groups neighbors who want the same recurring home service, such as pool care or a gardener, so one licensed, insured local provider can serve them on the same streets. The more homes join a service, the lower the price for each of them." },
+      { kind: "paragraph", text: "Bundleen groups neighbors who want the same recurring home service, such as pool care or a gardener, so one licensed, insured local provider can serve them on the same streets. When the group reaches the next size band, the price drops for every home in it." },
       { kind: "paragraph", text: "Residents choose the services they want and deal with Bundleen directly. Bringing Bundleen to the community has no cost to the association." },
       { kind: "list", heading: "What the HOA does", items: ["Approve one announcement to residents. Bundleen prepares it; the board or manager reviews and approves the wording."] },
       {
@@ -54,7 +54,7 @@ export const boardPacketSections: BoardPacketSection[] = [
         items: [
           "Sign a vendor contract. Residents who join contract for their own service.",
           "Share a resident roster. Residents sign up themselves from the announcement.",
-          "Handle billing. Residents pay for the services they choose; the association collects nothing and pays nothing.",
+          "Handle billing. Residents pay for the services they choose; the association does not collect or pay for residents’ services.",
           "Handle complaints. Bundleen answers resident questions and service problems.",
         ],
       },
@@ -72,9 +72,9 @@ export const boardPacketSections: BoardPacketSection[] = [
         items: [
           "Term: the pilot runs for 90 days from the date the announcement is sent to residents.",
           "Cost: the pilot is free to the HOA. The association pays no fee and takes on no minimum, volume or purchase commitment.",
-          "Ending the pilot: the association can end the pilot at any time with one email to Bundleen. No reason or notice period is required.",
-          "Indemnification: Bundleen will indemnify the association against claims arising from the services Bundleen arranges for residents.",
-          "Insurance: each participating provider carries liability insurance naming the HOA as additional insured, and provides a certificate before service starts in the community.",
+          "Ending the pilot: the association can end the pilot with one email to Bundleen. [Notice period, if any, to be confirmed by counsel.]",
+          "Indemnification: Bundleen indemnifies the association for [scope to be confirmed by counsel].",
+          "Insurance: for the pilot, the association’s provider policy requires general liability insurance naming the HOA as additional insured, and a certificate before service starts in the community. [Coverage limits to be confirmed by counsel.]",
           "Residents: participation is optional for every resident. The association does not endorse, select or guarantee any provider on a resident’s behalf.",
         ],
       },
@@ -94,7 +94,7 @@ export const boardPacketSections: BoardPacketSection[] = [
           "Dear neighbors,",
           "The board has agreed to let Bundleen tell you about an optional resident program for recurring home services, starting with pool care and a gardener.",
           "This is an optional resident program, not an HOA vendor contract. The association is not hiring a provider, does not share your contact details, and does not handle billing or service questions. If you join, you sign up and pay for your own service directly through Bundleen.",
-          "Neighbors who choose the same service are grouped, and the price for each home drops as more homes join. Licensed, insured local providers quote one price per group size.",
+          "Neighbors who choose the same service are grouped, and the price for every home drops when the group reaches the next size band. Licensed, insured local providers quote one price per group size.",
           "To learn more or sign up, visit [community link]. Questions go to Bundleen at [support contact], not to the HOA or the management company.",
           "— The [Community name] Board",
         ],
@@ -122,7 +122,7 @@ export const boardPacketSections: BoardPacketSection[] = [
           { label: "Description of operations", value: "[Service] for residents of [Community name] arranged through Bundleen" },
         ],
       },
-      { kind: "paragraph", text: "Bundleen asks for an updated certificate before a policy expires. The board can ask Bundleen for the current certificate of any participating provider at any time." },
+      { kind: "paragraph", text: "Bundleen tracks each certificate’s expiry date. The board can ask Bundleen for the current certificate of any participating provider at any time." },
     ],
   },
   {
