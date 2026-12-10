@@ -10,7 +10,7 @@ const questions = [
 const quote = (homeCount: number, providerCents: number) => {
   const feeCents = Math.max(200, Math.round(providerCents / 10));
   return {
-    homeCount, tierKey: "3_5" as const, tierLabel: "3–5 homes", priceUnit: "per_home_per_month" as const, providerCents, feeCents, totalCents: providerCents + feeCents,
+    homeCount, tierKey: "3_5" as const, tierLabel: "3–5 homes", priceUnit: "per_home_per_month" as const, providerCents, feeCents, totalCents: providerCents + feeCents, visitsPerYear: null as number | null, monthlyEstimateCents: null as number | null,
     lines: [{ kind: "tier" as const, label: "Provider price for 3–5 homes", cents: providerCents }, { kind: "fee" as const, label: "Bundleen fee", cents: feeCents }],
   };
 };
@@ -178,5 +178,22 @@ describe("ServiceEnrollmentCard (#118)", () => {
     fireEvent.click(await screen.findByLabelText("Standard"));
     expect(screen.getAllByText("Saved for your home.")).toHaveLength(1);
     expect(await screen.findByRole("button", { name: "Join at $203.50" })).toBeTruthy();
+  });
+});
+
+describe("ServiceEnrollmentCard: per-visit services (#128)", () => {
+  it("shows the price per visit and the monthly estimate for the chosen frequency", async () => {
+    const perVisit = { ...quote(4, 8_800), priceUnit: "per_home_per_visit" as const, visitsPerYear: 52, monthlyEstimateCents: 41_947 };
+    fetchMock.mockResolvedValueOnce(ok(view({ quote: perVisit, quotedAnswers: large, answers: large, joined: true, joinedByYou: true })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    expect(await screen.findByText("per home per visit, all-in")).toBeTruthy();
+    expect(screen.getByText("About $419.47 a month (52 visits a year). You pay only for visits done.")).toBeTruthy();
+  });
+
+  it("shows no monthly estimate for a monthly-priced service", async () => {
+    fetchMock.mockResolvedValueOnce(ok(view({ quote: quote(4, 19_500), quotedAnswers: large, answers: large, joined: true, joinedByYou: true })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    await screen.findByText("per home per month, all-in");
+    expect(screen.queryByText(/a month \(/)).toBeNull();
   });
 });

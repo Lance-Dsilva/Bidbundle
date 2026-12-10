@@ -46,6 +46,8 @@ vi.mock("@/lib/server/db", () => ({
 }));
 
 import { getProviderHoaWorkspace } from "@/lib/server/hoa-market";
+import { templateHash } from "@/lib/server/service-template-requests";
+import { getServiceTemplate } from "@/lib/service-templates/catalog";
 import { db } from "@/lib/server/db";
 
 /** An active, fully verified provider who offers cleaning. */
@@ -182,6 +184,22 @@ describe("what the feed includes", () => {
     state.requests = [neighbourhoodRequest({ category }), hoaRequest({ category })];
     const workspace = await getProviderHoaWorkspace("provider-1");
     expect(workspace.feed.map((item) => item.requestId).sort()).toEqual(["request-1", "request-2"]);
+  });
+
+  it.each([
+    ["Landscaping", "gardener", true],
+    ["Lawn care", "gardener", true],
+    ["Pool care", "gardener", false],
+    ["Landscaping", "pool_care", false],
+  ])("for standard services, routes the provider's %s to %s: %s (#128)", async (trade, serviceKey, shown) => {
+    const template = getServiceTemplate(serviceKey as string)!;
+    state.provider = verifiedProvider({ trades: [trade] });
+    state.requests = [hoaRequest({
+      category: template.category, kind: "optional_group", serviceTemplateKey: serviceKey,
+      serviceTemplateSnapshot: structuredClone(template), serviceTemplateHash: templateHash(template),
+    })];
+    const feed = (await getProviderHoaWorkspace("provider-1")).feed;
+    expect(feed.map((item) => item.requestId)).toEqual(shown ? ["request-2"] : []);
   });
 
   it("does not turn unknown legacy trades into broad matching permission", async () => {

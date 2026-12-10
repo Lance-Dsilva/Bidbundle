@@ -3,20 +3,28 @@
  * provider prices. Safe for the browser; built from the request's frozen
  * snapshot on the server, never from the live catalog.
  */
-import { NEIGHBOR_TIERS, serviceTemplateSchema, type NeighborTierKey, type ServiceTemplate } from "@/lib/service-templates/schema";
+import { FREQUENCY_QUESTION, NEIGHBOR_TIERS, pricedQuestions, serviceTemplateSchema, type NeighborTierKey, type ServiceTemplate } from "@/lib/service-templates/schema";
 
-const CADENCE_LABELS: Record<ServiceTemplate["frequency"]["cadence"], string> = {
+const CADENCE_LABELS: Record<Exclude<ServiceTemplate["frequency"]["cadence"], "resident_choice">, string> = {
   weekly: "Weekly",
   every_2_weeks: "Every 2 weeks",
   monthly: "Monthly",
   every_2_months: "Every 2 months",
   quarterly: "Every 3 months",
 };
+
+function listOf(items: string[]) {
+  return items.length <= 2 ? items.join(" or ") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export function cadenceLabel(template: ServiceTemplate) {
   const season = template.frequency.season;
-  return `${CADENCE_LABELS[template.frequency.cadence]}, ${season === "year_round" ? "year-round" : `${MONTHS[season.startMonth - 1]} to ${MONTHS[season.endMonth - 1]}`}`;
+  const cadence = template.frequency.cadence;
+  const how = cadence === "resident_choice"
+    ? `Each home chooses: ${listOf((template.priceQuestions.find((q) => q.key === FREQUENCY_QUESTION)?.answers ?? []).map((a) => a.label.charAt(0).toLowerCase() + a.label.slice(1)))}`
+    : CADENCE_LABELS[cadence];
+  return `${how}, ${season === "year_round" ? "year-round" : `${MONTHS[season.startMonth - 1]} to ${MONTHS[season.endMonth - 1]}`}`;
 }
 
 export type ServiceTemplateDisplay = {
@@ -28,6 +36,8 @@ export type ServiceTemplateDisplay = {
   priceUnit: ServiceTemplate["priceUnit"];
   /** Every non-baseline answer a provider prices, in template order. */
   options: Array<{ questionKey: string; answerKey: string; label: string }>;
+  /** Baseline answers the group prices are for, e.g. "Pool size: Standard". */
+  basePriceFor: string[];
 };
 
 export function templateDisplay(template: ServiceTemplate): ServiceTemplateDisplay {
@@ -38,9 +48,11 @@ export function templateDisplay(template: ServiceTemplate): ServiceTemplateDispl
     notIncluded: [...template.notIncluded],
     cadenceLabel: cadenceLabel(template),
     priceUnit: template.priceUnit,
-    options: template.priceQuestions.flatMap((question) => question.answers
+    options: pricedQuestions(template).flatMap((question) => question.answers
       .filter((answer) => !answer.baseline)
       .map((answer) => ({ questionKey: question.key, answerKey: answer.key, label: `${question.label}: ${answer.label}` }))),
+    // What the group prices cover, so providers price the base home and add extras on top.
+    basePriceFor: pricedQuestions(template).map((question) => `${question.label}: ${question.answers.find((answer) => answer.baseline)!.label}`),
   };
 }
 

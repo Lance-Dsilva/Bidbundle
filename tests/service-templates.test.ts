@@ -135,3 +135,101 @@ describe("parseRateCard", () => {
     expect(() => parseRateCard(pool(), value)).not.toThrow();
   });
 });
+
+describe("gardener template (#128, owner decisions 2026-12-08)", () => {
+  const gardener = () => structuredClone(getServiceTemplate("gardener")!);
+
+  it("is a first-wave service priced per visit, for lawn care and landscaping providers, with the owner's scope", () => {
+    expect(gardener()).toMatchObject({
+      serviceKey: "gardener", displayName: "Gardener", category: "lawn", alsoMatches: ["landscaping"],
+      frequency: { cadence: "resident_choice", season: "year_round" }, priceUnit: "per_home_per_visit",
+    });
+    expect(gardener().scope).toEqual([
+      "Mow and edge the lawn",
+      "Trim bushes and hedges, up to the number you choose",
+      "Weed the beds you choose",
+      "Blow paths, driveway and patio",
+      "Haul away the green waste from each visit, at no extra charge",
+    ]);
+    expect(gardener().providerRequirements).toEqual(["Business license", "General liability insurance"]);
+  });
+
+  it("lets the homeowner choose weekly, every 2 weeks or monthly (least frequent first)", () => {
+    const frequency = gardener().priceQuestions[0];
+    expect(frequency).toMatchObject({ key: "frequency", kind: "service_detail" });
+    expect(frequency.answers.map((a) => [a.key, a.label, Boolean(a.baseline)])).toEqual([
+      ["monthly", "Monthly", true], ["every_2_weeks", "Every 2 weeks (biweekly)", false], ["weekly", "Weekly", false],
+    ]);
+  });
+
+  it("asks about the yard with countable answers saved to the home", () => {
+    const questions = gardener().priceQuestions.slice(1);
+    expect(questions.map((q) => [q.key, q.kind, q.answers.map((a) => a.label)])).toEqual([
+      ["lawn_size", "home_detail", ["No lawn", "Small (under 1,500 sq ft)", "Medium (1,500 to 4,000 sq ft)", "Large (over 4,000 sq ft)"]],
+      ["shrubs", "home_detail", ["None", "1 to 5", "6 to 10", "11 to 20", "21 or more"]],
+      ["weed_beds", "home_detail", ["None", "Front beds", "Back beds", "Front and back beds"]],
+    ]);
+    for (const question of questions) expect(question.answers[0].baseline).toBe(true);
+  });
+
+  it("states what is not included, so nothing is charged later as extra", () => {
+    expect(gardener().notIncluded).toEqual(expect.arrayContaining(["Trees and hedges over 12 ft", "Irrigation repair", "One-time cleanup of an overgrown yard"]));
+  });
+});
+
+describe("resident-chosen frequency", () => {
+  const chosen = () => structuredClone(getServiceTemplate("gardener")!);
+
+  it("needs a frequency question when the resident chooses", () => {
+    const template = chosen();
+    template.priceQuestions = template.priceQuestions.slice(1);
+    expect(serviceTemplateSchema.safeParse(template).success).toBe(false);
+  });
+
+  it("only offers real cadences, with the least frequent as the base price", () => {
+    const unknown = chosen();
+    unknown.priceQuestions[0].answers[1].key = "daily";
+    expect(serviceTemplateSchema.safeParse(unknown).success).toBe(false);
+    const wrongBase = chosen();
+    wrongBase.priceQuestions[0].answers = wrongBase.priceQuestions[0].answers.map((a) => ({ ...a, baseline: a.key === "weekly" ? true : undefined }));
+    expect(serviceTemplateSchema.safeParse(JSON.parse(JSON.stringify(wrongBase))).success).toBe(false);
+  });
+
+  it("must not be a home detail, and a fixed-cadence template must not ask it", () => {
+    const asHome = chosen();
+    asHome.priceQuestions[0] = { ...asHome.priceQuestions[0], kind: "home_detail" };
+    expect(serviceTemplateSchema.safeParse(asHome).success).toBe(false);
+    const fixed = pool();
+    fixed.priceQuestions = [...fixed.priceQuestions, structuredClone(chosen().priceQuestions[0])];
+    expect(serviceTemplateSchema.safeParse(fixed).success).toBe(false);
+  });
+});
+
+describe("per-visit pricing with a resident-chosen frequency (owner decision 2026-12-08)", () => {
+  const gardener = () => structuredClone(getServiceTemplate("gardener")!);
+
+  it("must be priced per visit", () => {
+    expect(serviceTemplateSchema.safeParse({ ...gardener(), priceUnit: "per_home_per_month" }).success).toBe(false);
+  });
+
+  it("uses each cadence's shared label, least frequent first", () => {
+    const relabelled = gardener();
+    relabelled.priceQuestions[0].answers[0].label = "Weekly";
+    expect(serviceTemplateSchema.safeParse(relabelled).success).toBe(false);
+    const reordered = gardener();
+    reordered.priceQuestions[0].answers = [reordered.priceQuestions[0].answers[0], reordered.priceQuestions[0].answers[2], reordered.priceQuestions[0].answers[1]];
+    expect(serviceTemplateSchema.safeParse(reordered).success).toBe(false);
+  });
+
+  it("puts no price on the frequency: providers price a visit, and the frequency sets how many", () => {
+    const base = { serviceKey: "gardener", tierCents: { "3_5": 6_000, "6_9": 5_500, "10_19": 5_000, "20_plus": 4_500 } };
+    const yard = { lawn_size: { small: 500, medium: 1_000, large: 2_000 }, shrubs: { up_to_5: 500, from_6_to_10: 1_000, from_11_to_20: 2_000, over_20: 3_000 }, weed_beds: { front: 800, back: 800, front_and_back: 1_500 } };
+    expect(parseRateCard(gardener(), { ...base, adjustmentCents: yard }).adjustmentCents).toEqual(yard);
+    expect(() => parseRateCard(gardener(), { ...base, adjustmentCents: { ...yard, frequency: { weekly: 100, every_2_weeks: 50 } } })).toThrow();
+  });
+
+  it("lets a service also reach other provider trades, never its own twice", () => {
+    expect(serviceTemplateSchema.safeParse({ ...gardener(), alsoMatches: ["lawn"] }).success).toBe(false);
+    expect(serviceTemplateSchema.safeParse({ ...gardener(), alsoMatches: ["landscaping", "landscaping"] }).success).toBe(false);
+  });
+});

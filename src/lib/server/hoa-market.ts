@@ -18,7 +18,7 @@ import { calculatePoolTotal, computePoolOccurrenceDates, computePoolTermEnd, isP
 import { redactPoolBidIdentity } from "@/lib/pool-bid-privacy";
 import { buildVisitReviewPromptData } from "@/lib/server/visit-review-prompts";
 import { requireInvitedBidGrant } from "@/lib/server/vendor-bid-grants";
-import { cadenceLabel as templateCadenceLabel, rateCardBidTerms, rateCardSummary, requestTemplate, templateRequestFields } from "@/lib/server/service-template-requests";
+import { cadenceLabel as templateCadenceLabel, rateCardBidTerms, rateCardSummary, requestTemplate, requestTradeCategories, templateRequestFields } from "@/lib/server/service-template-requests";
 import { serviceTemplateSchema } from "@/lib/service-templates/schema";
 import { snapshotDisplay } from "@/lib/service-templates/display";
 import type { RateCard } from "@/lib/service-templates/schema";
@@ -496,6 +496,8 @@ export async function createHoaRequest(
           communityName: community.name,
           title: input.title,
           category: input.category,
+          serviceTemplateKey: input.serviceTemplateKey ?? null,
+          serviceTemplateSnapshot: templateFields?.serviceTemplateSnapshot,
           biddingClosesAt: input.biddingClosesAt ? new Date(input.biddingClosesAt) : null,
         })
       : [];
@@ -852,6 +854,8 @@ export async function transitionHoaRequest(
             communityName: community.name,
             title: request.title,
             category: request.category,
+            serviceTemplateKey: request.serviceTemplateKey,
+            serviceTemplateSnapshot: request.serviceTemplateSnapshot,
             biddingClosesAt: input.biddingClosesAt
               ? new Date(input.biddingClosesAt)
               : request.biddingClosesAt,
@@ -1344,14 +1348,14 @@ function providerCanSeeRequest(input: {
     radiusMiles: number | null;
     postalCodes: string[];
   }>;
-  category: string;
+  /** requestTradeCategories(request): its category plus any trades its standard service adds. */
+  categories: readonly string[];
   location: HoaLocation;
   biddingClosesAt: Date | null;
   now: Date;
 }): boolean {
   if (!input.gate.eligible) return false;
-  const category = normalizeServiceCategory(input.category);
-  if (category === null || !input.gate.trades.includes(category)) return false;
+  if (!input.categories.some((category) => input.gate.trades.includes(category as never))) return false;
   if (input.biddingClosesAt && input.biddingClosesAt <= input.now) return false;
   return input.areas.some((area) => areaCoversLocation(area, input.location));
 }
@@ -1444,14 +1448,18 @@ function approximateDistanceMi(
 }
 
 /** Resolves the same provider eligibility rules used by the marketplace feed. */
-async function eligibleProviderIntentsForRequest(input: {
+/** Exported for tests: which providers are told about a newly open request. */
+export async function eligibleProviderIntentsForRequest(input: {
   requestId: string;
   communityId: string;
   communityName: string;
   title: string;
   category: string;
+  serviceTemplateKey?: string | null;
+  serviceTemplateSnapshot?: unknown;
   biddingClosesAt: Date | null;
 }): Promise<NotificationIntent[]> {
+  const categories = requestTradeCategories(input);
   const [location, providers, approvals] = await Promise.all([
     hoaLocation(input.communityId),
     db.providerProfile.findMany({
@@ -1490,7 +1498,7 @@ async function eligibleProviderIntentsForRequest(input: {
   return providers
     .filter((profile) => providerVerificationState(profile, now).verified)
     .filter((profile) =>
-      (approved.has(profile.user.id) && normalizeServiceTrades(profile.trades).includes(input.category as never)) || providerCanSeeRequest({
+      (approved.has(profile.user.id) && categories.some((category) => normalizeServiceTrades(profile.trades).includes(category))) || providerCanSeeRequest({
         gate: {
           userId: profile.user.id,
           trades: normalizeServiceTrades(profile.trades),
@@ -1498,7 +1506,7 @@ async function eligibleProviderIntentsForRequest(input: {
           ineligibleReason: null,
         },
         areas: profile.user.providerServiceAreas,
-        category: input.category,
+        categories,
         location,
         biddingClosesAt: input.biddingClosesAt,
         now,
@@ -1607,10 +1615,10 @@ export async function getProviderHoaWorkspace(userId: string): Promise<ProviderH
           region: profile?.region ?? null,
         };
     if (
-      !(gate.eligible && approvedCommunities.has(request.communityId) && gate.trades.includes(request.category as never)) && !providerCanSeeRequest({
+      !(gate.eligible && approvedCommunities.has(request.communityId) && requestTradeCategories(request).some((category) => gate.trades.includes(category))) && !providerCanSeeRequest({
         gate,
         areas,
-        category: request.category,
+        categories: requestTradeCategories(request),
         location,
         biddingClosesAt: request.biddingClosesAt,
         now,
@@ -1808,8 +1816,7 @@ async function submitBidCore(providerUserId: string, requestId: string, input: B
     }
     amountCents = input.amountCents;
   }
-  const category = normalizeServiceCategory(request.category);
-  if (category === null || !gate.trades.includes(category)) {
+  if (!requestTradeCategories(request).some((category) => gate.trades.includes(category))) {
     throw new HoaWorkflowError("Your account does not offer this service category.", 403);
   }
   const [areas, location] = await Promise.all([

@@ -60,9 +60,32 @@ export const HOME_DETAILS = {
   spa: { label: "Attached spa", answers: [["no", "No"], ["yes", "Yes"]] },
   lot_size: { label: "Lot size", answers: [["under_8000_sqft", "Under 8,000 sq ft"], ["over_8000_sqft", "Over 8,000 sq ft"]] },
   stories: { label: "Stories", answers: [["one", "One story"], ["two", "Two stories"]] },
+  // Yard details (#128): things a resident can count or point to, as providers quote them.
+  lawn_size: { label: "Lawn size", answers: [["none", "No lawn"], ["small", "Small (under 1,500 sq ft)"], ["medium", "Medium (1,500 to 4,000 sq ft)"], ["large", "Large (over 4,000 sq ft)"]] },
+  shrubs: { label: "Bushes and hedges to trim", answers: [["none", "None"], ["up_to_5", "1 to 5"], ["from_6_to_10", "6 to 10"], ["from_11_to_20", "11 to 20"], ["over_20", "21 or more"]] },
+  weed_beds: { label: "Beds to weed", answers: [["none", "None"], ["front", "Front beds"], ["back", "Back beds"], ["front_and_back", "Front and back beds"]] },
 } as const satisfies Record<string, { label: string; answers: readonly (readonly [string, string])[] }>;
 
 const month = z.number().int().min(1).max(12);
+
+/** Fixed cadences, least frequent last. */
+export const CADENCES = ["weekly", "every_2_weeks", "monthly", "every_2_months", "quarterly"] as const;
+export type Cadence = (typeof CADENCES)[number];
+/** One label and visit count per cadence, so a resident's choice reads and schedules the same everywhere. */
+export const CADENCE_ANSWERS: Record<Cadence, { label: string; visitsPerYear: number }> = {
+  weekly: { label: "Weekly", visitsPerYear: 52 },
+  every_2_weeks: { label: "Every 2 weeks (biweekly)", visitsPerYear: 26 },
+  monthly: { label: "Monthly", visitsPerYear: 12 },
+  every_2_months: { label: "Every 2 months", visitsPerYear: 6 },
+  quarterly: { label: "Every 3 months", visitsPerYear: 4 },
+};
+/**
+ * "resident_choice" (#128, owner decision): each home picks how often. The template
+ * is priced per visit; the frequency sets how many visits are billed and adds no
+ * price of its own. It asks a service_detail question keyed FREQUENCY_QUESTION
+ * whose answers are cadences with their shared labels, least frequent first.
+ */
+export const FREQUENCY_QUESTION = "frequency";
 
 export const serviceTemplateSchema = z.strictObject({
   version: z.literal(1),
@@ -70,10 +93,12 @@ export const serviceTemplateSchema = z.strictObject({
   displayName: text,
   /** Provider matching still uses SERVICE_CATEGORIES; several templates may share one. */
   category: z.enum(SERVICE_CATEGORIES),
+  /** Other provider trades that also see and bid on this service (#128: gardener → lawn care and landscaping). */
+  alsoMatches: z.array(z.enum(SERVICE_CATEGORIES)).min(1).max(3).optional(),
   scope: textList,
   notIncluded: textList,
   frequency: z.strictObject({
-    cadence: z.enum(["weekly", "every_2_weeks", "monthly", "every_2_months", "quarterly"]),
+    cadence: z.enum([...CADENCES, "resident_choice"]),
     /** A season may wrap the new year (startMonth 11, endMonth 2 = Nov through Feb). */
     season: z.union([
       z.literal("year_round"),
@@ -88,6 +113,24 @@ export const serviceTemplateSchema = z.strictObject({
 }).superRefine((template, ctx) => {
   const keys = template.priceQuestions.map((question) => question.key);
   if (new Set(keys).size !== keys.length) ctx.addIssue({ code: "custom", message: "Question keys must be unique" });
+  if (template.alsoMatches && (template.alsoMatches.includes(template.category) || new Set(template.alsoMatches).size !== template.alsoMatches.length)) {
+    ctx.addIssue({ code: "custom", message: "alsoMatches lists other categories, once each" });
+  }
+  const frequency = template.priceQuestions.find((question) => question.key === FREQUENCY_QUESTION);
+  if (template.frequency.cadence === "resident_choice") {
+    const cadences: readonly string[] = CADENCES;
+    const offered = frequency?.answers ?? [];
+    const leastFrequentFirst = offered.every((answer, i) => i === 0 || cadences.indexOf(answer.key) < cadences.indexOf(offered[i - 1].key));
+    const sharedLabels = offered.every((answer) => cadences.includes(answer.key) && CADENCE_ANSWERS[answer.key as Cadence].label === answer.label);
+    if (!frequency || frequency.kind !== "service_detail" || !sharedLabels || !leastFrequentFirst || !offered[0]?.baseline) {
+      ctx.addIssue({ code: "custom", message: `A resident-chosen frequency needs a service_detail "${FREQUENCY_QUESTION}" question of cadences with their shared labels, least frequent first` });
+    }
+    if (template.priceUnit !== "per_home_per_visit") {
+      ctx.addIssue({ code: "custom", message: "A resident-chosen frequency is priced per visit" });
+    }
+  } else if (frequency) {
+    ctx.addIssue({ code: "custom", message: `Only a resident-chosen frequency may ask "${FREQUENCY_QUESTION}"` });
+  }
   for (const question of template.priceQuestions) {
     if (question.kind !== "home_detail") continue;
     const shared = HOME_DETAILS[question.key as keyof typeof HOME_DETAILS];
@@ -100,6 +143,11 @@ export const serviceTemplateSchema = z.strictObject({
 });
 
 export type ServiceTemplate = z.infer<typeof serviceTemplateSchema>;
+
+/** Questions that carry a price. A resident-chosen frequency sets the number of visits, not the price per visit. */
+export function pricedQuestions(template: ServiceTemplate) {
+  return template.priceQuestions.filter((question) => !(template.frequency.cadence === "resident_choice" && question.key === FREQUENCY_QUESTION));
+}
 
 const cents = z.number().int().min(0).max(MAX_PRICE_CENTS);
 
@@ -117,7 +165,7 @@ export type RateCard = {
  */
 export function parseRateCard(template: ServiceTemplate, input: unknown): RateCard {
   const tierShape = Object.fromEntries(NEIGHBOR_TIERS.map((tier) => [tier.key, cents.min(1)])) as Record<NeighborTierKey, typeof cents>;
-  const adjustmentShape = Object.fromEntries(template.priceQuestions.map((question) => [
+  const adjustmentShape = Object.fromEntries(pricedQuestions(template).map((question) => [
     question.key,
     z.strictObject(Object.fromEntries(question.answers.filter((answer) => !answer.baseline).map((answer) => [answer.key, cents]))),
   ]));
