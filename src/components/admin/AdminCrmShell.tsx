@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
-import { BundleenAiWidget } from "@/components/ai/BundleenAiWidget";
+import { BundleenAiShell } from "@/components/ai/BundleenAiHost";
 import { hasAdminPermission, type AdminPermission } from "@/lib/admin-permissions";
 import { BundleenCompanyIcon } from "@/components/brand/BundleenCompanyIcon";
 import { Icon, type IconName } from "@/components/ui/Icon";
@@ -355,7 +355,7 @@ export function AdminCrmShell(props: AdminCrmShellProps) {
         <main className="min-h-[calc(100vh-4rem)]">{props.children}</main>
       </div>
 
-      <BundleenAiWidget suggestions={ADMIN_AI_SUGGESTIONS} subtitle="Cross-community operational data" />
+      <BundleenAiShell suggestions={ADMIN_AI_SUGGESTIONS} subtitle="Cross-community operational data" />
     </div>
   );
 }
