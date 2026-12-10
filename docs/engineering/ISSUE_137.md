@@ -71,3 +71,5 @@ When one monthly charge covers several visits, the fee is worked out once on the
 
 - `npx vitest run tests/resident-price.test.ts tests/fee-config.test.ts`: 20/20 pass.
 - Typecheck shows no errors in the new files. The full typecheck and the other suites are limited in this environment (the Prisma client cannot be generated), and the set of failing files is the same with and without this branch.
+
+Manager validation: release81 and subsequent template references are approved from matching fresh/upgrade owned databases. Updated PostgreSQL fixtures and 125 financial integration tests pass; full unit suite4244 passed,2 skipped. Production verifier remains enabled.
