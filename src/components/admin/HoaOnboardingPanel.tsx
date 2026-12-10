@@ -616,17 +616,18 @@ export function HoaOnboardingPanel({ communityId }: { communityId: string }) {
 
         <div className="mt-4 rounded-lg p-3" style={{ background: "var(--canvas)" }}>
           <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--muted)" }}>
-            CSV import (label,addressLine1,locality,region,postalCode)
+            CSV import (address,unit,locality,region,postalCode or label,addressLine1,…)
           </p>
           <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
-            Labels and addresses only. Homes with their own address are located automatically;
-            homes without one use the HOA address.
+            Addresses only, no resident names. Homes with their own address are located automatically;
+            homes without one use the HOA address. The same home written differently (St/Street, Apt/#)
+            is imported once.
           </p>
           <textarea
             className="mt-2 min-h-24 w-full rounded-lg border p-3 font-mono text-xs outline-none"
             style={{ borderColor: "var(--line)", background: "var(--paper)" }}
             onChange={(event) => setCsv(event.currentTarget.value)}
-            placeholder={"label,addressLine1"}
+            placeholder={"address,unit"}
             value={csv}
           />
           <div className="mt-2 flex flex-wrap gap-2">
