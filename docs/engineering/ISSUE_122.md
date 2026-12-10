@@ -78,11 +78,25 @@
 - **Fee wording:** for providers, the wording says only that Bundleen's fee is added to each resident's share and shown before anyone joins. It doesn't depend on whether #147–#149 have merged.
 - **Invited vendors:** the invited-vendor proposal page (`VendorBidProposal`) and its invitations still use the v1 pool flow, so invitations for standard services come later.
 
+## Part 2: residents join (follow-up PR, stacked on the forms PR)
+
+Residents join **after** a provider is picked, answer the service's price questions once (pool size, spa), see their all-in price, and join or cancel. **Nothing is charged**: monthly billing is part 3.
+
+- **Price** (`src/lib/service-templates/resident-quote.ts`): the provider's rate-card price for the group size, plus the resident's options, plus Bundleen's fee on top (#137 `priceCharge`). A home that has not joined is priced as one more home. A group of 1–2 homes pays the 3–5 home price, because service starts anyway (owner decision).
+- **Server** (`src/lib/server/service-template-enrollment.ts`, `GET/POST/DELETE /api/hoa/requests/[requestId]/service-enrollment`):
+  - only an active resident of the request's HOA with a unit, after an active rate-card agreement exists, while the request is awarded, scheduled or in progress, with the flag on. Residency is checked before anything is locked, and a non-resident gets the same "Service not found" as for a request that does not exist;
+  - `quote` prices answers; `join` takes the answers and the total the resident saw, locks the agreement row, and refuses with 409 if the home already joined or the price changed;
+  - `DELETE` cancels any time; only the resident who joined can cancel. Another resident of the same home sees that the home joined (`joinedByYou: false`) and no leave button.
+- **Database** (`20261208000200_service_template_enrollments`): `ServiceTemplateEnrollment`, one active row per home per agreement. A guard trigger re-checks every join: active rate-card agreement, matching template hash, active membership of the payer for that unit, and answers valid for the frozen template. Rows can only move from active to cancelled. Direct deletes and TRUNCATE are refused; deletes fired by another trigger or by a foreign-key cascade (membership or account deletion) pass, so part 3 should decide whether billing history needs `RESTRICT` there instead. When a membership stops being active or moves to another home, a trigger on `CommunityMembership` cancels its enrollments, so a former resident no longer counts toward the group, cannot be billed, and does not block the next resident of that home. `tests/postgres/service-template-requests.sql`: 52 checks.
+- **UI** (`ServiceEnrollmentCard` in the resident workspace): radios per question, a price showing provider + fee only when it was priced for the answers on screen (otherwise "Updating your price…" and Join disabled), "Join at $X" sending that exact total, a two-step "Leave this service", and "Nothing is charged now. You can leave any time." Before a provider is picked, a template request says residents can join after the HOA picks a provider.
+- **Preflight:** `scripts/preflight.sh` flags `TRUNCATE` in added migration lines; here it matches `BEFORE TRUNCATE` on the guard trigger, which blocks truncation rather than doing it. The same pattern is in earlier migrations.
+- **Open for part 3:** enrollments stay active when a request completes or is cancelled (residents see "This service has ended."); billing must close them when the agreement or request ends before it reads them. Cancel any time replaces the 30-day notice in #56's recurring rules, which needs Lance's sign-off; monthly charges, saved cards, and turning enrollments into visits.
+
 ## Not in this PR
 
 - **Board review:** rate-card bids are kept out of board rounds for now, so an HOA with a board approval policy cannot award a template service until the board screen shows rate cards (UI follow-up). When they are added, a board approves a bid version and that version's card is frozen, so the approval covers exactly that card.
 - **Proof per visit:** before and after photos plus chlorine and pH readings (#122 acceptance) come with visits, in part 3 or a #54 follow-up.
 - **Domain tests with a real database:** the `hoa-market` request, publish, bid and award paths need Prisma-backed tests (round-trip hash check, revisions, withdraw and resubmit, invited vendors, and the v1, compulsory, neighbourhood, ladder and vendor award regressions). The Prisma client cannot be generated in the environment this was written in.
-- **Merge order:** after #150, #147 and #148 (whose migration sorts earlier), each with its approved schema reference.
+- **Merge order:** after #150, #147 and #148 (whose migration sorts earlier), each with its approved schema reference. Part 2 also needs #147 (fee pricing), which its branch merges in.
 - **`provider-bid-invitations.ts`** still hard-codes v1 pool invitations; template invitations come with the provider UI.
 - **Release gate:** with `VERIFY_STRIPE_BETA_RELEASE=1`, a legacy production history needs an approved schema reference that includes these migrations before merge. `tests/stripe-beta-release.test.ts` pins this behaviour.

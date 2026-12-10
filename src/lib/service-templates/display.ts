@@ -64,3 +64,6 @@ export const NEIGHBOR_TIER_SUMMARY = NEIGHBOR_TIERS.map((tier) => neighborTierLa
 
 /** Shown wherever a provider's price appears before a resident's total exists. */
 export const RESIDENT_FEE_NOTE = "Provider’s price. Bundleen’s fee is added to each resident’s share and shown before anyone joins.";
+
+/** Request statuses after a provider is picked, when residents can join (#122). */
+export const SERVICE_ENROLLMENT_STATUSES: readonly string[] = ["awarded", "scheduled", "in_progress"];

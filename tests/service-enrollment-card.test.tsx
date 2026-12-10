@@ -1,0 +1,133 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ServiceEnrollmentCard, type ServiceEnrollmentClientView } from "@/components/hoa/ServiceEnrollmentCard";
+
+const questions = [
+  { key: "pool_size", label: "Pool size", answers: [{ key: "standard", label: "Standard" }, { key: "large", label: "Large" }] },
+  { key: "spa", label: "Attached spa", answers: [{ key: "no", label: "No" }, { key: "yes", label: "Yes" }] },
+];
+const quote = (homeCount: number, providerCents: number) => ({
+  homeCount, tierLabel: "3–5 homes", priceUnit: "per_home_per_month" as const, providerCents, feeCents: Math.max(200, Math.round(providerCents / 10)),
+  totalCents: providerCents + Math.max(200, Math.round(providerCents / 10)),
+});
+const view = (over: Partial<ServiceEnrollmentClientView> = {}): ServiceEnrollmentClientView => ({
+  requestId: "r1", questions, homesJoined: 3, joined: false, joinedByYou: false, joinedAt: null, answers: null,
+  quote: quote(4, 17_000), quotedAnswers: { pool_size: "standard", spa: "no" }, ...over,
+});
+const ok = (enrollment: ServiceEnrollmentClientView) => new Response(JSON.stringify({ enrollment }), { status: 200 });
+const fail = (status: number, error: string) => new Response(JSON.stringify({ error }), { status });
+const fetchMock = vi.fn();
+const large = { pool_size: "large", spa: "no" };
+
+beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+async function answerLarge() {
+  fireEvent.click(await screen.findByLabelText("Large"));
+  fireEvent.click(screen.getByLabelText("No"));
+}
+
+describe("ServiceEnrollmentCard (#122 part 2)", () => {
+  it("asks the questions before showing a price, and says nothing is charged", async () => {
+    fetchMock.mockResolvedValueOnce(ok(view()));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    expect(await screen.findByText("Answer the questions to see your price.")).toBeTruthy();
+    expect(screen.getByText("Nothing is charged now. You can leave any time.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Join" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("quotes the answers with the fee on top and joins at that exact price", async () => {
+    fetchMock
+      .mockResolvedValueOnce(ok(view()))
+      .mockResolvedValueOnce(ok(view({ answers: null, quote: quote(4, 19_500), quotedAnswers: large })))
+      .mockResolvedValueOnce(ok(view({ joined: true, joinedByYou: true, homesJoined: 4, answers: large, quote: quote(4, 19_500), quotedAnswers: large })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    await answerLarge();
+    expect(await screen.findByText(/Provider \$195\.00 \+ Bundleen fee \$19\.50/)).toBeTruthy();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ action: "quote", answers: large });
+    fireEvent.click(screen.getByRole("button", { name: "Join at $214.50" }));
+    expect(await screen.findByText("You joined. Nothing is charged now.")).toBeTruthy();
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/hoa/requests/r1/service-enrollment");
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ action: "join", answers: large, expectedTotalCents: 21_450 });
+    expect(screen.getByRole("button", { name: "Leave this service" })).toBeTruthy();
+  });
+
+  it("never shows a price for other answers while a quote is loading or after it fails", async () => {
+    let fail503!: (response: Response) => void;
+    fetchMock.mockResolvedValueOnce(ok(view())).mockReturnValueOnce(new Promise<Response>((resolve) => { fail503 = resolve; }));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    await answerLarge();
+    // The baseline quote ($187.00) is for a standard pool, not the large one on screen.
+    expect(screen.getByText("Updating your price…")).toBeTruthy();
+    expect(screen.queryByText(/\$187\.00/)).toBeNull();
+    expect((screen.getByRole("button", { name: "Join" }) as HTMLButtonElement).disabled).toBe(true);
+    fail503(fail(503, "Prices are temporarily unavailable."));
+    expect((await screen.findByRole("alert")).textContent).toBe("Prices are temporarily unavailable.");
+    expect(screen.queryByText(/\$187\.00/)).toBeNull();
+    expect(screen.getByText("Price unavailable.")).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Join" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("switches to the home's saved answers when a housemate joined meanwhile", async () => {
+    const homes = { pool_size: "standard", spa: "yes" };
+    fetchMock
+      .mockResolvedValueOnce(ok(view()))
+      .mockResolvedValueOnce(ok(view({ joined: true, joinedByYou: false, answers: homes, quote: quote(4, 18_500), quotedAnswers: homes })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    await answerLarge();
+    expect(await screen.findByText("Another resident of your home joined. Only they can leave this service.")).toBeTruthy();
+    expect((screen.getByLabelText("Standard") as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText("Yes") as HTMLInputElement).checked).toBe(true);
+    expect(screen.getByText(/Provider \$185\.00/)).toBeTruthy();
+  });
+
+  it("tells a co-resident their home joined, with no leave button", async () => {
+    fetchMock.mockResolvedValueOnce(ok(view({ joined: true, joinedByYou: false, answers: large, quote: quote(4, 19_500), quotedAnswers: large })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    expect(await screen.findByText("Another resident of your home joined. Only they can leave this service.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Leave this service" })).toBeNull();
+  });
+
+  it("explains that service starts with fewer than three homes at the 3–5 price", async () => {
+    fetchMock.mockResolvedValueOnce(ok(view({ homesJoined: 1, joined: true, joinedByYou: true, answers: large, quote: quote(1, 19_500), quotedAnswers: large })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    expect(await screen.findByText("Service starts now at the 3–5 homes price.")).toBeTruthy();
+    expect(screen.getByText(/1 home has joined/)).toBeTruthy();
+  });
+
+  it("shows the new price when it changed before joining", async () => {
+    fetchMock
+      .mockResolvedValueOnce(ok(view()))
+      .mockResolvedValueOnce(ok(view({ quote: quote(4, 19_500), quotedAnswers: large })))
+      .mockResolvedValueOnce(fail(409, "The price changed while you were deciding. Review the new price and join again."))
+      .mockResolvedValueOnce(ok(view({ homesJoined: 6, quote: { ...quote(7, 18_000), tierLabel: "6–9 homes" }, quotedAnswers: large })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    await answerLarge();
+    fireEvent.click(await screen.findByRole("button", { name: "Join at $214.50" }));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Join at $198.00" })).toBeTruthy();
+  });
+
+  it("leaves only after a second confirmation", async () => {
+    fetchMock
+      .mockResolvedValueOnce(ok(view({ joined: true, joinedByYou: true, answers: large, quote: quote(4, 19_500), quotedAnswers: large })))
+      .mockResolvedValueOnce(ok(view({ homesJoined: 3, answers: null })))
+      .mockResolvedValueOnce(ok(view({ homesJoined: 3, answers: null, quote: quote(4, 19_500), quotedAnswers: large })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Leave this service" }));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, leave" }));
+    expect(await screen.findByText("You left this service.")).toBeTruthy();
+    expect(fetchMock.mock.calls[1][1].method).toBe("DELETE");
+    // The price shown is for the resident's own answers, not the cheapest ones.
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ action: "quote", answers: large });
+    expect(screen.getByRole("button", { name: "Join at $214.50" })).toBeTruthy();
+  });
+
+  it("shows why it cannot load", async () => {
+    fetchMock.mockResolvedValueOnce(fail(403, "Only active HOA residents can do this."));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    expect((await screen.findByRole("alert")).textContent).toBe("Only active HOA residents can do this.");
+  });
+});

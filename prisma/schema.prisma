@@ -465,6 +465,7 @@ model User {
   boardVotes BoardProposalVote[]
   boardComments BoardDiscussionMessage[]
   boardAuditEvents BoardAuditEvent[]
+  templateEnrollments ServiceTemplateEnrollment[] @relation("ServiceTemplateEnrollmentPayer")
 }
 
 /// Email allow-list for the private Bundleen operations portal.
@@ -677,6 +678,7 @@ model CommunityUnit {
   @@unique([communityId, label])
   @@index([communityId, occupancyStatus])
   @@index([communityId, addressVerificationStatus])
+  templateEnrollments ServiceTemplateEnrollment[]
 }
 
 /// Homeowner residency in a community.
@@ -724,6 +726,7 @@ model CommunityMembership {
   @@index([userId, status])
   @@index([communityId, status])
   @@index([unitId, status])
+  templateEnrollments ServiceTemplateEnrollment[]
 }
 
 /// Scoped operational access to one community.
@@ -1023,6 +1026,31 @@ model ServiceAgreementRateCard {
   createdAt        DateTime         @default(now())
 }
 
+/// A home joining an awarded standard service (#122 part 2). Cancelled, never deleted. Nothing is charged here.
+model ServiceTemplateEnrollment {
+  id           String              @id @default(cuid())
+  agreementId  String
+  agreement    ServiceAgreement    @relation(fields: [agreementId], references: [id], onDelete: Restrict)
+  requestId    String
+  communityId  String
+  unitId       String
+  unit         CommunityUnit       @relation(fields: [unitId], references: [id], onDelete: Restrict)
+  membershipId String
+  membership   CommunityMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  payerUserId  String
+  payer        User                @relation("ServiceTemplateEnrollmentPayer", fields: [payerUserId], references: [id], onDelete: Cascade)
+  /// One answer per price question of the awarded template, e.g. {"pool_size":"large","spa":"no"}.
+  answers      Json
+  templateHash String
+  /// active | cancelled
+  status       String              @default("active")
+  joinedAt     DateTime            @default(now())
+  cancelledAt  DateTime?
+
+  @@index([agreementId, status])
+  @@index([payerUserId, status])
+}
+
 model ServiceBidRevision {
   id String @id @default(cuid())
   bidId String
@@ -1225,6 +1253,7 @@ model ServiceAgreement {
   @@index([providerUserId, status])
   @@index([communityId, status])
   rateCard ServiceAgreementRateCard?
+  templateEnrollments ServiceTemplateEnrollment[]
 }
 
 /// One recurring cycle (or the single date of a one-off service).
