@@ -32,6 +32,19 @@ function ServiceList({ community, render }: Readonly<{ community: LaunchCommunit
   );
 }
 
+function InterestList({ community }: Readonly<{ community: LaunchCommunity }>) {
+  if (community.interest.length === 0) return <span className="text-[10px] text-slate-400">None yet</span>;
+  return (
+    <ul className="space-y-1">
+      {community.interest.map((entry) => (
+        <li key={entry.serviceKey} className="text-[11px] text-slate-700">
+          <span className="font-semibold">{entry.serviceName}</span> {entry.count}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default async function AdminLaunchDashboardPage() {
   await requireRole(["admin"], "/app/admin/launch");
   const { communities, truncated } = await getLaunchDashboard();
@@ -42,7 +55,7 @@ export default async function AdminLaunchDashboardPage() {
         <div className="mb-5">
           <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-emerald-700">Launch</p>
           <h1 className="mt-1 text-[25px] font-extrabold tracking-[-0.035em] text-slate-950">Where each community stands</h1>
-          <p className="mt-1 text-[12px] text-slate-500">Communities closest to starting a service come first. Every number is counted from live requests, joined homes, quotes and agreements.</p>
+          <p className="mt-1 text-[12px] text-slate-500">Communities closest to starting a service come first. Every number is counted from live requests, joined homes, quotes, agreements and interest sign-ups.</p>
         </div>
 
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
@@ -70,7 +83,7 @@ export default async function AdminLaunchDashboardPage() {
                         <p className="mt-0.5 text-[9px] text-slate-400">{community.type === "hoa" ? "HOA" : "Neighborhood"}</p>
                       </td>
                       <td className="px-4 py-3.5 text-[11px] text-slate-600">{ROLLOUT_LABELS[community.rollout]}</td>
-                      <td className="px-4 py-3.5 text-[10px] text-slate-400">Not tracked yet</td>
+                      <td className="px-4 py-3.5"><InterestList community={community} /></td>
                       <td className="px-4 py-3.5"><ServiceList community={community} render={(s) => `${s.joinedHomes} of ${s.neededHomes}`} /></td>
                       <td className="px-4 py-3.5"><ServiceList community={community} render={(s) => `${s.quotesReceived} received${s.quoteChosen ? ", 1 chosen" : ""}`} /></td>
                       <td className="px-4 py-3.5"><span className={`inline-flex rounded-md px-2 py-1 text-[9px] font-bold ring-1 ring-inset ${STATUS_TONES[community.status]}`}>{STATUS_LABELS[community.status]}</span></td>
@@ -84,7 +97,7 @@ export default async function AdminLaunchDashboardPage() {
             </div>
           )}
           <p className="border-t border-slate-200 bg-slate-50/60 px-4 py-3 text-[10px] text-slate-500">
-            Announcement shows whether the HOA has started inviting residents; approval and send dates are not recorded yet. Per-service interest arrives with resident interest sign-ups.
+            Announcement shows whether the HOA has started inviting residents; approval and send dates are not recorded yet. Interested counts “I’m interested” sign-ups matched to the community, by service.
             {truncated ? ` Showing the first ${LAUNCH_DASHBOARD_LIMIT} communities.` : ""}
           </p>
         </section>

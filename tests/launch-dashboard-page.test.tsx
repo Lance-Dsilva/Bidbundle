@@ -2,11 +2,12 @@
 import type { ReactNode } from "react";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const state = vi.hoisted(() => ({ session: "clerk-ops" as string | null, grant: "active" as string | null, communities: vi.fn() }));
+const state = vi.hoisted(() => ({ session: "clerk-ops" as string | null, grant: "active" as string | null, communities: vi.fn(), interest: vi.fn() }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ userId: state.session }) }));
 vi.mock("@/lib/server/db", () => ({ db: {
   user: { findUnique: async () => ({ id: "ops", clerkUserId: state.session, email: "ops@example.invalid", fullName: "Ops", role: "admin", isVerified: true, adminAccess: state.grant ? { email: "ops@example.invalid", level: "admin", status: state.grant, permissions: [], isStaffAccount: false } : null }) },
   community: { findMany: state.communities },
+  serviceInterest: { groupBy: state.interest },
 } }));
 vi.mock("@/lib/server/hoa", () => ({ isHoaManager: async () => false, HoaWorkflowError: class extends Error {} }));
 vi.mock("next/link", () => ({ default: ({ children, href, ...props }: { children: ReactNode; href: string }) => <a href={href} {...props}>{children}</a> }));
@@ -20,6 +21,7 @@ beforeEach(() => {
     { id: "near", name: "Maple Ridge", type: "hoa", hoaProfile: { onboardingStatus: "residents_inviting" }, hoaRequests: [request({ minHomes: 3, _count: { participations: 2 }, bids: [{ status: "submitted" }, { status: "submitted" }] })] },
     { id: "hood", name: "Cedar Hood", type: "neighborhood", hoaProfile: null, hoaRequests: [] },
   ]);
+  state.interest.mockReset().mockResolvedValue([]);
 });
 afterEach(cleanup);
 
@@ -46,11 +48,34 @@ describe("admin launch dashboard page (#134)", () => {
     expect(query.select.hoaRequests.select.bids.where).toEqual({ status: { notIn: ["draft", "withdrawn"] } });
   });
 
+  it("shows interest sign-ups per service for each community, most first, and None yet otherwise", async () => {
+    state.interest.mockResolvedValue([
+      { communityId: "near", serviceKey: "pest_control", _count: { _all: 2 } },
+      { communityId: "near", serviceKey: "gardener", _count: { _all: 5 } },
+      { communityId: "hood", serviceKey: "retired_service", _count: { _all: 1 } },
+    ]);
+    render(await AdminLaunchDashboardPage());
+    const [near, hood, live] = screen.getAllByRole("row").slice(1);
+    const nearInterest = within(near).getAllByRole("cell")[2];
+    expect(within(nearInterest).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Gardener 5", "Pest & mosquito control 2"]);
+    expect(within(within(hood).getAllByRole("cell")[2]).getByText("retired_service", { exact: false })).toBeInTheDocument();
+    expect(within(live).getAllByRole("cell")[2].textContent).toBe("None yet");
+    expect(screen.queryByText("Not tracked yet")).not.toBeInTheDocument();
+  });
+
+  it("counts interest only for the communities on the page", async () => {
+    await AdminLaunchDashboardPage();
+    const query = state.interest.mock.calls[0][0];
+    expect(query.by).toEqual(["communityId", "serviceKey"]);
+    expect(query.where).toEqual({ communityId: { in: ["live", "near", "hood"] } });
+  });
+
   it("requires a live admin grant before reading communities", async () => {
     state.grant = "revoked";
     await expect(AdminLaunchDashboardPage()).rejects.toThrow("NEXT_REDIRECT");
     state.grant = "active"; state.session = null;
     await expect(AdminLaunchDashboardPage()).rejects.toThrow("NEXT_REDIRECT");
     expect(state.communities).not.toHaveBeenCalled();
+    expect(state.interest).not.toHaveBeenCalled();
   });
 });
