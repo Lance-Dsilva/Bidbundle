@@ -5,15 +5,15 @@ import type { FeeConfig } from "@/lib/resident-price";
 /**
  * Launch defaults from #137: 10% on top of the provider price, $2 minimum.
  *
- * These are deliberately NOT `PLATFORM_FEE_BPS`: that variable still means a fee
- * taken out of the provider price in the live charge paths
- * (stripe-test-payments, recurring-payments, hoa-revenue-share) until PR 2 of
- * #137 moves all of them to fee-on-top in one change.
+ * `PLATFORM_FEE_BPS` (the old fee taken out of the provider's price) is retired
+ * and ignored; every charge path reads these settings instead (#137, part 2).
  */
 const DEFAULT_FEE_BPS = 1000;
 const DEFAULT_FEE_MIN_CENTS = 200;
 /** Guard rails so a typo in an environment variable can't overcharge residents. */
-const MAX_FEE_BPS = 2000;
+// Stored recurring charges allow feeBps up to 1000, so a higher setting could
+// never be saved. Raising it needs a reviewed migration first.
+const MAX_FEE_BPS = 1000;
 const MAX_FEE_MIN_CENTS = 1000;
 
 export class FeeConfigError extends Error {

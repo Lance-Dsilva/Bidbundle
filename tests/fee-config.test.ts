@@ -8,7 +8,7 @@ describe("Bundleen fee configuration (#137)", () => {
   });
 
   it("reads explicit values", () => {
-    expect(readFeeConfig({ BUNDLEEN_FEE_BPS: "1200", BUNDLEEN_FEE_MIN_CENTS: "250" })).toEqual({ feeBps: 1200, feeMinCents: 250 });
+    expect(readFeeConfig({ BUNDLEEN_FEE_BPS: "800", BUNDLEEN_FEE_MIN_CENTS: "250" })).toEqual({ feeBps: 800, feeMinCents: 250 });
     expect(readFeeConfig({ BUNDLEEN_FEE_BPS: "0", BUNDLEEN_FEE_MIN_CENTS: "0" })).toEqual({ feeBps: 0, feeMinCents: 0 });
   });
 
@@ -20,12 +20,12 @@ describe("Bundleen fee configuration (#137)", () => {
   });
 
   it("refuses a fee above 20% or a minimum above $10", () => {
-    expect(() => readFeeConfig({ BUNDLEEN_FEE_BPS: "2001" })).toThrow(FeeConfigError);
+    expect(() => readFeeConfig({ BUNDLEEN_FEE_BPS: "1001" })).toThrow(FeeConfigError);
     expect(() => readFeeConfig({ BUNDLEEN_FEE_MIN_CENTS: "1001" })).toThrow(FeeConfigError);
-    expect(readFeeConfig({ BUNDLEEN_FEE_BPS: "2000", BUNDLEEN_FEE_MIN_CENTS: "1000" })).toEqual({ feeBps: 2000, feeMinCents: 1000 });
+    expect(readFeeConfig({ BUNDLEEN_FEE_BPS: "1000", BUNDLEEN_FEE_MIN_CENTS: "1000" })).toEqual({ feeBps: 1000, feeMinCents: 1000 });
   });
 
-  it("ignores the legacy PLATFORM_FEE_BPS, which still means a deducted fee", () => {
+  it("ignores the retired PLATFORM_FEE_BPS", () => {
     expect(readFeeConfig({ PLATFORM_FEE_BPS: "500" })).toEqual({ feeBps: 1000, feeMinCents: 200 });
   });
 

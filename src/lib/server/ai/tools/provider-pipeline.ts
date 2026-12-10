@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 
 import { db } from "@/lib/server/db";
+import { getProviderHoaWorkspace } from "@/lib/server/hoa-market";
 import { requireProvider } from "@/lib/server/ai/scope";
 import type { ToolDefinition } from "@/lib/server/ai/tools/types";
 
@@ -19,7 +20,7 @@ export const getProviderPipeline: ToolDefinition<Input> = {
     requireProvider(scope, "get_provider_pipeline");
     const providerUserId = scope.userId;
 
-    const [bids, agreements, visits, reviewSummary] = await Promise.all([
+    const [bids, workspace, reviewSummary] = await Promise.all([
       db.serviceBid.findMany({
         where: { providerUserId },
         orderBy: { submittedAt: "desc" },
@@ -32,35 +33,7 @@ export const getProviderPipeline: ToolDefinition<Input> = {
           request: { select: { title: true, communityId: true, community: { select: { name: true } } } },
         },
       }),
-      db.serviceAgreement.findMany({
-        where: { providerUserId, status: "active" },
-        take: 10,
-        select: {
-          id: true,
-          amountCents: true,
-          startDate: true,
-          endDate: true,
-          communityId: true,
-          community: { select: { name: true } },
-        },
-      }),
-      db.serviceVisit.findMany({
-        where: {
-          occurrence: { agreement: { providerUserId } },
-          scheduledDate: { gte: new Date() },
-        },
-        orderBy: { scheduledDate: "asc" },
-        take: 10,
-        select: {
-          id: true,
-          scheduledDate: true,
-          windowStart: true,
-          windowEnd: true,
-          status: true,
-          unit: { select: { label: true } },
-        serviceLabel: true,
-        },
-      }),
+      getProviderHoaWorkspace(providerUserId),
       db.review.aggregate({
         where: { providerUserId, status: "published" },
         _avg: { rating: true },
@@ -68,33 +41,12 @@ export const getProviderPipeline: ToolDefinition<Input> = {
       }),
     ]);
 
-    const relatedCommunityIds = Array.from(
-      new Set([
-        ...bids.map((bid) => bid.request.communityId),
-        ...agreements.map((agreement) => agreement.communityId),
-      ]),
-    );
-
-    // Deliberate simplification: "eligible" requests are open requests in
-    // communities the provider already has a relationship with (a past bid),
-    // not a full geo/postal-code coverage match — see docs/ai-assistant.md.
-    const eligibleRequests = relatedCommunityIds.length
-      ? await db.hoaServiceRequest.findMany({
-          where: {
-            communityId: { in: relatedCommunityIds },
-            status: "open_for_bids",
-            bids: { none: { providerUserId } },
-          },
-          take: 5,
-          select: {
-            id: true,
-            title: true,
-            category: true,
-            biddingClosesAt: true,
-            community: { select: { name: true } },
-          },
-        })
-      : [];
+    const now = new Date().toISOString();
+    const visits = Object.values(workspace.occurrencesByAgreement)
+      .flatMap((occurrences) => occurrences.flatMap((occurrence) => occurrence.visits))
+      .filter((visit) => visit.scheduledDate && visit.scheduledDate >= now)
+      .sort((a, b) => a.scheduledDate!.localeCompare(b.scheduledDate!))
+      .slice(0, 10);
 
     return {
       data: {
@@ -106,17 +58,17 @@ export const getProviderPipeline: ToolDefinition<Input> = {
           amountCents: bid.amountCents,
           submittedAt: bid.submittedAt.toISOString(),
         })),
-        activeAgreements: agreements.map((agreement) => ({
+        activeAgreements: workspace.agreements.filter((agreement) => agreement.status === "active").slice(0, 10).map((agreement) => ({
           id: agreement.id,
-          communityName: agreement.community.name,
+          communityName: agreement.communityName,
           amountCents: agreement.amountCents,
-          startDate: agreement.startDate?.toISOString() ?? null,
-          endDate: agreement.endDate?.toISOString() ?? null,
+          startDate: agreement.startDate,
+          endDate: agreement.endDate,
         })),
         upcomingVisits: visits.map((visit) => ({
           id: visit.id,
-          stopLabel: visit.unit?.label ?? visit.serviceLabel ?? "Home",
-          scheduledDate: visit.scheduledDate?.toISOString() ?? null,
+          stopLabel: visit.stopLabel,
+          scheduledDate: visit.scheduledDate,
           windowStart: visit.windowStart,
           windowEnd: visit.windowEnd,
           status: visit.status,
@@ -125,12 +77,12 @@ export const getProviderPipeline: ToolDefinition<Input> = {
           averageRating: reviewSummary._avg.rating,
           count: reviewSummary._count._all,
         },
-        eligibleOpenRequests: eligibleRequests.map((request) => ({
-          id: request.id,
+        eligibleOpenRequests: workspace.feed.filter((request) => !request.myBid).slice(0, 5).map((request) => ({
+          id: request.requestId,
           title: request.title,
           category: request.category,
-          communityName: request.community.name,
-          biddingClosesAt: request.biddingClosesAt?.toISOString() ?? null,
+          communityName: request.communityName,
+          biddingClosesAt: request.biddingClosesAt,
         })),
       },
       sources: [

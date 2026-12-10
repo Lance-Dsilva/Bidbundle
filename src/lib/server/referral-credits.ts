@@ -55,7 +55,8 @@ function available(credit: { amountCents: number; status: string; allocations: {
   return Math.max(0, credit.amountCents - credit.allocations.reduce((sum, a) => sum + (a.application.status === "released" ? 0 : a.amountCents - a.restoredCents), 0));
 }
 /** Payment caller already owns its source lock and supplies its immutable gross/payer snapshot. */
-export async function reserveReferralCredit(tx: Tx, source: ReferralSource, payerUserId: string, communityId: string, grossCents: number) {
+/** maxCreditCents: the Bundleen fee on this charge; credit never covers the provider's price (#137). */
+export async function reserveReferralCredit(tx: Tx, source: ReferralSource, payerUserId: string, communityId: string, grossCents: number, maxCreditCents: number) {
   if (!referralCreditsEnabled()) return null;
   await lockReferralWallet(tx, payerUserId);
   const existing = await tx.referralCreditApplication.findUnique({ where: { sourceKind_sourceId: { sourceKind: source.kind, sourceId: source.id } } });
@@ -64,7 +65,7 @@ export async function reserveReferralCredit(tx: Tx, source: ReferralSource, paye
     return existing;
   }
   const credits = await tx.referralCredit.findMany({ where: { referrerUserId: payerUserId, communityId, status: { in: ["earned", "applied"] } }, include: { allocations: { include: { application: { select: { status: true } } } } }, orderBy: [{ earnedAt: "asc" }, { id: "asc" }] });
-  const split = referralChargeAmounts(grossCents, credits.reduce((sum, credit) => sum + available(credit), 0));
+  const split = referralChargeAmounts(grossCents, credits.reduce((sum, credit) => sum + available(credit), 0), maxCreditCents);
   if (!split.creditCents) return null;
   const application = await tx.referralCreditApplication.create({ data: { id: randomUUID(), sourceKind: source.kind, sourceId: source.id, payerUserId, communityId, ...split } });
   let remaining = split.creditCents;

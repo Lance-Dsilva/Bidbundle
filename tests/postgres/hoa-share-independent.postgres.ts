@@ -82,13 +82,13 @@ async function fixture(complete = true) {
  const f = await seed("landscaping", { paid: true });
  await first.adminAccessGrant.update({ where: { userId: f.admin.id }, data: { level: "owner" } });
  await first.user.update({ where: { id: f.manager.id }, data: { isVerified: true } });
- await setHoaShareRate(f.admin.id, f.community.id, 500);
+ await setHoaShareRate(f.admin.id, f.community.id, 200);
  if (complete) await updateVisitStatus(f.provider.id, f.ownVisit.id, { status: "completed", completionNote: null });
  const payment = await first.stripeTestPayment.create({ data: {
   visitId: f.ownVisit.id, requestId: f.requestId, agreementId: f.agreementId, communityId: f.community.id,
   residentUserId: f.residents[0].user.id, providerUserId: f.provider.id, unitId: f.residents[0].unit.id,
   customerId: `cus_${f.tag}`, paymentMethodId: `pm_${f.tag}`, providerAccountId: `acct_${f.tag}`, termsToken: "owned-fixture",
-  amountCents: 1001, platformFeeCents: 100, providerAmountCents: 901, hoaShareCents: 50, hoaRevenueShareBps: 500,
+  amountCents: 1201, platformFeeCents: 200, providerAmountCents: 1001, hoaShareCents: 24, hoaRevenueShareBps: 200,
   currency: "usd", status: "pending",
  }});
  return { ...f, payment };
@@ -97,37 +97,37 @@ async function paid(f: Awaited<ReturnType<typeof fixture>>) { return first.strip
 async function balance(f: Awaited<ReturnType<typeof fixture>>) { return (await first.hoaShareEntry.aggregate({ where: { communityId: f.community.id }, _sum: { amountCents: true } }))._sum.amountCents ?? 0; }
 it("audits owner rate changes, denies manager changes, and freezes existing payment allocations", async () => {
  const f = await fixture();
- await expect(setHoaShareRate(f.manager.id, f.community.id, 300)).rejects.toMatchObject({ status: 403 });
+ await expect(setHoaShareRate(f.manager.id, f.community.id, 100)).rejects.toMatchObject({ status: 403 });
  await expect(setHoaShareRate(f.admin.id, f.community.id, 1001)).rejects.toMatchObject({ status: 400 });
- await setHoaShareRate(f.admin.id, f.community.id, 300);
+ await setHoaShareRate(f.admin.id, f.community.id, 100);
  expect(await first.adminAuditLog.count({ where: { communityId: f.community.id, metadata: { path: ["operation"], equals: "hoa_share_rate" } } })).toBe(2);
- expect(await first.stripeTestPayment.findUniqueOrThrow({ where: { visitId: f.ownVisit.id } })).toMatchObject({ hoaRevenueShareBps: 500, hoaShareCents: 50, providerAmountCents: 901 });
+ expect(await first.stripeTestPayment.findUniqueOrThrow({ where: { visitId: f.ownVisit.id } })).toMatchObject({ hoaRevenueShareBps: 200, hoaShareCents: 24, providerAmountCents: 1001 });
  await expect(first.stripeTestPayment.update({ where: { visitId: f.ownVisit.id }, data: { hoaRevenueShareBps: 300, hoaShareCents: 30 } })).rejects.toThrow();
 });
 it("accrues only completed paid work and rejects direct fabricated ledger rows", async () => {
  await expect(fixture(false)).rejects.toThrow();
  const f = await fixture(); expect(await balance(f)).toBe(0);
- await paid(f); expect(await balance(f)).toBe(50);
+ await paid(f); expect(await balance(f)).toBe(24);
  await first.stripeTestPayment.update({ where: { visitId: f.ownVisit.id }, data: { status: "succeeded" } });
  expect(await first.hoaShareEntry.count({ where: { paymentVisitId: f.ownVisit.id } })).toBe(1);
- await expect(first.hoaShareEntry.create({ data: { id: randomUUID(), communityId: f.community.id, paymentVisitId: f.ownVisit.id, sequence: 2, kind: "earned", amountCents: 50, savingsCents: 0, refundedCents: 0 } })).rejects.toThrow();
+ await expect(first.hoaShareEntry.create({ data: { id: randomUUID(), communityId: f.community.id, paymentVisitId: f.ownVisit.id, sequence: 2, kind: "earned", amountCents: 24, savingsCents: 0, refundedCents: 0 } })).rejects.toThrow();
 });
 it("reverses cumulative partial refunds without reducing provider allocation or losing rounding cents", async () => {
  const f = await fixture(); await paid(f);
- const expected = [34, 17, 0];
- for (const [i, refunded] of [333,666,1001].entries()) {
-  await first.stripeTestPayment.update({ where: { visitId: f.ownVisit.id }, data: { amountRefundedCents: refunded, status: refunded === 1001 ? "refunded" : "partially_refunded" } });
+ const expected = [17, 9, 0];
+ for (const [i, refunded] of [400,800,1201].entries()) {
+  await first.stripeTestPayment.update({ where: { visitId: f.ownVisit.id }, data: { amountRefundedCents: refunded, status: refunded === 1201 ? "refunded" : "partially_refunded" } });
   expect(await balance(f)).toBe(expected[i]);
  }
- expect((await first.stripeTestPayment.findUniqueOrThrow({ where: { visitId: f.ownVisit.id } })).providerAmountCents).toBe(901);
+ expect((await first.stripeTestPayment.findUniqueOrThrow({ where: { visitId: f.ownVisit.id } })).providerAmountCents).toBe(1001);
  const rows = await first.hoaShareEntry.findMany({ where: { paymentVisitId: f.ownVisit.id }, orderBy: { sequence: "asc" } });
- expect(rows.map(row=>row.amountCents)).toEqual([50,-16,-17,-17]);
+ expect(rows.map(row=>row.amountCents)).toEqual([24,-7,-8,-9]);
  await expect(first.hoaShareEntry.update({ where: { id: rows[0].id }, data: { amountCents: 1 } })).rejects.toThrow();
  await expect(first.hoaShareEntry.delete({ where: { id: rows[0].id } })).rejects.toThrow();
 });
 it("scopes manager dashboard and statement reads to assigned community", async () => {
  const f = await fixture(); await paid(f); const other = await fixture();
- expect((await getHoaShareDashboard(f.manager.id, f.community.id)).earnedCents).toBe(50);
+ expect((await getHoaShareDashboard(f.manager.id, f.community.id)).earnedCents).toBe(24);
  await expect(getHoaShareDashboard(other.manager.id, f.community.id)).rejects.toMatchObject({ status: 403 });
  const month = "2020-01";
  const [one,two] = await Promise.all([createHoaShareStatement(f.admin.id,f.community.id,month), createHoaShareStatement(f.admin.id,f.community.id,month)]);
@@ -161,16 +161,16 @@ it("pays one audited monthly statement once, then carries later refund liability
  await historicalFixture(f,async clock=>{
   await paid(f);
   const [s,same]=await Promise.all([createHoaShareStatement(f.admin.id,f.community.id,clock.earnedMonth),createHoaShareStatement(f.admin.id,f.community.id,clock.earnedMonth)]);
-  expect(s.id).toBe(same.id);expect(s.totalCents).toBe(50); await clock.bindPayout(s.id);
+  expect(s.id).toBe(same.id);expect(s.totalCents).toBe(24); await clock.bindPayout(s.id);
   await Promise.all([markHoaShareStatementPaid(f.admin.id,f.community.id,s.id,"CHECK-44"),markHoaShareStatementPaid(f.admin.id,f.community.id,s.id,"CHECK-44")]);
   expect(await first.hoaSharePayout.count({where:{statementId:s.id}})).toBe(1);
-  const payout=await first.hoaSharePayout.findUniqueOrThrow({where:{statementId:s.id}});expect(payout).toMatchObject({amountCents:50,status:"paid",reference:"CHECK-44"});
+  const payout=await first.hoaSharePayout.findUniqueOrThrow({where:{statementId:s.id}});expect(payout).toMatchObject({amountCents:24,status:"paid",reference:"CHECK-44"});
   await expect(markHoaShareStatementPaid(f.admin.id,f.community.id,s.id,"CHANGED")).rejects.toMatchObject({status:409});
   await expect(first.hoaSharePayout.update({where:{id:payout.id},data:{reference:"tampered"}})).rejects.toThrow();
   const original=await first.hoaShareStatement.findUniqueOrThrow({where:{id:s.id}});
-  await clock.setRefundMonth();await first.stripeTestPayment.update({where:{visitId:f.ownVisit.id},data:{amountRefundedCents:1001,status:"refunded"}});
-  expect((await getHoaShareDashboard(f.manager.id,f.community.id)).availableCents).toBe(-50);
-  const next=await createHoaShareStatement(f.admin.id,f.community.id,clock.nextMonth);expect(next).toMatchObject({totalCents:-50,closingBalanceCents:-50,status:"carried"});
+  await clock.setRefundMonth();await first.stripeTestPayment.update({where:{visitId:f.ownVisit.id},data:{amountRefundedCents:1201,status:"refunded"}});
+  expect((await getHoaShareDashboard(f.manager.id,f.community.id)).availableCents).toBe(-24);
+  const next=await createHoaShareStatement(f.admin.id,f.community.id,clock.nextMonth);expect(next).toMatchObject({totalCents:-24,closingBalanceCents:-24,status:"carried"});
   expect(await first.hoaShareStatement.findUniqueOrThrow({where:{id:s.id}})).toEqual(original);
   const exportRows=await getHoaShareStatement(f.manager.id,f.community.id,next.id);expect(exportRows.lines.reduce((sum,row)=>sum+row.amountCents,0)).toBe(next.totalCents);
  });
@@ -206,14 +206,14 @@ it("committed refund reduces a waiting manual payout under the observed Communit
   },{timeout:15000});
   const blocker=await acquired;const payout=markHoaShareStatementPaid(f.admin.id,f.community.id,s.id,"AFTER-REFUND");
   try{await waitBlocked(blocker);}finally{release();}await refund;await payout;
-  expect((await first.hoaSharePayout.findUniqueOrThrow({where:{statementId:s.id}})).amountCents).toBe(34);
+  expect((await first.hoaSharePayout.findUniqueOrThrow({where:{statementId:s.id}})).amountCents).toBe(18);
  });
 });
 it("direct payout transition rechecks owner verification and holds and stamps first attempt with server time",async()=>{
  const f=await fixture();let opId="";await historicalFixture(f,async clock=>{
   await paid(f);const s=await createHoaShareStatement(f.admin.id,f.community.id,clock.earnedMonth);
   await first.community.update({where:{id:f.community.id},data:{stripeTestHoaAccountId:`acct_${f.tag}`,stripeTestHoaPayoutStatus:"active"}});
-  const op=await first.hoaSharePayout.create({data:{id:randomUUID(),statementId:s.id,communityId:f.community.id,actorUserId:f.admin.id,method:"stripe",amountCents:50,accountId:`acct_${f.tag}`}});
+  const op=await first.hoaSharePayout.create({data:{id:randomUUID(),statementId:s.id,communityId:f.community.id,actorUserId:f.admin.id,method:"stripe",amountCents:24,accountId:`acct_${f.tag}`}});
   opId=op.id;
  }); // All test clock overrides are gone before verifying production attempt timestamps.
   await first.user.update({where:{id:f.admin.id},data:{isVerified:false}});
@@ -232,7 +232,7 @@ it("rejects forged savings and provider binding against a valid completed-visit 
  await updateVisitStatus(f.provider.id,f.otherVisit.id,{status:"completed",completionNote:null});
  const data={...f.payment,visitId:f.otherVisit.id,unitId:f.residents[1].unit.id,residentUserId:f.residents[1].user.id};
  const rollback=new Error("rollback successful positive control");
- await expect(first.$transaction(async tx=>{const control=await tx.stripeTestPayment.create({data});expect(control).toMatchObject({visitId:f.otherVisit.id,hoaShareCents:50,providerAmountCents:901});throw rollback;})).rejects.toBe(rollback);
+ await expect(first.$transaction(async tx=>{const control=await tx.stripeTestPayment.create({data});expect(control).toMatchObject({visitId:f.otherVisit.id,hoaShareCents:24,providerAmountCents:1001});throw rollback;})).rejects.toBe(rollback);
  expect(await first.stripeTestPayment.findUnique({where:{visitId:f.otherVisit.id}})).toBeNull();
  await expect(first.stripeTestPayment.create({data:{...data,residentSavingsCents:1}})).rejects.toThrow(/savings snapshot/i);
  await expect(first.stripeTestPayment.create({data:{...data,providerUserId:f.manager.id}})).rejects.toThrow(/original completed resident visit/i);

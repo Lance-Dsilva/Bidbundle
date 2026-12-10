@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
+import { BundleenAiHost } from "@/components/ai/BundleenAiHost";
 import { AppBottomNav } from "@/components/layout/AppBottomNav";
 import { AppTopbar } from "@/components/layout/AppTopbar";
 
@@ -16,7 +17,7 @@ export default function AppLayout({ children }: Readonly<{ children: ReactNode }
     pathname.startsWith("/app/admin") ||
     pathname.startsWith("/app/support")
   ) {
-    return children;
+    return <BundleenAiHost>{children}</BundleenAiHost>;
   }
 
   return (
