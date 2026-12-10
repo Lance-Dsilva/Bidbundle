@@ -56,9 +56,30 @@
 - **Price ladder:** a price ladder on a template request is refused in the app (409) as well as in the database.
 - **Bid input:** rate-card bids cannot send their own scope, exclusions or cadence.
 
+## Forms (follow-up PR, stacked on part 1)
+
+- **Manager:** for an optional request in a category with a standard service, the create form offers "Use Bundleen's standard …". Choosing it:
+  - hides the enrollment deadline, minimum homes, visit count and the v1 pool fields;
+  - shows what the service includes and excludes, and its frequency;
+  - requires a bidding deadline to publish;
+  - sends only `serviceTemplateKey`, because the server copies the terms from its catalog.
+
+  The page passes the templates only when `SERVICE_TEMPLATE_REQUESTS=1`. Request cards say "Standard service · … · residents join after you choose a provider". Rate-card bids can be accepted, and the award dialog says no visits are created until residents join.
+- **Provider:** a request with a template shows `RateCardForm`:
+  - one price per group size, plus an extra price per option, in the template's price unit;
+  - the template's scope for reference;
+  - an optional earliest start and a required expiry.
+
+  It refuses prices that rise for a larger group and missing option prices. A revision is prefilled with the current card and sends the version it was read at.
+- **Validation:** a standard-service request needs a bidding deadline to publish and must not carry an enrollment window or home limits.
+- **Data:** requests and provider feed items carry `serviceTemplate`, a display summary built on the server from the request's frozen snapshot (`src/lib/service-templates/display.ts`).
+- **Award dialog:** accepts rate-card bids. It is disabled if the card changes after it opens, and says each home pays the provider's price for the current group size plus any options and Bundleen's fee.
+- **Provider job card:** for a standard service it shows the service and frequency, and that residents join after a provider is chosen, instead of placeholder homes, budget and visit counts.
+- **Fee wording:** for providers, the wording says only that Bundleen's fee is added to each resident's share and shown before anyone joins. It doesn't depend on whether #147–#149 have merged.
+- **Invited vendors:** the invited-vendor proposal page (`VendorBidProposal`) and its invitations still use the v1 pool flow, so invitations for standard services come later.
+
 ## Not in this PR
 
-- **Manager and provider screens** for choosing a template and entering a rate card. The `BidPrice` display is included. The forms are follow-up UI work, and the flag stays off until they land.
 - **Board review:** rate-card bids are kept out of board rounds for now, so an HOA with a board approval policy cannot award a template service until the board screen shows rate cards (UI follow-up). When they are added, a board approves a bid version and that version's card is frozen, so the approval covers exactly that card.
 - **Proof per visit:** before and after photos plus chlorine and pH readings (#122 acceptance) come with visits, in part 3 or a #54 follow-up.
 - **Domain tests with a real database:** the `hoa-market` request, publish, bid and award paths need Prisma-backed tests (round-trip hash check, revisions, withdraw and resubmit, invited vendors, and the v1, compulsory, neighbourhood, ladder and vendor award regressions). The Prisma client cannot be generated in the environment this was written in.

@@ -8,6 +8,8 @@ import type { ProviderFeedItem } from "@/lib/hoa-types";
 import { apiFetch } from "@/lib/api";
 import { serviceCategoryLabel } from "@/lib/service-categories";
 import { MAX_BID_AMOUNT_CENTS } from "@/lib/validation/hoa";
+import { NEIGHBOR_TIERS, type NeighborTierKey } from "@/lib/service-templates/schema";
+import { NEIGHBOR_TIER_LABELS as TIER_LABELS, PRICE_UNIT_LABELS, RESIDENT_FEE_NOTE } from "@/lib/service-templates/display";
 import { calculatePoolTotal, poolQuoteSchema, POOL_TIER_LABELS, POOL_ROUTE_DAYS, type PoolQuote, type PoolTier } from "@/lib/pool-bid-template";
 import { useProviderMarketplace } from "@/hooks/useProviderMarketplace";
 
@@ -330,6 +332,18 @@ function FeedCard({
         {item.description}
       </p>
 
+      {item.serviceTemplate ? (
+        <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-2" style={{ color: "var(--ink-400)" }}>
+          <div>
+            <dt>Standard service</dt>
+            <dd style={{ color: "var(--ink-900)" }}>{item.serviceTemplate.displayName} · {item.serviceTemplate.cadenceLabel}</dd>
+          </div>
+          <div>
+            <dt>Homes</dt>
+            <dd style={{ color: "var(--ink-900)" }}>Residents join after a provider is chosen</dd>
+          </div>
+        </dl>
+      ) : (
       <dl className="mt-3 grid gap-2 text-xs sm:grid-cols-3" style={{ color: "var(--ink-400)" }}>
         <div>
           <dt>Homes</dt>
@@ -346,6 +360,7 @@ function FeedCard({
           <dd style={{ color: "var(--ink-900)" }}>{item.totalOccurrences}</dd>
         </div>
       </dl>
+      )}
 
       {item.myBid ? (
         <div className="mt-3 rounded-xl p-3" style={{ background: "var(--cream-100)" }}>
@@ -359,7 +374,7 @@ function FeedCard({
             <p>Earliest start {item.myBid.poolQuote.earliestStartDate.slice(0, 10)} UTC · {item.myBid.poolQuote.cancellationNoticeDays} days’ cancellation notice</p>
             {item.myBid.revisions?.length ? <details><summary className="min-h-9 cursor-pointer py-2 font-semibold">Bid update history</summary><ol className="space-y-1">{item.myBid.revisions.map((revision) => <li key={revision.version}>v{revision.version}: {formatPoolMoney(revision.amountCents, quoteCurrency)} whole-job total · {revision.submittedAt.slice(0, 10)}</li>)}</ol></details> : null}
           </div> : <BidPrice bid={item.myBid} homeCount={item.homeCount} totalOccurrences={item.totalOccurrences} />}
-          {item.myBid.pricingBasis !== "total" && item.myBid.status === "submitted" ? <LegacyBidNotice requestStatus="open_for_bids" /> : null}
+          {item.myBid.pricingBasis !== "total" && item.myBid.pricingBasis !== "rate_card" && item.myBid.status === "submitted" ? <LegacyBidNotice requestStatus="open_for_bids" /> : null}
         </div>
       ) : null}
 
@@ -376,8 +391,9 @@ function FeedCard({
         </div>
       ) : null}
 
-      {open && canBid && item.poolTemplate ? <PoolQuoteForm key={`${item.requestId}:${item.myBid?.version ?? 0}`} item={item} disabled={writesBlocked} onSubmit={(body) => { actionFocus.current = document.getElementById(`${amountId}-bid-action`); onSubmit(body); }} /> : null}
-      {open && canBid && !item.poolTemplate ? (
+      {open && canBid && item.serviceTemplate ? <RateCardForm key={`${item.requestId}:${item.myBid?.version ?? 0}`} item={item} disabled={writesBlocked} onSubmit={(body) => { actionFocus.current = document.getElementById(`${amountId}-bid-action`); onSubmit(body); }} /> : null}
+      {open && canBid && !item.serviceTemplate && item.poolTemplate ? <PoolQuoteForm key={`${item.requestId}:${item.myBid?.version ?? 0}`} item={item} disabled={writesBlocked} onSubmit={(body) => { actionFocus.current = document.getElementById(`${amountId}-bid-action`); onSubmit(body); }} /> : null}
+      {open && canBid && !item.poolTemplate && !item.serviceTemplate ? (
         <form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={handle}>
           <label className="block text-xs" style={{ color: "var(--ink-700)" }}>
             Whole-job total ({quoteCurrency.toUpperCase()})
@@ -535,6 +551,79 @@ export function PoolQuoteForm({ item, disabled, onSubmit }: { item: ProviderFeed
       <label className="text-xs sm:col-span-2">Other exclusions (optional)<input className="mt-1" style={poolInputStyle} name="exclusions" maxLength={2000} defaultValue={item.myBid?.exclusions ?? ""} /></label>
       {error && <p role="alert" className="text-sm text-red-700 sm:col-span-2">{error}</p>}
       <div className="sm:col-span-2"><Button type="submit" disabled={disabled} variant="warm">{disabled ? "Please wait…" : item.myBid ? "Update pool bid" : "Submit pool bid"}</Button></div>
+    </fieldset>
+  </form>;
+}
+
+/** A rate-card error tied to the input that caused it. */
+class FieldError extends Error { constructor(message: string, readonly field: string) { super(message); } }
+const centsToInput = (cents: number | undefined) => cents === undefined ? "" : (cents / 100).toFixed(2);
+
+/**
+ * A rate card for a standard service (#122): one price per group size plus a
+ * price per option. The scope is the template's, shown for reference; the
+ * server checks every price against the request's frozen template.
+ */
+export function RateCardForm({ item, disabled, onSubmit }: { item: ProviderFeedItem; disabled: boolean; onSubmit: (body: Record<string, unknown>) => void }) {
+  const template = item.serviceTemplate!;
+  const current = item.myBid?.rateCard ?? null;
+  const [error, setError] = useState<{ message: string; field: string | null } | null>(null);
+  const id = useId();
+  const unit = PRICE_UNIT_LABELS[template.priceUnit];
+  const invalid = (name: string) => error?.field === name ? { "aria-invalid": true as const, "aria-describedby": `${id}-error` } : {};
+  const validity = item.myBid?.validUntil ? new Date(new Date(item.myBid.validUntil).getTime() - new Date(item.myBid.validUntil).getTimezoneOffset() * 60_000).toISOString().slice(0, 16) : "";
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (disabled) return;
+    const data = new FormData(event.currentTarget);
+    setError(null);
+    try {
+      const tierCents = Object.fromEntries(NEIGHBOR_TIERS.map((tier) => [tier.key, readAmountCents(String(data.get(`tier-${tier.key}`) ?? ""))])) as Record<NeighborTierKey, number | null>;
+      const missing = NEIGHBOR_TIERS.find((tier) => !tierCents[tier.key] || tierCents[tier.key]! <= 0);
+      if (missing) throw new FieldError("Enter a price above $0 for every group size, using up to two decimal places.", `tier-${missing.key}`);
+      const rising = NEIGHBOR_TIERS.find((tier, index) => index > 0 && tierCents[tier.key]! > tierCents[NEIGHBOR_TIERS[index - 1].key]!);
+      if (rising) throw new FieldError("A larger group can’t cost more per home than a smaller one.", `tier-${rising.key}`);
+      const adjustmentCents: Record<string, Record<string, number>> = {};
+      for (const option of template.options) {
+        const cents = readAmountCents(String(data.get(`option-${option.questionKey}-${option.answerKey}`) ?? ""));
+        if (cents === null || cents < 0) throw new FieldError(`Enter the extra price for ${option.label}, or 0 if there is none.`, `option-${option.questionKey}-${option.answerKey}`);
+        (adjustmentCents[option.questionKey] ??= {})[option.answerKey] = cents;
+      }
+      for (const question of new Set(template.options.map((option) => option.questionKey))) adjustmentCents[question] ??= {};
+      const valid = new Date(String(data.get("validUntil") ?? ""));
+      if (!Number.isFinite(valid.getTime()) || valid.getTime() <= Date.now()) throw new FieldError("Choose a future date for when these prices expire.", "validUntil");
+      const start = String(data.get("proposedStartDate") ?? "");
+      onSubmit({
+        pricingBasis: "rate_card",
+        rateCard: { serviceKey: template.serviceKey, tierCents, adjustmentCents },
+        validUntil: valid.toISOString(),
+        proposedStartDate: start ? new Date(`${start}T00:00:00.000Z`).toISOString() : null,
+        estimatedDurationLabel: null, exclusions: null, cadenceLabel: null,
+        expectedBidVersion: item.myBid?.version,
+      });
+    } catch (caught) {
+      const field = caught instanceof FieldError ? caught.field : null;
+      setError({ message: caught instanceof Error ? caught.message : "Check your rate card.", field });
+      if (field) (event.currentTarget.elements.namedItem(field) as HTMLElement | null)?.focus();
+    }
+  }
+
+  return <form className="mt-4 rounded-xl border border-[var(--border-warm)] p-4" onSubmit={submit} aria-labelledby={`${id}-title`}>
+    <h3 id={`${id}-title`} className="text-sm font-semibold">{template.displayName}: your rate card</h3>
+    <p className="mt-1 text-xs leading-5 text-[var(--ink-500)]">{template.cadenceLabel}. Prices are {unit}, in USD. Each home pays the price for its group size, so the price never rises as more homes join. {RESIDENT_FEE_NOTE}</p>
+    <details className="mt-2 text-xs"><summary className="min-h-9 cursor-pointer py-2 font-semibold">What every provider quotes</summary>
+      <p className="font-semibold">Included</p><ul className="list-disc pl-5">{template.scope.map((line) => <li key={line}>{line}</li>)}</ul>
+      <p className="mt-1 font-semibold">Not included</p><ul className="list-disc pl-5">{template.notIncluded.map((line) => <li key={line}>{line}</li>)}</ul>
+    </details>
+    <fieldset disabled={disabled} className="mt-3 grid min-w-0 gap-3 sm:grid-cols-2">
+      <legend className="sr-only">Rate card</legend>
+      {NEIGHBOR_TIERS.map((tier) => <label className="block text-xs" key={tier.key}>{TIER_LABELS[tier.key]} — USD {unit}<input className="mt-1" style={poolInputStyle} inputMode="decimal" type="text" name={`tier-${tier.key}`} {...invalid(`tier-${tier.key}`)} required defaultValue={centsToInput(current?.tierCents[tier.key])} /></label>)}
+      {template.options.map((option) => <label className="block text-xs" key={`${option.questionKey}-${option.answerKey}`}>{option.label} — extra USD {unit}<input className="mt-1" style={poolInputStyle} inputMode="decimal" type="text" name={`option-${option.questionKey}-${option.answerKey}`} {...invalid(`option-${option.questionKey}-${option.answerKey}`)} required defaultValue={centsToInput(current?.adjustmentCents[option.questionKey]?.[option.answerKey])} /></label>)}
+      <label className="text-xs">Earliest start (optional)<input style={poolInputStyle} className="mt-1" name="proposedStartDate" type="date" defaultValue={item.myBid?.proposedStartDate?.slice(0, 10) ?? ""} /></label>
+      <label className="text-xs">Prices valid until (your local time)<input style={poolInputStyle} className="mt-1" name="validUntil" type="datetime-local" {...invalid("validUntil")} required defaultValue={validity} /></label>
+      {error && <p id={`${id}-error`} role="alert" className="text-sm text-red-700 sm:col-span-2">{error.message}</p>}
+      <div className="sm:col-span-2"><Button type="submit" disabled={disabled} variant="warm">{disabled ? "Please wait…" : item.myBid ? "Update rate card" : "Submit rate card"}</Button></div>
     </fieldset>
   </form>;
 }

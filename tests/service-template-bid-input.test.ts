@@ -33,8 +33,16 @@ describe("bid input for service-template requests (#122)", () => {
 
 describe("request input", () => {
   const base = { title: "Pool care", category: "pool_care", description: "Weekly pool care", kind: "optional_group" };
-  it("accepts a service template key on an optional request", () => {
+  it("accepts a service template key on an optional request, with no enrollment window", () => {
     expect(hoaRequestCreateSchema.safeParse({ ...base, serviceTemplateKey: "pool_care" }).success).toBe(true);
+    expect(hoaRequestCreateSchema.safeParse({ ...base, serviceTemplateKey: "pool_care", publish: true, biddingClosesAt: "2027-02-01T12:00:00.000Z" }).success).toBe(true);
+  });
+  it.each([
+    ["publishing without a bidding deadline", { ...base, serviceTemplateKey: "pool_care", publish: true }],
+    ["an enrollment window", { ...base, serviceTemplateKey: "pool_care", enrollmentClosesAt: "2027-01-01T00:00:00.000Z" }],
+    ["home limits", { ...base, serviceTemplateKey: "pool_care", minHomes: 3 }],
+  ])("refuses a standard service with %s", (_name, input) => {
+    expect(hoaRequestCreateSchema.safeParse(input).success).toBe(false);
   });
   it.each([
     ["a compulsory request", { ...base, kind: "compulsory_recurring", recurrenceLabel: "Weekly", serviceTemplateKey: "pool_care" }],

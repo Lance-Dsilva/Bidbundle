@@ -189,6 +189,7 @@ export type BidSummary = {
 export type HoaRequestSummary = {
   /** Shared service template the request was created from (#122), if any. */
   serviceTemplateKey?: string | null;
+  serviceTemplate?: import("@/lib/service-templates/display").ServiceTemplateDisplay | null;
   stripeTestEnrollmentRequired?: boolean;
   priceLadderPending?: boolean;
   priceLadder?: { tiers: import("@/lib/price-ladder").PriceLadderTier[]; guaranteedPerHomeCents: number } | null;
@@ -420,6 +421,8 @@ export type ProviderFeedItem = {
   myBid: BidSummary | null;
   poolTemplate?: PoolTemplate | null;
   tierCounts?: PoolTierCounts;
+  /** Shared service template the request was created from (#122): what to price. */
+  serviceTemplate?: import("@/lib/service-templates/display").ServiceTemplateDisplay | null;
 };
 
 export type ProviderHoaWorkspace = {

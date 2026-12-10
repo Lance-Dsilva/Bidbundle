@@ -10,8 +10,11 @@ import "server-only";
  */
 import { createHash } from "node:crypto";
 import { HoaWorkflowError } from "@/lib/server/hoa";
-import { getServiceTemplate } from "@/lib/service-templates/catalog";
+import { cadenceLabel, neighborTierLabel, templateDisplay } from "@/lib/service-templates/display";
+import { SERVICE_TEMPLATES, getServiceTemplate } from "@/lib/service-templates/catalog";
 import { NEIGHBOR_TIERS, parseRateCard, serviceTemplateSchema, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
+
+export { cadenceLabel };
 
 /** Off by default until resident joining (#122 part 2) and billing (part 3) land. */
 export function serviceTemplateRequestsEnabled(env: Record<string, string | undefined> = process.env) {
@@ -58,20 +61,6 @@ export function requestTemplate(request: { serviceTemplateKey: string | null; se
   return parsed.data;
 }
 
-const CADENCE_LABELS: Record<ServiceTemplate["frequency"]["cadence"], string> = {
-  weekly: "Weekly",
-  every_2_weeks: "Every 2 weeks",
-  monthly: "Monthly",
-  every_2_months: "Every 2 months",
-  quarterly: "Every 3 months",
-};
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-
-export function cadenceLabel(template: ServiceTemplate) {
-  const season = template.frequency.season;
-  return `${CADENCE_LABELS[template.frequency.cadence]}, ${season === "year_round" ? "year-round" : `${MONTHS[season.startMonth - 1]} to ${MONTHS[season.endMonth - 1]}`}`;
-}
-
 /**
  * Bid terms for a rate card. The bid row keeps the existing columns: its price
  * is the 3–5 home tier (the most a home pays before answer adjustments), per
@@ -109,11 +98,16 @@ export function rateCardSummary(template: ServiceTemplate, rateCard: RateCard): 
   return {
     priceUnit: template.priceUnit,
     tiers: NEIGHBOR_TIERS.map((tier) => ({
-      label: tier.maxHomes === null ? `${tier.minHomes}+ homes` : `${tier.minHomes}–${tier.maxHomes} homes`,
+      label: neighborTierLabel(tier),
       cents: rateCard.tierCents[tier.key],
     })),
     options: template.priceQuestions.flatMap((question) => question.answers
       .filter((answer) => !answer.baseline)
       .map((answer) => ({ label: `${question.label}: ${answer.label}`, cents: rateCard.adjustmentCents[question.key]?.[answer.key] ?? 0 }))),
   };
+}
+
+/** Standard services a manager may open, or none while the flag is off. */
+export function managerServiceTemplates(env: Record<string, string | undefined> = process.env) {
+  return serviceTemplateRequestsEnabled(env) ? SERVICE_TEMPLATES.map((template) => ({ ...templateDisplay(template), category: template.category })) : [];
 }

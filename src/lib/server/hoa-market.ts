@@ -20,6 +20,7 @@ import { buildVisitReviewPromptData } from "@/lib/server/visit-review-prompts";
 import { requireInvitedBidGrant } from "@/lib/server/vendor-bid-grants";
 import { cadenceLabel as templateCadenceLabel, rateCardBidTerms, rateCardSummary, requestTemplate, templateRequestFields } from "@/lib/server/service-template-requests";
 import { serviceTemplateSchema } from "@/lib/service-templates/schema";
+import { snapshotDisplay } from "@/lib/service-templates/display";
 import type { RateCard } from "@/lib/service-templates/schema";
 import { normalizeServiceCategory, normalizeServiceTrades, serviceCategoryLabel } from "@/lib/service-categories";
 import type {
@@ -139,6 +140,7 @@ type RequestRow = {
   totalOccurrences: number;
   poolTemplate?: unknown;
   serviceTemplateKey?: string | null;
+  serviceTemplateSnapshot?: unknown;
   requiresAfterPhoto?: boolean;
   stripeTestEnrollmentRequired?: boolean;
   status: HoaRequestSummary["status"];
@@ -180,6 +182,7 @@ function serializeRequest(row: RequestRow, viewerUserId?: string, reviews?: Revi
     totalOccurrences: row.totalOccurrences,
     poolTemplate: parsePoolTemplate(row.poolTemplate),
     serviceTemplateKey: row.serviceTemplateKey ?? null,
+    serviceTemplate: row.serviceTemplateKey ? snapshotDisplay(row.serviceTemplateSnapshot) : null,
     tierCounts: poolTierCounts(row.participations),
     viewerPoolTier: isPoolTier(viewerRow?.poolTier) ? viewerRow.poolTier : null,
     requiresAfterPhoto: row.requiresAfterPhoto ?? false,
@@ -1634,6 +1637,7 @@ export async function getProviderHoaWorkspace(userId: string): Promise<ProviderH
       homeCount: request.participations.length,
       poolTemplate: parsePoolTemplate(request.poolTemplate),
       tierCounts: poolTierCounts(request.participations),
+      serviceTemplate: request.serviceTemplateKey ? snapshotDisplay(request.serviceTemplateSnapshot) : null,
       approximateDistanceMi: approximateDistanceMi(areas, location),
       budgetMinCents: request.budgetMinCents,
       budgetMaxCents: request.budgetMaxCents,
