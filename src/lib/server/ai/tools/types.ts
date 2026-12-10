@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { AiNavigationAction } from "@/lib/ai-navigation";
 import type { ZodType } from "zod";
 
 import type { AiCallerScope } from "@/lib/server/ai/scope";
@@ -16,6 +17,7 @@ export type ToolResult<T> = {
   data: T;
   /** Server-built only; never derived from model or document content. */
   sources: ToolSource[];
+  action?: AiNavigationAction;
 };
 
 export type ToolDefinition<TInput = unknown> = {

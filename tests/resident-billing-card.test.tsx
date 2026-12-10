@@ -13,7 +13,7 @@ vi.mock("@stripe/react-stripe-js", () => ({
   useElements: () => ({}),
 }));
 import { ResidentBillingCard } from "@/components/billing/ResidentBillingCard";
-const offer = { termsToken: "terms", currency: "usd", totalCents: 3001, visits: [{ visitNumber: 1, amountCents: 1501 }, { visitNumber: 2, amountCents: 1500 }], terms: "I consent to these visit charges.", acceptedAt: null };
+const offer = { termsToken: "terms", currency: "usd", totalCents: 3401, visits: [{ visitNumber: 1, providerCents: 1501, feeCents: 200, amountCents: 1701 }, { visitNumber: 2, providerCents: 1500, feeCents: 200, amountCents: 1700 }], terms: "I consent to these visit charges.", acceptedAt: null };
 const ok = (body: unknown) => ({ ok: true, json: async () => body });
 beforeEach(() => { vi.resetAllMocks(); vi.stubGlobal("fetch", mocks.fetch); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -26,7 +26,7 @@ async function start() {
 it("shows exact allocated prices and requires explicit consent before setup", async () => {
   mocks.fetch.mockResolvedValueOnce(ok(offer)).mockResolvedValueOnce(ok({ clientSecret: "fixture" }));
   render(<ResidentBillingCard agreementId="agreement" title="Lawn care" offer={offer} />);
-  expect(screen.getByText(/Visit 1: \$15.01/)).toBeTruthy();
+  expect(screen.getByText(/Visit 1: \$17.01 \(\$15.01 service \+ \$2.00 Bundleen fee\)/)).toBeTruthy(); expect(screen.getByText(/Total for all visits, including Bundleen’s fee: \$34.01/)).toBeTruthy();
   expect(screen.getByRole("button", { name: "Continue to test card" })).toBeDisabled();
   expect(mocks.fetch).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("checkbox"));

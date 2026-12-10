@@ -115,7 +115,7 @@ export default function ProviderBidsPage() {
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6">
       <ProviderPriceCommitments />
-      <header className="mb-4">
+      <header id="ai-provider-bids" className="mb-4">
         <h1 className="text-lg font-semibold" style={{ color: "var(--ink-900)" }}>
           My bids
         </h1>

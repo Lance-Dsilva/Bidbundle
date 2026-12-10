@@ -36,7 +36,7 @@ beforeEach(async () => {
   m.cards.mockResolvedValue([]); m.exactCards.mockResolvedValue([]);
   m.request.mockResolvedValue(request); m.membership.mockResolvedValue(membership); m.payer.mockResolvedValue(payer); m.count.mockResolvedValue(0); m.readParticipation.mockResolvedValue(null);
   const offer = await getEnrollmentBillingOffer("payer", "request");
-  accepted = { id: "consent", requestId: "request", payerUserId: "payer", unitId: "unit", membershipId: "membership", commitmentId: "commitment", providerUserId: "provider", maximumCents: 12000, currency: "usd", termsToken: offer.termsToken, termsVersion: "capped-completed-visit-v1", revokedAt: null, acceptedAt: new Date("2026-01-02"), card: null };
+  accepted = { id: "consent", requestId: "request", payerUserId: "payer", unitId: "unit", membershipId: "membership", commitmentId: "commitment", providerUserId: "provider", maximumCents: 12000, currency: "usd", termsToken: offer.termsToken, termsVersion: "capped-completed-visit-v2;bundleen-fee-on-top:1000bps:min200", revokedAt: null, acceptedAt: new Date("2026-01-02"), card: null };
   setup = { id: "seti_owned", livemode: false, status: "succeeded", customer: "cus_owned", client_secret: "seti_owned_secret_fixture", payment_method: method, metadata: { bundleenEnrollmentConsentId: "consent", bundleenTermsToken: accepted.termsToken } };
   m.readConsent.mockResolvedValue(accepted); m.requiredConsent.mockResolvedValue(accepted); m.createConsent.mockResolvedValue(accepted);
   m.createSetup.mockResolvedValue(setup); m.retrieveSetup.mockResolvedValue(setup);
@@ -52,7 +52,7 @@ it("saves new versioned cap consent before any setup and persists request policy
   m.readConsent.mockResolvedValueOnce(null); m.request.mockResolvedValue({ ...request, stripeTestEnrollmentRequired: false });
   await startEnrollmentBilling("payer", "request", "consent", accepted.termsToken);
   expect(m.updateRequest).toHaveBeenCalledWith({ where: { id: "request" }, data: { stripeTestEnrollmentRequired: true } });
-  expect(m.createConsent.mock.calls[0][0].data).toMatchObject({ maximumCents: 12000, providerUserId: "provider", membershipId: "membership", unitId: "unit", termsVersion: "capped-completed-visit-v1" });
+  expect(m.createConsent.mock.calls[0][0].data).toMatchObject({ maximumCents: 12000, providerUserId: "provider", membershipId: "membership", unitId: "unit", termsVersion: "capped-completed-visit-v2;bundleen-fee-on-top:1000bps:min200" });
   expect(m.createConsent.mock.invocationCallOrder[0]).toBeLessThan(m.createSetup.mock.invocationCallOrder[0]);
 });
 it("requires a fresh acceptance when a new consent's displayed price is stale", async () => {

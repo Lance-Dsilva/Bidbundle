@@ -2,12 +2,17 @@
 function cents(value: number) {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error("Invalid cents amount.");
 }
-export function referralChargeAmounts(grossCents: number, availableCents: number) {
-  cents(grossCents); cents(availableCents);
+/**
+ * maxCreditCents limits what credit may pay for. Since #137 the charge paths
+ * pass the Bundleen fee, so credit never reduces the provider's price.
+ */
+export function referralChargeAmounts(grossCents: number, availableCents: number, maxCreditCents = grossCents) {
+  cents(grossCents); cents(availableCents); cents(maxCreditCents);
   if (grossCents < 50) throw new Error("Service amount requires billing review.");
+  const usable = Math.min(availableCents, maxCreditCents);
   // Cover the whole service when possible. Otherwise preserve Stripe's minimum
   // by retaining unused credit in the resident's balance, never charging extra.
-  const creditCents = availableCents >= grossCents ? grossCents : Math.min(availableCents, grossCents - 50);
+  const creditCents = usable >= grossCents ? grossCents : Math.min(usable, grossCents - 50);
   return { grossCents, creditCents, cashCents: grossCents - creditCents };
 }
 export function referralRefundAmounts(grossCents: number, creditCents: number, refundedGrossCents: number) {
