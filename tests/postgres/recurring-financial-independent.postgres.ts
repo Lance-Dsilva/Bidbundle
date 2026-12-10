@@ -110,7 +110,7 @@ async function financialFixture(){
  const planId=randomUUID(),subscriptionId=randomUUID(),anchorDate='2025-01-01',termsVersion='recurring-monthly-cap-v1';
  const terms={id:planId,agreementId:f.agreementId,monthlyPriceCents:10001,billingMode:'monthly' as const,anchorDate,cadenceDays:7,requestId:f.requestId,communityId:f.community.id,providerUserId:f.provider.id,scope:agreement.scope,timezone,currency:'usd',requiresAfterPhoto:request.requiresAfterPhoto,termsVersion};
  const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
- const planToken=hash(terms),subscriptionToken=hash([termsVersion,planToken,f.residents[0].user.id,membership.id,membership.unitId,anchorDate,10001]);
+ const planToken=hash(terms),subscriptionToken=recurringConsentToken(planToken,f.residents[0].user.id,membership.id,membership.unitId!,anchorDate,10001);
  const today=zonedDateKey(new Date(),timezone),customerId=`cus_${f.tag}`;
  await first.user.update({where:{id:f.residents[0].user.id},data:{stripeTestCustomerId:customerId}});
  await historicalClock({planId,subscriptionId,anchorDate,planToken,subscriptionToken},async()=>{
@@ -129,21 +129,22 @@ async function financialFixture(){
  }
  const bill=await sealRecurringMonth(planId,subscriptionId,'2025-01');
  await first.adminAccessGrant.update({where:{userId:f.admin.id},data:{level:'owner'}});
- await setHoaShareRate(f.admin.id,f.community.id,500);
+ await setHoaShareRate(f.admin.id,f.community.id,200);
  await first.providerProfile.update({where:{userId:f.provider.id},data:{stripeTestAccountId:`acct_${f.tag}`,stripeTestPayoutStatus:'active'}});
  vi.stubEnv('STRIPE_TEST_PAYMENTS','1');vi.stubEnv('RECURRING_TEST_PAYMENTS','1');vi.stubEnv('STRIPE_SECRET_KEY','sk_test_fake');
  return {...f,bill,planId,subscriptionId,visits};
 }
 
+import { recurringConsentToken } from '@/lib/server/recurring-plans';
 import { prepareRecurringCharge, chargeRecurringSource } from '@/lib/server/recurring-payments';
 import { requestRecurringRefund, reserveRecurringRefund, processRecurringRefund } from '@/lib/server/recurring-refunds';
 import { setHoaShareRate, createHoaShareStatement, markHoaShareStatementPaid } from '@/lib/server/hoa-revenue-share';
 it('reserves one aggregate across concurrent workers and rejects source/line mutation',async()=>{
  const f=await financialFixture();
  const charges=await Promise.all([prepareRecurringCharge({monthlyBillId:f.bill.id}),prepareRecurringCharge({monthlyBillId:f.bill.id})]);
- expect(charges[0].id).toBe(charges[1].id);expect(charges[0].amountCents).toBe(8001);
+ expect(charges[0].id).toBe(charges[1].id);expect(charges[0].amountCents).toBe(8801);
  const lines=await first.recurringChargeLine.findMany({where:{chargeId:charges[0].id}});expect(lines).toHaveLength(4);
- expect(lines.reduce((n,l)=>n+l.providerCents,0)).toBe(7201);expect(lines.reduce((n,l)=>n+l.hoaCents,0)).toBe(400);
+ expect(lines.reduce((n,l)=>n+l.providerCents,0)).toBe(8001);expect(lines.reduce((n,l)=>n+l.hoaCents,0)).toBe(176);
  await expect(prepareRecurringCharge({visitId:lines[0].visitId})).rejects.toThrow('authorization is incomplete');
  await expect(first.recurringCharge.update({where:{id:charges[0].id},data:{receiptEmail:'foreign@example.invalid'}})).rejects.toThrow();
  await expect(first.recurringChargeLine.update({where:{id:lines[0].id},data:{grossCents:1}})).rejects.toThrow();
@@ -156,7 +157,7 @@ it('paid aggregate accrues HOA once and concurrent refund reservations cannot ov
  processor.confirm.mockImplementation(async()=>remote={...remote,status:'succeeded',latest_charge:`ch_${charge.id}`});
  await chargeRecurringSource({monthlyBillId:f.bill.id});await chargeRecurringSource({monthlyBillId:f.bill.id});
  expect(processor.confirm).toHaveBeenCalledTimes(1);
- const entries=await first.hoaShareEntry.findMany({where:{recurringChargeId:charge.id}});expect(entries).toHaveLength(1);expect(entries[0].amountCents).toBe(400);
+ const entries=await first.hoaShareEntry.findMany({where:{recurringChargeId:charge.id}});expect(entries).toHaveLength(1);expect(entries[0].amountCents).toBe(176);
  const line=await first.recurringChargeLine.findFirstOrThrow({where:{chargeId:charge.id}});
  const results=await Promise.allSettled([requestRecurringRefund(f.admin.id,line.visitId,{id:randomUUID(),amountCents:line.grossCents,reason:'service_quality'}),requestRecurringRefund(f.admin.id,line.visitId,{id:randomUUID(),amountCents:1,reason:'service_quality'})]);
  expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);expect(results.filter(r=>r.status==='rejected')).toHaveLength(1);
@@ -167,8 +168,8 @@ async function paidFixture(){
 }
 it('rejects null transfer baseline fields with an otherwise legal positive reservation control',async()=>{
  const f=await paidFixture();let controlReached=false;
- await expect(first.$transaction(async tx=>{await tx.recurringCharge.update({where:{id:f.charge.id},data:{transferAttemptedAt:new Date(),transferAmountCents:7201,transferBaseProviderDebitCents:0}});controlReached=true;throw new Error('rollback valid control');})).rejects.toThrow('rollback valid control');expect(controlReached).toBe(true);
- for(const fields of [{transferAmountCents:null,transferBaseProviderDebitCents:0},{transferAmountCents:7201,transferBaseProviderDebitCents:null},{transferAmountCents:null,transferBaseProviderDebitCents:null}])await expect(first.recurringCharge.update({where:{id:f.charge.id},data:{transferAttemptedAt:new Date(),...fields}})).rejects.toThrow('Recurring transfer entitlement mismatch');
+ await expect(first.$transaction(async tx=>{await tx.recurringCharge.update({where:{id:f.charge.id},data:{transferAttemptedAt:new Date(),transferAmountCents:8001,transferBaseProviderDebitCents:0}});controlReached=true;throw new Error('rollback valid control');})).rejects.toThrow('rollback valid control');expect(controlReached).toBe(true);
+ for(const fields of [{transferAmountCents:null,transferBaseProviderDebitCents:0},{transferAmountCents:8001,transferBaseProviderDebitCents:null},{transferAmountCents:null,transferBaseProviderDebitCents:null}])await expect(first.recurringCharge.update({where:{id:f.charge.id},data:{transferAttemptedAt:new Date(),...fields}})).rejects.toThrow('Recurring transfer entitlement mismatch');
 });
 it('pending refund trigger holds Community while a real HOA payout waits and then rejects the liability',async()=>{
  const f=await paidFixture();const line=await first.recurringChargeLine.findFirstOrThrow({where:{chargeId:f.charge.id}});
@@ -191,7 +192,7 @@ it('pending refund trigger holds Community while a real HOA payout waits and the
 it('claim linkage rejects another constituent and waits for actual refund reversal before final resolution',async()=>{
  const f=await paidFixture();const lines=await first.recurringChargeLine.findMany({where:{chargeId:f.charge.id},orderBy:{visitId:'asc'}});
  // Synthetic processor transfer is already complete; reserve its exact legal baseline first.
- await first.recurringCharge.update({where:{id:f.charge.id},data:{transferAttemptedAt:new Date(),transferAmountCents:7201,transferBaseProviderDebitCents:0}});
+ await first.recurringCharge.update({where:{id:f.charge.id},data:{transferAttemptedAt:new Date(),transferAmountCents:8001,transferBaseProviderDebitCents:0}});
  const transferId=`tr_${f.charge.id}`;await first.recurringCharge.update({where:{id:f.charge.id},data:{stripeTransferId:transferId}});
  const claim=await reportServiceQuality(f.residents[0].user.id,lines[0].visitId,{reason:'incomplete',description:'Synthetic recurring service was incomplete.'});
  const wrong=await requestRecurringRefund(f.admin.id,lines[1].visitId,{id:randomUUID(),amountCents:1,reason:'service_quality'});
@@ -202,7 +203,7 @@ it('claim linkage rejects another constituent and waits for actual refund revers
  processor.chargeRetrieve.mockImplementation(async()=>{const c=await first.recurringCharge.findUniqueOrThrow({where:{id:f.charge.id}});return{id:c.stripeChargeId,livemode:false,paid:true,customer:c.customerId,amount:c.amountCents,currency:c.currency,payment_intent:c.stripePaymentIntentId,amount_refunded:c.refundedCents,disputed:false};});
  processor.refundCreate.mockImplementation(async(data:any)=>{const r={id:`re_${data.metadata.bundleenRecurringRefundId}`,amount:data.amount,currency:'usd',charge:data.charge,payment_intent:`pi_${f.charge.id}`,metadata:data.metadata,status:'succeeded'};refundObjects.set(r.id,r);return r;});
  processor.refundRetrieve.mockImplementation(async(id:string)=>refundObjects.get(id));processor.refundList.mockResolvedValue({data:[],has_more:false});
- processor.transferRetrieve.mockImplementation(async()=>{const c=await first.recurringCharge.findUniqueOrThrow({where:{id:f.charge.id}});return{id:transferId,livemode:false,amount:7201,currency:'usd',destination:c.providerAccountId,source_transaction:c.stripeChargeId,amount_reversed:c.providerReversedCents,metadata:{bundleenRecurringChargeId:c.id}};});
+ processor.transferRetrieve.mockImplementation(async()=>{const c=await first.recurringCharge.findUniqueOrThrow({where:{id:f.charge.id}});return{id:transferId,livemode:false,amount:8001,currency:'usd',destination:c.providerAccountId,source_transaction:c.stripeChargeId,amount_reversed:c.providerReversedCents,metadata:{bundleenRecurringChargeId:c.id}};});
  processor.reversalCreate.mockImplementation(async(_id:string,data:any)=>{const r={id:`trr_${data.metadata.bundleenRecurringRefundId}`,amount:data.amount,currency:'usd',transfer:transferId,metadata:data.metadata};reversalObjects.set(r.id,r);return r;});processor.reversalRetrieve.mockImplementation(async(_id:string,id:string)=>reversalObjects.get(id));processor.reversalList.mockResolvedValue({data:[],has_more:false});
  await processRecurringRefund(wrong.id);
  const correct=await requestRecurringRefund(f.admin.id,lines[0].visitId,{id:randomUUID(),amountCents:lines[0].grossCents,reason:'service_quality'});
@@ -225,7 +226,7 @@ it('reservation waits on source Visit before Agreement, allowing completion lock
  const reservation=prepareRecurringCharge({monthlyBillId:f.bill.id}).then(value=>({value,error:null}),error=>({value:null,error}));
  try{let observed=false;for(let n=0;n<100;n++){const rows=await first.$queryRaw<Array<{blocked:boolean}>>`SELECT ${holderPid} = ANY(pg_blocking_pids(pid)) AS blocked FROM pg_stat_activity WHERE application_name=${applicationName}`;if(rows.some(r=>r.blocked)){observed=true;break;}await new Promise(r=>setTimeout(r,20));}expect(observed).toBe(true);}
  finally{release();await holder;injection.db=first;}
- const result=await reservation;await reservationDb.$disconnect();expect(result.error).toBeNull();expect(result.value?.amountCents).toBe(8001);
+ const result=await reservation;await reservationDb.$disconnect();expect(result.error).toBeNull();expect(result.value?.amountCents).toBe(8801);
 });
 import { reconcileRecurringFinancialEvent } from '@/lib/server/recurring-financial-events';
 it('duplicate processor observations remain immutable and unknown refunds hold without line attribution',async()=>{
@@ -247,7 +248,7 @@ it('duplicate processor observations remain immutable and unknown refunds hold w
 it('foreign transfer ownership cannot bind a provider transfer and leaves a review hold',async()=>{
  const f=await paidFixture();const c=await first.recurringCharge.findUniqueOrThrow({where:{id:f.charge.id}});
  processor.chargeRetrieve.mockResolvedValue({id:c.stripeChargeId,livemode:false,paid:true,amount:c.amountCents,currency:c.currency,customer:c.customerId,payment_intent:c.stripePaymentIntentId,amount_refunded:0,disputed:false});
- processor.transferRetrieve.mockResolvedValue({id:'tr_foreign',livemode:false,amount:7201,currency:'usd',destination:'acct_foreign',source_transaction:c.stripeChargeId,transfer_group:`recurring_${c.id}`,metadata:{bundleenRecurringChargeId:c.id},amount_reversed:0});
+ processor.transferRetrieve.mockResolvedValue({id:'tr_foreign',livemode:false,amount:8001,currency:'usd',destination:'acct_foreign',source_transaction:c.stripeChargeId,transfer_group:`recurring_${c.id}`,metadata:{bundleenRecurringChargeId:c.id},amount_reversed:0});
  const event=await first.stripeTestEvent.create({data:{id:`evt_${randomUUID()}`,eventType:'transfer.created',objectId:'tr_foreign',occurredAt:new Date()}});
  await reconcileRecurringFinancialEvent(event.id);
  expect(await first.recurringCharge.findUniqueOrThrow({where:{id:c.id}})).toMatchObject({stripeTransferId:null,reconciliationHoldReason:'unknown_transfer'});

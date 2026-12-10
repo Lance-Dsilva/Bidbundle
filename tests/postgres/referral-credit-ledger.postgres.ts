@@ -1,3 +1,4 @@
+import { recurringConsentToken } from "@/lib/server/recurring-plans";
 // Real PostgreSQL domain/trigger tests. Fresh unique fixtures are retained only in the owned disposable database.
 // Stripe and Blob transports are mocked; this suite does not claim processor or browser acceptance.
 import { createHash, randomUUID } from "node:crypto";
@@ -236,7 +237,7 @@ describe("finite payment adapters with synthetic processor responses and real SQ
  const read=(map:Map<string,Row>,id:string)=>{const row=map.get(id);if(!row)throw Error("Unknown synthetic processor identity");return row};
  let providerUserId="";
  beforeEach(()=>{
-  vi.clearAllMocks();for(const map of [intents,charges,transfers,refunds,reversals])map.clear();
+  vi.resetAllMocks();for(const map of [intents,charges,transfers,refunds,reversals])map.clear();
   vi.stubEnv("STRIPE_SECRET_KEY","sk_test_fixture");vi.stubEnv("STRIPE_TEST_TRANSFERS","1");vi.stubEnv("STRIPE_TEST_REFUNDS","1");vi.stubEnv("REFERRAL_CREDIT_CENTS","1500");
   processor.balance.mockResolvedValue({livemode:false,available:[{currency:"usd",amount:100000}]});
   processor.account.mockImplementation(async(id:string)=>({id,metadata:{bundleenProviderUserId:providerUserId},payouts_enabled:true,capabilities:{transfers:"active"}}));
@@ -255,49 +256,49 @@ describe("finite payment adapters with synthetic processor responses and real SQ
   processor.retrieveReversal.mockImplementation(async(_id:string,id:string)=>read(reversals,id));
  });
  async function ready(reward=1500,reciprocal=false){vi.stubEnv("REFERRAL_CREDIT_CENTS",String(reward));const f=await fixture(false,reciprocal,true);providerUserId=f.provider.id;await succeed(f);return f;}
- it("settles fully credited service through one platform-funded transfer without fake PaymentIntent",async()=>{
-  const f=await ready();await chargeStripeTestVisit(f.ownVisit.id);await chargeStripeTestVisit(f.ownVisit.id);
+ it("caps credits at the fee and pays the full provider price once",async()=>{
+  const f=await ready();await chargeStripeTestVisit(f.ownVisit.id);await transferStripeTestPayment(f.ownVisit.id);await chargeStripeTestVisit(f.ownVisit.id);await transferStripeTestPayment(f.ownVisit.id);
   const p=await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:f.ownVisit.id}});
-  expect(p).toMatchObject({amountCents:1001,cashAmountCents:0,referralCreditCents:1001,status:"succeeded",stripePaymentIntentId:null,stripeChargeId:null,providerAmountCents:901});expect(p.creditSettledAt).toBeInstanceOf(Date);
-  expect(processor.createIntent).not.toHaveBeenCalled();expect(processor.confirmIntent).not.toHaveBeenCalled();expect(processor.createTransfer).toHaveBeenCalledOnce();
-  expect(processor.createTransfer.mock.calls[0][0]).toMatchObject({amount:901,destination:`acct_${f.tag}`});expect(processor.createTransfer.mock.calls[0][0]).not.toHaveProperty("source_transaction");
+  expect(p).toMatchObject({amountCents:1201,cashAmountCents:1001,referralCreditCents:200,status:"succeeded",providerAmountCents:1001});expect(p.stripePaymentIntentId).toBeTruthy();
+  expect(processor.createIntent).toHaveBeenCalledOnce();expect(processor.confirmIntent).toHaveBeenCalledOnce();expect(processor.createTransfer).toHaveBeenCalledOnce();
+  expect(processor.createTransfer.mock.calls[0][0]).toMatchObject({amount:1001,destination:`acct_${f.tag}`});expect(processor.createTransfer.mock.calls[0][0]).not.toHaveProperty("source_transaction");
  });
  it("charges only cash, preserves provider entitlement and does not repeat either operation",async()=>{
   const f=await ready(500);await chargeStripeTestVisit(f.ownVisit.id);await transferStripeTestPayment(f.ownVisit.id);await chargeStripeTestVisit(f.ownVisit.id);await transferStripeTestPayment(f.ownVisit.id);
-  expect(await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:f.ownVisit.id}})).toMatchObject({amountCents:1001,cashAmountCents:501,referralCreditCents:500,status:"succeeded",providerAmountCents:901});
-  expect(processor.createIntent).toHaveBeenCalledOnce();expect(processor.createIntent.mock.calls[0][0]).toMatchObject({amount:501});expect(processor.confirmIntent).toHaveBeenCalledOnce();expect(processor.createTransfer).toHaveBeenCalledOnce();expect(processor.createTransfer.mock.calls[0][0]).toMatchObject({amount:901});expect(processor.createTransfer.mock.calls[0][0]).not.toHaveProperty("source_transaction");
+  expect(await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:f.ownVisit.id}})).toMatchObject({amountCents:1201,cashAmountCents:1001,referralCreditCents:200,status:"succeeded",providerAmountCents:1001});
+  expect(processor.createIntent).toHaveBeenCalledOnce();expect(processor.createIntent.mock.calls[0][0]).toMatchObject({amount:1001});expect(processor.confirmIntent).toHaveBeenCalledOnce();expect(processor.createTransfer).toHaveBeenCalledOnce();expect(processor.createTransfer.mock.calls[0][0]).toMatchObject({amount:1001});expect(processor.createTransfer.mock.calls[0][0]).not.toHaveProperty("source_transaction");
  });
- it("refunds full credit without a processor refund and reverses the provider transfer once",async()=>{
-  const f=await ready();await chargeStripeTestVisit(f.ownVisit.id);const op=await requestStripeTestRefund(f.admin.id,f.ownVisit.id,{id:randomUUID(),amountCents:1001,reason:"requested_by_customer"});
-  expect(op).toMatchObject({cashAmountCents:0,creditAmountCents:1001,chargeId:null,reversalCents:901});await processStripeTestRefund(op.id);await processStripeTestRefund(op.id);
-  expect(processor.createRefund).not.toHaveBeenCalled();expect(processor.createReversal).toHaveBeenCalledOnce();expect(await first.stripeTestRefund.findUniqueOrThrow({where:{id:op.id}})).toMatchObject({state:"succeeded",stripeRefundId:null});
-  expect(await first.referralCreditApplication.findUniqueOrThrow({where:{sourceKind_sourceId:{sourceKind:"visit",sourceId:f.ownVisit.id}}})).toMatchObject({refundedGrossCents:1001,restoredCreditCents:1001,refundedCashCents:0});
+ it("refunds cash plus fee credit and reverses the provider transfer once",async()=>{
+  const f=await ready();await chargeStripeTestVisit(f.ownVisit.id);await transferStripeTestPayment(f.ownVisit.id);const op=await requestStripeTestRefund(f.admin.id,f.ownVisit.id,{id:randomUUID(),amountCents:1201,reason:"requested_by_customer"});
+  expect(op).toMatchObject({cashAmountCents:1001,creditAmountCents:200,reversalCents:1001});await processStripeTestRefund(op.id);await processStripeTestRefund(op.id);
+  expect(processor.createRefund).toHaveBeenCalledOnce();expect(processor.createReversal).toHaveBeenCalledOnce();expect(await first.stripeTestRefund.findUniqueOrThrow({where:{id:op.id}})).toMatchObject({state:"succeeded"});
+  expect(await first.referralCreditApplication.findUniqueOrThrow({where:{sourceKind_sourceId:{sourceKind:"visit",sourceId:f.ownVisit.id}}})).toMatchObject({refundedGrossCents:1201,restoredCreditCents:200,refundedCashCents:1001});
  });
  it("splits cumulative partial then full refunds into exact cash and credit with unchanged gross reversal",async()=>{
   const f=await ready(500);await chargeStripeTestVisit(f.ownVisit.id);await transferStripeTestPayment(f.ownVisit.id);
-  const one=await requestStripeTestRefund(f.admin.id,f.ownVisit.id,{id:randomUUID(),amountCents:333,reason:"requested_by_customer"});expect(one).toMatchObject({cashAmountCents:167,creditAmountCents:166});await processStripeTestRefund(one.id);
+  const one=await requestStripeTestRefund(f.admin.id,f.ownVisit.id,{id:randomUUID(),amountCents:333,reason:"requested_by_customer"});expect(one).toMatchObject({cashAmountCents:278,creditAmountCents:55});await processStripeTestRefund(one.id);
   const recognized=await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:f.ownVisit.id}});
   expect(await referralPaymentChargeHold({charges:{retrieve:processor.charge}} as never,await processor.retrieveIntent(recognized.stripePaymentIntentId!),recognized)).toBeNull();
-  const two=await requestStripeTestRefund(f.admin.id,f.ownVisit.id,{id:randomUUID(),amountCents:668,reason:"requested_by_customer"});expect(two).toMatchObject({cashAmountCents:334,creditAmountCents:334});await processStripeTestRefund(two.id);await processStripeTestRefund(two.id);
-  expect(processor.createRefund.mock.calls.map(c=>c[0].amount)).toEqual([167,334]);expect(processor.createReversal.mock.calls.reduce((n,c)=>n+c[1].amount,0)).toBe(901);
-  expect(await first.referralCreditApplication.findUniqueOrThrow({where:{sourceKind_sourceId:{sourceKind:"visit",sourceId:f.ownVisit.id}}})).toMatchObject({refundedGrossCents:1001,restoredCreditCents:500,refundedCashCents:501});
+  const two=await requestStripeTestRefund(f.admin.id,f.ownVisit.id,{id:randomUUID(),amountCents:868,reason:"requested_by_customer"});expect(two).toMatchObject({cashAmountCents:723,creditAmountCents:145});await processStripeTestRefund(two.id);await processStripeTestRefund(two.id);
+  expect(processor.createRefund.mock.calls.map(c=>c[0].amount)).toEqual([278,723]);expect(processor.createReversal.mock.calls.reduce((n,c)=>n+c[1].amount,0)).toBe(1001);
+  expect(await first.referralCreditApplication.findUniqueOrThrow({where:{sourceKind_sourceId:{sourceKind:"visit",sourceId:f.ownVisit.id}}})).toMatchObject({refundedGrossCents:1201,restoredCreditCents:200,refundedCashCents:1001});
  });
- it("holds credit-only service pending when platform funding is insufficient",async()=>{
-  const f=await ready();processor.balance.mockResolvedValue({livemode:false,available:[{currency:"usd",amount:900}]});await expect(chargeStripeTestVisit(f.ownVisit.id)).rejects.toThrow(/funding is pending/);
-  expect(processor.createIntent).not.toHaveBeenCalled();expect(processor.createTransfer).not.toHaveBeenCalled();expect(await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:f.ownVisit.id}})).toMatchObject({status:"pending",creditSettledAt:null,stripeTransferId:null});
+ it("holds provider transfer when platform funding is insufficient",async()=>{
+  const f=await ready();processor.balance.mockResolvedValue({livemode:false,available:[{currency:"usd",amount:900}]});await chargeStripeTestVisit(f.ownVisit.id);await expect(transferStripeTestPayment(f.ownVisit.id)).rejects.toThrow(/funding is pending/);
+  expect(processor.createIntent).toHaveBeenCalledOnce();expect(processor.createTransfer).not.toHaveBeenCalled();expect(await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:f.ownVisit.id}})).toMatchObject({status:"succeeded",creditSettledAt:null,stripeTransferId:null});
  });
  it("recovers a lost transfer response without creating a second provider transfer",async()=>{
   const f=await ready();const normal=processor.createTransfer.getMockImplementation()!;
   processor.createTransfer.mockImplementationOnce(async(...args:unknown[])=>{await normal(...args);throw Error("Synthetic response lost")});
-  await expect(chargeStripeTestVisit(f.ownVisit.id)).rejects.toThrow("Synthetic response lost");
-  expect(await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:f.ownVisit.id}})).toMatchObject({status:"pending",stripeTransferId:null,creditSettledAt:null});
-  await chargeStripeTestVisit(f.ownVisit.id);expect(processor.createTransfer).toHaveBeenCalledOnce();
-  expect(await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:f.ownVisit.id}})).toMatchObject({status:"succeeded",stripePaymentIntentId:null,stripeChargeId:null});
+  await chargeStripeTestVisit(f.ownVisit.id);await expect(transferStripeTestPayment(f.ownVisit.id)).rejects.toThrow("Synthetic response lost");
+  expect(await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:f.ownVisit.id}})).toMatchObject({status:"succeeded",stripeTransferId:null,creditSettledAt:null});
+  await transferStripeTestPayment(f.ownVisit.id);expect(processor.createTransfer).toHaveBeenCalledOnce();
+  expect(await first.stripeTestPayment.findUniqueOrThrow({where:{visitId:f.ownVisit.id}})).toMatchObject({status:"succeeded"});
  });
  it("does not revive a voided reward when the already-credited service is refunded",async()=>{
   const f=await ready();await chargeStripeTestVisit(f.ownVisit.id);
   await first.$transaction(async tx=>{await tx.stripeTestPayment.update({where:{visitId:f.otherVisit.id},data:{status:"partially_refunded",amountRefundedCents:1}});await recordReferralPaymentRefund(tx,{kind:"visit",id:f.otherVisit.id});});
-  const op=await requestStripeTestRefund(f.admin.id,f.ownVisit.id,{id:randomUUID(),amountCents:1001,reason:"requested_by_customer"});await processStripeTestRefund(op.id);
+  const op=await requestStripeTestRefund(f.admin.id,f.ownVisit.id,{id:randomUUID(),amountCents:1201,reason:"requested_by_customer"});await processStripeTestRefund(op.id);
   expect(await first.referralCredit.findUniqueOrThrow({where:{id:f.credit.id}})).toMatchObject({status:"void"});expect(await getNeighborCreditSummary(f.residents[0].user.id)).toMatchObject({availableCents:0,earnedCents:0});
  });
 
@@ -322,11 +323,11 @@ describe("finite payment adapters with synthetic processor responses and real SQ
     const historical="2025-01-01",hash=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
     const token=hash({id:planId,agreementId:f.agreementId,monthlyPriceCents:10001,billingMode:"monthly",anchorDate:historical,cadenceDays:7,requestId:f.requestId,communityId:f.community.id,providerUserId:f.provider.id,scope:plan.scope,timezone:plan.timezone,currency:"usd",requiresAfterPhoto:false,termsVersion:offer.termsVersion});
     await tx.recurringPlan.update({where:{id:planId},data:{anchorDate:historical,termsToken:token}});
-    await tx.recurringSubscription.update({where:{id:sub.id},data:{startDate:historical,termsToken:hash([offer.termsVersion,token,payer.id,membership.id,membership.unitId,historical,10001])}});
+    await tx.recurringSubscription.update({where:{id:sub.id},data:{startDate:historical,termsToken:recurringConsentToken(token,payer.id,membership.id,membership.unitId!,historical,10001)}});
     await tx.$executeRawUnsafe('ALTER TABLE "RecurringSubscription" ENABLE TRIGGER "RecurringSubscription_guard"');
     await tx.$executeRawUnsafe('ALTER TABLE "RecurringPlan" ENABLE TRIGGER "RecurringPlan_guard"');
    });
-   vi.stubEnv("HOA_REVENUE_SHARE","1");await setHoaShareRate(f.admin.id,f.community.id,500);
+   vi.stubEnv("HOA_REVENUE_SHARE","1");await setHoaShareRate(f.admin.id,f.community.id,200);
    const monthlyVisits=[];
    for(const [index,day] of ["01","08","15","22","29"].entries()){
     const date=`2025-01-${day}`,occurrence=await first.serviceOccurrence.create({data:{agreementId:f.agreementId,sequence:100+index,serviceDate:new Date(date+"T18:00:00Z"),recurringPlanId:planId,recurringLocalDate:date}});
@@ -343,22 +344,22 @@ describe("finite payment adapters with synthetic processor responses and real SQ
   await updateVisitStatus(f.provider.id,visit.id,{status:"completed",completionNote:null});
   return {...f,recurringVisit:visit};
  }
- it("settles and refunds a fully credited recurring visit without invented processor payment identities",async()=>{
+ it("settles and refunds a recurring visit with credits capped at the fee",async()=>{
   const f=await recurringReady();await chargeRecurringSource({visitId:f.recurringVisit.id});await chargeRecurringSource({visitId:f.recurringVisit.id});
   const charge=await first.recurringCharge.findUniqueOrThrow({where:{sourceVisitId:f.recurringVisit.id}});
-  expect(charge).toMatchObject({amountCents:1001,cashAmountCents:0,referralCreditCents:1001,status:"succeeded",stripePaymentIntentId:null,stripeChargeId:null,providerAmountCents:901});
-  expect(processor.createIntent).not.toHaveBeenCalled();expect(processor.createTransfer).toHaveBeenCalledOnce();
-  const op=await requestRecurringRefund(f.admin.id,f.recurringVisit.id,{id:randomUUID(),amountCents:1001,reason:"requested_by_customer"});await processRecurringRefund(op.id);await processRecurringRefund(op.id);
-  expect(processor.createRefund).not.toHaveBeenCalled();expect(processor.createReversal).toHaveBeenCalledOnce();
-  expect(await first.referralCreditApplication.findUniqueOrThrow({where:{sourceKind_sourceId:{sourceKind:"recurring",sourceId:charge.id}}})).toMatchObject({restoredCreditCents:1001,refundedCashCents:0});
+  expect(charge).toMatchObject({amountCents:1201,cashAmountCents:1001,referralCreditCents:200,status:"succeeded",providerAmountCents:1001});
+  expect(processor.createIntent).toHaveBeenCalledOnce();await transferRecurringCharge(charge.id);expect(processor.createTransfer).toHaveBeenCalledOnce();
+  const op=await requestRecurringRefund(f.admin.id,f.recurringVisit.id,{id:randomUUID(),amountCents:1201,reason:"requested_by_customer"});await processRecurringRefund(op.id);await processRecurringRefund(op.id);
+  expect(processor.createRefund).toHaveBeenCalledOnce();expect(processor.createReversal).toHaveBeenCalledOnce();
+  expect(await first.referralCreditApplication.findUniqueOrThrow({where:{sourceKind_sourceId:{sourceKind:"recurring",sourceId:charge.id}}})).toMatchObject({restoredCreditCents:200,refundedCashCents:1001});
  });
  it("preserves recurring provider allocation and cumulative cash-credit refunds under retries",async()=>{
   const f=await recurringReady(500);await chargeRecurringSource({visitId:f.recurringVisit.id});
   const charge=await first.recurringCharge.findUniqueOrThrow({where:{sourceVisitId:f.recurringVisit.id}});await transferRecurringCharge(charge.id);await chargeRecurringSource({visitId:f.recurringVisit.id});await transferRecurringCharge(charge.id);
-  expect(charge).toMatchObject({amountCents:1001,cashAmountCents:501,referralCreditCents:500,providerAmountCents:901});expect(processor.createIntent).toHaveBeenCalledOnce();expect(processor.createTransfer).toHaveBeenCalledOnce();
-  for(const amountCents of [333,668]){const op=await requestRecurringRefund(f.admin.id,f.recurringVisit.id,{id:randomUUID(),amountCents,reason:"requested_by_customer"});await processRecurringRefund(op.id);await processRecurringRefund(op.id);}
-  expect(processor.createRefund.mock.calls.map(c=>c[0].amount)).toEqual([167,334]);expect(processor.createReversal.mock.calls.reduce((n,c)=>n+c[1].amount,0)).toBe(901);
-  expect(await first.referralCreditApplication.findUniqueOrThrow({where:{sourceKind_sourceId:{sourceKind:"recurring",sourceId:charge.id}}})).toMatchObject({restoredCreditCents:500,refundedCashCents:501,refundedGrossCents:1001});
+  expect(charge).toMatchObject({amountCents:1201,cashAmountCents:1001,referralCreditCents:200,providerAmountCents:1001});expect(processor.createIntent).toHaveBeenCalledOnce();expect(processor.createTransfer).toHaveBeenCalledOnce();
+  for(const amountCents of [333,868]){const op=await requestRecurringRefund(f.admin.id,f.recurringVisit.id,{id:randomUUID(),amountCents,reason:"requested_by_customer"});await processRecurringRefund(op.id);await processRecurringRefund(op.id);}
+  expect(processor.createRefund.mock.calls.map(c=>c[0].amount)).toEqual([278,723]);expect(processor.createReversal.mock.calls.reduce((n,c)=>n+c[1].amount,0)).toBe(1001);
+  expect(await first.referralCreditApplication.findUniqueOrThrow({where:{sourceKind_sourceId:{sourceKind:"recurring",sourceId:charge.id}}})).toMatchObject({restoredCreditCents:200,refundedCashCents:1001,refundedGrossCents:1201});
  });
 
  it("bills completed monthly lines only and refunds mixed credit without changing provider or HOA shares",async()=>{
@@ -366,12 +367,12 @@ describe("finite payment adapters with synthetic processor responses and real SQ
   expect(f.bill.amountCents).toBe(4001);expect(await first.recurringBillLine.count({where:{billId:f.bill.id,amountCents:0}})).toBe(3);
   await chargeRecurringSource({monthlyBillId:f.bill.id});const charge=await first.recurringCharge.findUniqueOrThrow({where:{monthlyBillId:f.bill.id}});
   await transferRecurringCharge(charge.id);await chargeRecurringSource({monthlyBillId:f.bill.id});await transferRecurringCharge(charge.id);
-  expect(charge).toMatchObject({amountCents:4001,cashAmountCents:2501,referralCreditCents:1500,providerAmountCents:3601,hoaShareCents:200});expect(processor.createIntent).toHaveBeenCalledOnce();expect(processor.createTransfer).toHaveBeenCalledOnce();
-  for(const [visit,amountCents] of [[f.monthlyVisits[0],2001],[f.monthlyVisits[2],2000]] as const){const op=await requestRecurringRefund(f.admin.id,visit.id,{id:randomUUID(),amountCents,reason:"requested_by_customer"});await processRecurringRefund(op.id);await processRecurringRefund(op.id);}
-  expect(processor.createRefund.mock.calls.reduce((n,c)=>n+c[0].amount,0)).toBe(2501);expect(processor.createReversal.mock.calls.reduce((n,c)=>n+c[1].amount,0)).toBe(3601);
-  expect(await first.referralCreditApplication.findUniqueOrThrow({where:{sourceKind_sourceId:{sourceKind:"recurring",sourceId:charge.id}}})).toMatchObject({restoredCreditCents:1500,refundedCashCents:2501,refundedGrossCents:4001});
+  expect(charge).toMatchObject({amountCents:4401,cashAmountCents:4001,referralCreditCents:400,providerAmountCents:4001,hoaShareCents:88});expect(processor.createIntent).toHaveBeenCalledOnce();expect(processor.createTransfer).toHaveBeenCalledOnce();
+  for(const [visit,amountCents] of [[f.monthlyVisits[0],2201],[f.monthlyVisits[2],2200]] as const){const op=await requestRecurringRefund(f.admin.id,visit.id,{id:randomUUID(),amountCents,reason:"requested_by_customer"});await processRecurringRefund(op.id);await processRecurringRefund(op.id);}
+  expect(processor.createRefund.mock.calls.reduce((n,c)=>n+c[0].amount,0)).toBe(4001);expect(processor.createReversal.mock.calls.reduce((n,c)=>n+c[1].amount,0)).toBe(4001);
+  expect(await first.referralCreditApplication.findUniqueOrThrow({where:{sourceKind_sourceId:{sourceKind:"recurring",sourceId:charge.id}}})).toMatchObject({restoredCreditCents:400,refundedCashCents:4001,refundedGrossCents:4401});
   expect(await first.recurringCharge.findUniqueOrThrow({where:{id:charge.id}})).toMatchObject({status:"refunded"});
-  expect((await first.recurringChargeRefund.aggregate({where:{chargeId:charge.id,status:"succeeded"},_sum:{hoaDebitCents:true}}))._sum.hoaDebitCents).toBe(200);
+  expect((await first.recurringChargeRefund.aggregate({where:{chargeId:charge.id,status:"succeeded"},_sum:{hoaDebitCents:true}}))._sum.hoaDebitCents).toBe(88);
  });
 
  for(const kind of ["visit","recurring"] as const)for(const held of ["disputed","refunded"] as const){
