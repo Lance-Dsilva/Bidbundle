@@ -471,6 +471,7 @@ describe("admin surfaces contain no coordinate input", () => {
   });
 
   it("advertises a CSV header without coordinate columns", () => {
+    expect(panel).toContain("address,unit,locality,region,postalCode");
     expect(panel).toContain("label,addressLine1,locality,region,postalCode");
     expect(panel).not.toMatch(/postalCode,latitude,longitude/);
   });

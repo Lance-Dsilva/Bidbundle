@@ -17,6 +17,7 @@ import {
 } from "@/lib/server/address-verification";
 import { buildAuditEntry } from "@/lib/server/audit";
 import { db } from "@/lib/server/db";
+import { addressMatchKey, unitFromLabel } from "@/lib/address-match";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import type {
   HoaOnboardingStatusInput,
@@ -683,7 +684,15 @@ export async function removeUnusedUnit(
  * and addresses, not coordinates, and asking for coordinates is how wrong
  * locations get typed in.
  */
-const IMPORT_HEADER = ["label", "addressline1", "locality", "region", "postalcode"] as const;
+const IMPORT_HEADER = ["label", "addressline1", "address", "unit", "locality", "region", "postalcode"] as const;
+
+const EXPECTED_HEADERS =
+  "Expected header: address,unit,locality,region,postalCode or label,addressLine1,locality,region,postalCode";
+
+/** "4" becomes "Unit 4"; a value that already names itself ("Apt 4", "#4") is kept. */
+function unitLabelSuffix(unit: string): string {
+  return /^[a-z0-9-]+$/i.test(unit) && /\d/.test(unit) ? `Unit ${unit}` : unit;
+}
 
 /** Minimal RFC-4180 field splitting: quoted fields, doubled quotes, commas. */
 function splitCsvLine(line: string): string[] {
@@ -723,6 +732,8 @@ type ParsedImportRow = {
   locality: string | null;
   region: string | null;
   postalCode: string | null;
+  /** Formatting-tolerant address key; `null` when the row has no address. */
+  addressKey: string | null;
   problem: string | null;
 };
 
@@ -734,11 +745,10 @@ function parseImportCsv(csv: string): { rows: ParsedImportRow[]; headerProblem: 
   if (lines.length === 0) return { rows: [], headerProblem: "The file is empty." };
 
   const header = splitCsvLine(lines[0]).map((cell) => cell.toLowerCase().replace(/[^a-z0-9]/g, ""));
-  if (header[0] !== "label") {
+  if (!header.some((name) => name === "label" || name === "addressline1" || name === "address")) {
     return {
       rows: [],
-      headerProblem:
-        'The first column must be "label". Expected header: label,addressLine1,locality,region,postalCode',
+      headerProblem: `Include a "label" or "address" column. ${EXPECTED_HEADERS}`,
     };
   }
   const coordinateColumn = header.find((name) => name === "latitude" || name === "longitude");
@@ -755,6 +765,8 @@ function parseImportCsv(csv: string): { rows: ParsedImportRow[]; headerProblem: 
   const columnIndex = new Map<string, number>();
   header.forEach((name, index) => columnIndex.set(name, index));
 
+  const hasLabelColumn = columnIndex.has("label");
+
   const rows: ParsedImportRow[] = [];
   for (let lineNumber = 1; lineNumber < lines.length; lineNumber += 1) {
     const cells = splitCsvLine(lines[lineNumber]);
@@ -765,11 +777,20 @@ function parseImportCsv(csv: string): { rows: ParsedImportRow[]; headerProblem: 
       return value || null;
     };
 
-    const label = cell("label") ?? "";
-    const addressLine1 = cell("addressline1");
+    const addressLine1 = cell("addressline1") ?? cell("address");
+    const unit = addressLine1 ? cell("unit") : null;
+    // A file with a label column keeps requiring a label on every row, as it
+    // always has; only address-only files have labels built for them.
+    const label = hasLabelColumn
+      ? cell("label") ?? ""
+      : addressLine1
+        ? unit
+          ? `${addressLine1}, ${unitLabelSuffix(unit)}`
+          : addressLine1
+        : "";
 
     let problem: string | null = null;
-    if (!label) problem = "Missing label.";
+    if (!label) problem = hasLabelColumn ? "Missing label." : "Missing address.";
     else if (label.length > MAX_UNIT_LABEL_LENGTH) problem = "Label is too long.";
     else if (addressLine1 && addressLine1.length > 160) problem = "Street address is too long.";
 
@@ -780,6 +801,9 @@ function parseImportCsv(csv: string): { rows: ParsedImportRow[]; headerProblem: 
       locality: cell("locality"),
       region: cell("region"),
       postalCode: cell("postalcode"),
+      // Labelled files keep label-only matching: their homes often share one
+      // building address and differ only by label.
+      addressKey: hasLabelColumn ? null : addressMatchKey(addressLine1, unit),
       problem,
     });
   }
@@ -807,11 +831,19 @@ export async function importUnits(
 
   const existing = await db.communityUnit.findMany({
     where: { communityId: community.id },
-    select: { label: true },
+    select: { label: true, addressLine1: true },
   });
   const existingLabels = new Set(existing.map((unit) => unit.label.toLowerCase()));
+  // A unit named in an existing label ("Unit 4", "12 Oak St, Apt 4") belongs to
+  // that home's address, so re-importing it as address + unit columns matches.
+  const existingAddressKeys = new Set(
+    existing
+      .map((unit) => addressMatchKey(unit.addressLine1, unitFromLabel(unit.label)))
+      .filter((key): key is string => key !== null),
+  );
 
   const seenInFile = new Set<string>();
+  const seenAddressKeys = new Set<string>();
   const preview: UnitImportPreviewRow[] = [];
   const toCreate: ParsedImportRow[] = [];
 
@@ -819,15 +851,16 @@ export async function importUnits(
     const key = row.label.toLowerCase();
     if (row.problem) {
       preview.push({ line: row.line, label: row.label, status: "invalid", problem: row.problem });
-    } else if (seenInFile.has(key)) {
+    } else if (seenInFile.has(key) || (row.addressKey !== null && seenAddressKeys.has(row.addressKey))) {
       preview.push({
         line: row.line,
         label: row.label,
         status: "duplicate_in_file",
-        problem: "This label appears earlier in the file.",
+        problem: "This home appears earlier in the file.",
       });
-    } else if (existingLabels.has(key)) {
+    } else if (existingLabels.has(key) || (row.addressKey !== null && existingAddressKeys.has(row.addressKey))) {
       seenInFile.add(key);
+      if (row.addressKey) seenAddressKeys.add(row.addressKey);
       preview.push({
         line: row.line,
         label: row.label,
@@ -836,6 +869,7 @@ export async function importUnits(
       });
     } else {
       seenInFile.add(key);
+      if (row.addressKey) seenAddressKeys.add(row.addressKey);
       toCreate.push(row);
       preview.push({ line: row.line, label: row.label, status: "create", problem: null });
     }

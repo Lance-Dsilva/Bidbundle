@@ -56,19 +56,18 @@ else echo "gh not installed — skipped"; fi
 step "5. Type check"
 if npm run -s typecheck; then green "OK"; else red "Type errors"; FAIL=1; fi
 
-step "6. Unit tests vs known baseline"
+step "6. Unit tests (zero failures allowed)"
 npx vitest run --reporter=json --outputFile=/tmp/bundleen-tests.json >/dev/null 2>&1
 node -e '
 const r=require("/tmp/bundleen-tests.json");
-const baseline=/neighborhood-enrollment-reconciliation\.test\.ts$/;
 const bad=[];
 for (const f of r.testResults) for (const t of f.assertionResults)
-  if (t.status==="failed" && !baseline.test(f.name)) bad.push(f.name.split("/tests/")[1]+" › "+t.fullName);
-const known=r.testResults.filter(f=>baseline.test(f.name)).flatMap(f=>f.assertionResults).filter(t=>t.status==="failed").length;
-console.log(`passed ${r.numPassedTests} / ${r.numTotalTests}; known baseline failures: ${known}`);
-if (bad.length){console.log("NEW failures:\n  "+bad.join("\n  "));process.exit(1)}
-if (known>4){console.log("Baseline file got worse ("+known+" > 4)");process.exit(1)}
-' && green "OK — no new failures" || { red "New test failures"; FAIL=1; }
+  if (t.status==="failed") bad.push(f.name.split("/tests/")[1]+" › "+t.fullName);
+// A suite that fails to load has no assertion results; count it as a failure too.
+for (const f of r.testResults) if (f.status==="failed" && !f.assertionResults.some(t=>t.status==="failed")) bad.push(f.name.split("/tests/")[1]+" (suite failed to run)");
+console.log(`passed ${r.numPassedTests} / ${r.numTotalTests}; failures: ${bad.length}`);
+if (bad.length){console.log("Failures:\n  "+bad.join("\n  "));process.exit(1)}
+' && green "OK — no failures" || { red "Test failures"; FAIL=1; }
 
 step "7. Production compile (no migrations)"
 if npx next build >/tmp/bundleen-build.log 2>&1; then green "OK"; else red "Build failed — see /tmp/bundleen-build.log"; tail -30 /tmp/bundleen-build.log; FAIL=1; fi

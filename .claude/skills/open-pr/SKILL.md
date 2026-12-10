@@ -26,7 +26,7 @@ description: Push a verified Bidbundle issue branch and open a pull request with
 
    ## Validation
    - Typecheck: passed
-   - Unit tests: <passed>/<total>; new failures: none (4 known baseline failures in neighborhood-enrollment-reconciliation, unchanged)
+   - Unit tests: <passed>/<total>; failures: none
    - New tests: <files> — fail without the fix, pass with it
    - `next build`: passed
    - Independent review: <APPROVE / findings fixed>

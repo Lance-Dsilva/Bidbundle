@@ -202,11 +202,11 @@ describe("exact all-in quote from home details (#118)", () => {
   });
 
   it("records the fee settings it quoted with and saves the home details to the home", async () => {
-    vi.stubEnv("BUNDLEEN_FEE_BPS", "1200");
+    vi.stubEnv("BUNDLEEN_FEE_BPS", "800");
     vi.stubEnv("BUNDLEEN_FEE_MIN_CENTS", "300");
-    // 4th home, large pool, no spa: 17,000 + 2,500 = 19,500 + 12% fee (2,340) = 21,840
-    await joinServiceEnrollment("resident-1", "request-1", { answers: large, expectedTotalCents: 21_840 });
-    expect(m.create).toHaveBeenCalledWith({ data: expect.objectContaining({ feeBps: 1200, feeMinCents: 300, answers: large }) });
+    // 4th home, large pool, no spa: 17,000 + 2,500 = 19,500 + 8% fee (1,560) = 21,060
+    await joinServiceEnrollment("resident-1", "request-1", { answers: large, expectedTotalCents: 21_060 });
+    expect(m.create).toHaveBeenCalledWith({ data: expect.objectContaining({ feeBps: 800, feeMinCents: 300, answers: large }) });
     // One native upsert per detail, in key order: (unitId, detailKey, answerKey, updatedByUserId).
     expect(m.saveDetail.mock.calls.map(([sql, ...values]) => [sql.join("?").includes("ON CONFLICT (\"unitId\", \"detailKey\") DO UPDATE"), ...values])).toEqual([
       [true, "unit-1", "pool_size", "large", "resident-1"],
@@ -245,7 +245,7 @@ describe("exact all-in quote from home details (#118)", () => {
       adjustmentCents: Object.fromEntries(service.priceQuestions.map((q) => [q.key, Object.fromEntries(q.answers.filter((a) => !a.baseline).map((a, i) => [a.key, 1_000 * (i + 1)]))])),
     };
     m.request.mockResolvedValue({ ...awarded(), serviceTemplateKey: service.serviceKey, serviceTemplateSnapshot: service, serviceTemplateHash: h, agreement: { id: "agreement-1", status: "active", rateCard: { rateCard: rate, templateHash: h } } });
-    vi.stubEnv("BUNDLEEN_FEE_BPS", "1100");
+    vi.stubEnv("BUNDLEEN_FEE_BPS", "900");
     vi.stubEnv("BUNDLEEN_FEE_MIN_CENTS", "250");
     // Every question at its most expensive answer.
     const answers = Object.fromEntries(service.priceQuestions.map((q) => [q.key, q.answers[q.answers.length - 1].key]));

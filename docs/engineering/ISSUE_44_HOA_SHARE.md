@@ -1,5 +1,8 @@
 # Issue 44: association revenue share
 
+> **Superseded fee model (#137):** Bundleen's fee is now added on top of the provider's price, and the provider is paid in full. The HOA share is capped at 2% and paid from the fee. See `ISSUE_137.md`. The deducted-fee details below are historical.
+
+
 Stage: combined backend, UI/API/export and database implementation reviewed and locally verified; draft PR #78 published: https://github.com/Lance-Dsilva/Bidbundle/pull/78. Branch `codex/issue-44-hoa-share`, based on `85d7e170a96a45af30b4fd292ffa901daf9b4bf8` (PR73). Backend commit `e36e053` and UI commit `c34a529` are integrated at `02de030`. Issue remains open; no production deployment or live Stripe call occurred.
 
 ## Acceptance and implementation

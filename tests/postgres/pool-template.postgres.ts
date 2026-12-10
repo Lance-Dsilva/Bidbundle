@@ -262,7 +262,7 @@ describe("named provider invitations", () => {
   });
 
   it("honors inbox-only job preferences and dedupes repeated invitations and audit rows",async()=>{
-    const f=await seed();await open(f);await first.providerProfile.update({where:{userId:f.provider.id},data:{notifyNewJobs:false}});
+    const f=await seed();await first.providerProfile.update({where:{userId:f.provider.id},data:{notifyNewJobs:false}});await open(f);
     const key=`provider-bid-invite:${f.requestId}:${f.provider.id}`;
     expect(await run(first,()=>inviteProviderToBid(f.admin.id,f.community.id,f.requestId,f.provider.id))).toEqual({invited:true,alreadyInvited:false});
     expect(await run(first,()=>inviteProviderToBid(f.admin.id,f.community.id,f.requestId,f.provider.id))).toEqual({invited:true,alreadyInvited:true});
@@ -299,7 +299,7 @@ describe("expiry and authority are rechecked after real row locks",()=>{
   });
 
   it("does not create an invitation when its request deadline passes behind the parent lock",async()=>{
-    const f=await seed();await open(f);const deadline=new Date(Date.now()+2500);
+    const f=await seed();await open(f);const invitationNotices=await first.notification.count({where:{dedupeKey:`provider-bid-invite:${f.requestId}:${f.provider.id}`}});const deadline=new Date(Date.now()+2500);
     await first.hoaServiceRequest.update({where:{id:f.requestId},data:{biddingClosesAt:deadline}});
     const lock=new PgClient({connectionString:process.env.TEST_DATABASE_URL!});await lock.connect();await lock.query("BEGIN");await lock.query('SELECT id FROM "HoaServiceRequest" WHERE id=$1 FOR UPDATE',[f.requestId]);
     writeSignal={table:"HoaServiceRequest",id:f.requestId,hit:deferred()};const signal=writeSignal.hit;
@@ -307,11 +307,11 @@ describe("expiry and authority are rechecked after real row locks",()=>{
     try{await reached(signal);await past(deadline);await lock.query("COMMIT");await expect(inviting).rejects.toMatchObject({status:409});}
     finally{await lock.query("ROLLBACK");await lock.end();}
     expect(await first.providerBidInvitation.count({where:{requestId:f.requestId}})).toBe(0);
-    expect(await first.notification.count({where:{dedupeKey:`provider-bid-invite:${f.requestId}:${f.provider.id}`}})).toBe(0);
+    expect(await first.notification.count({where:{dedupeKey:`provider-bid-invite:${f.requestId}:${f.provider.id}`}})).toBe(invitationNotices);
   });
 
   it("rechecks a revoked administrator grant after waiting and rolls back the invitation batch",async()=>{
-    const f=await seed();await open(f);const grant=await first.adminAccessGrant.findUniqueOrThrow({where:{userId:f.admin.id}}),lock=await lockRow("AdminAccessGrant",grant.id);
+    const f=await seed();await open(f);const invitationNotices=await first.notification.count({where:{dedupeKey:`provider-bid-invite:${f.requestId}:${f.provider.id}`}});const grant=await first.adminAccessGrant.findUniqueOrThrow({where:{userId:f.admin.id}}),lock=await lockRow("AdminAccessGrant",grant.id);
     writeSignal={table:"ProviderBidInvitation",id:f.requestId,hit:deferred()};const signal=writeSignal.hit;
     const inviting=run(first,()=>inviteProviderToBid(f.admin.id,f.community.id,f.requestId,f.provider.id));
     try{
@@ -320,7 +320,7 @@ describe("expiry and authority are rechecked after real row locks",()=>{
     }finally{await lock.query("ROLLBACK");await lock.end();}
     expect(await first.providerBidInvitation.count({where:{requestId:f.requestId}})).toBe(0);
     expect(await first.adminAuditLog.count({where:{communityId:f.community.id,action:"provider_bid_invited"}})).toBe(0);
-    expect(await first.notification.count({where:{dedupeKey:`provider-bid-invite:${f.requestId}:${f.provider.id}`}})).toBe(0);
+    expect(await first.notification.count({where:{dedupeKey:`provider-bid-invite:${f.requestId}:${f.provider.id}`}})).toBe(invitationNotices);
   });
 });
 
@@ -445,7 +445,7 @@ describe("actual pool bids, history, snapshots and calendar terms", () => {
     const largePayer = fixture.residents[1].user.id;
     const offer = await run(first, () => getVisitBillingOffer(standardPayer, agreementId));
 
-    expect(offer.totalCents).toBe(30003);
+    expect(offer.totalCents).toBe(33003);
     expect(offer.acceptedAt).toBeNull();
     await expect(run(first, () => getVisitBillingOffer(fixture.manager.id, agreementId)))
       .rejects.toMatchObject({ status: 404 });
@@ -501,7 +501,7 @@ describe("actual pool bids, history, snapshots and calendar terms", () => {
     await run(second, () => saveVerifiedStripeTestCard(payer, agreementId, { termsToken: accepted.termsToken, acceptedAt: accepted.acceptedAt! }, { customerId, paymentMethodId: `pm_${payer}`, setupIntentId: `seti_${payer}`, brand: "visa", last4: "4242" }));
     expect((await first.stripeTestCard.findFirstOrThrow({ where: { agreementId, payerUserId: payer } })).verifiedAt).toEqual(beforeRetry.verifiedAt);
     const [a, b] = await Promise.all([run(first, () => prepareStripeTestPayment(visit.id)), run(second, () => prepareStripeTestPayment(visit.id))]);
-    expect(a.visitId).toBe(b.visitId); expect(a.amountCents).toBe(visit.allocatedVisitCents);
+    expect(a.visitId).toBe(b.visitId); expect(a.amountCents).toBe(11001); expect(a.providerAmountCents).toBe(visit.allocatedVisitCents);
     expect(a.providerAmountCents + a.platformFeeCents).toBe(a.amountCents);
     expect(await first.stripeTestPayment.count({ where: { visitId: visit.id } })).toBe(1);
     await expect(first.stripeTestPayment.delete({ where: { visitId: visit.id } })).rejects.toThrow(/cannot be deleted/i);
@@ -650,6 +650,10 @@ describe("sandbox refund reservations", () => {
     const f = await seed(); await open(f); const agreementId = await award(f, await submit(f));
     await first.adminAccessGrant.update({ where: { userId: f.admin.id }, data: { level: "owner" } });
     const visit = await first.serviceVisit.findFirstOrThrow({ where: { occurrence: { agreementId } } });
+    await first.serviceVisit.update({where:{id:visit.id},data:{status:"scheduled"}});
+    const bytes = await sharp({ create: { width: 24, height: 18, channels: 3, background: { r: 20, g: 60, b: 90 } } }).png().toBuffer();
+    await run(first, () => storeVisitPhoto(f.provider.id, visit.id, "visit_after", new Blob([new Uint8Array(bytes)], { type: "image/png" })));
+    await run(first, () => updateVisitStatus(f.provider.id,visit.id,{status:"completed",completionNote:null}));
     const payment = await first.stripeTestPayment.create({ data: {
       visitId: visit.id, requestId: f.requestId, agreementId, communityId: f.community.id,
       residentUserId: visit.billingPayerUserId!, providerUserId: f.provider.id, unitId: visit.unitId!,
