@@ -7,8 +7,8 @@ vi.mock("@stripe/react-stripe-js", () => ({ Elements: ({ children }: { children:
 import { EnrollmentBilling } from "@/components/billing/EnrollmentBilling";
 const offer = { title: "Pool service", scope: "Full term service", maximumCents: 12000, currency: "usd", totalOccurrences: 3, recurrenceLabel: "Monthly", termsToken: "a".repeat(64) };
 const ok = (body: unknown) => ({ ok: true, json: async () => body });
-beforeEach(() => { vi.resetAllMocks(); vi.stubGlobal("fetch", m.fetch); });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+beforeEach(() => { vi.resetAllMocks(); vi.stubEnv("NEXT_PUBLIC_STRIPE_MODE", "test"); vi.stubGlobal("fetch", m.fetch); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 async function start() { render(<EnrollmentBilling requestId="request" offer={offer} />); fireEvent.click(screen.getByRole("checkbox")); fireEvent.click(screen.getByRole("button", { name: "Save card and join" })); await screen.findByText("Secure card fields"); }
 it("requires explicit capped full-term consent and never announces enrollment after setup alone", async () => {
   m.fetch.mockResolvedValue(ok({ clientSecret: "setup" })); render(<EnrollmentBilling requestId="request" offer={offer} />);
@@ -99,4 +99,21 @@ it("keeps public enrollment behind its flow endpoint and only confirms after ato
 it("does not claim success for a non-committed shared response", async () => {
  const joined=vi.fn();m.fetch.mockResolvedValueOnce(ok({clientSecret:"setup"})).mockResolvedValueOnce(ok({stage:"review"}));m.setup.mockResolvedValue({setupIntent:{id:"seti_shared",status:"succeeded"}});
  render(<EnrollmentBilling requestId="" sharedFlowToken="flow" offer={offer} onJoined={joined}/>);fireEvent.click(screen.getByRole("checkbox"));fireEvent.click(screen.getByRole("button",{name:"Save card and join"}));await screen.findByText("Secure card fields");fireEvent.click(screen.getByRole("button",{name:"Confirm card and join"}));expect(await screen.findByRole("alert")).toHaveTextContent("not confirmed");expect(joined).not.toHaveBeenCalled();
+});
+
+it("clearly authorizes real charges in live mode without sandbox promises", async () => {
+  vi.stubEnv("NEXT_PUBLIC_STRIPE_MODE", "live");
+  m.fetch.mockResolvedValueOnce(ok({ clientSecret: "setup" })).mockResolvedValueOnce(ok({ joined: true }));
+  m.setup.mockResolvedValue({ setupIntent: { id: "seti_live", status: "succeeded" } });
+  render(<EnrollmentBilling requestId="request" offer={offer} />);
+  expect(screen.getByText(/Live payments: use your payment card/)).toBeVisible();
+  expect(screen.getByRole("checkbox")).toHaveAccessibleName(/save my card and charge only after completed visits, up to \$120.00/);
+  expect(screen.queryByText(/No real payment is collected/)).toBeNull();
+  expect(screen.queryByText(/test card/)).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "Save card and join" }));
+  await screen.findByText("Secure card fields");
+  fireEvent.click(screen.getByRole("button", { name: "Confirm card and join" }));
+  expect(await screen.findByRole("status")).toHaveTextContent("Your card is saved; nothing has been charged.");
+  expect(screen.queryByText(/test card/)).toBeNull();
 });
