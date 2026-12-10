@@ -1,0 +1,162 @@
+import { randomBytes } from "node:crypto";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/** #142: home access notes are encrypted, resident-entered and kept from HOA/admin lists. */
+
+const state = vi.hoisted(() => ({
+  session: "clerk-1" as string | null,
+  role: "homeowner",
+  membership: null as Record<string, unknown> | null,
+  membershipWhere: null as unknown,
+  unitUpdates: [] as Array<Record<string, unknown>>,
+  updateMany: [] as Array<Record<string, unknown>>,
+  legacy: [] as Array<{ id: string; accessNotes: string }>,
+}));
+
+vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ userId: state.session }) }));
+vi.mock("@/lib/server/hoa", () => ({ isHoaManager: async () => false, HoaWorkflowError: class extends Error {} }));
+vi.mock("@/lib/server/db", () => ({
+  db: {
+    user: { findUnique: async () => ({ id: "user-1", clerkUserId: state.session, email: "res@example.com", fullName: "Res", role: state.role, isVerified: true, adminAccess: null }) },
+    communityMembership: {
+      findFirst: async (args: { where: unknown }) => { state.membershipWhere = args.where; return state.membership; },
+    },
+    communityUnit: {
+      update: async (args: Record<string, unknown>) => { state.unitUpdates.push(args); return {}; },
+      updateMany: async (args: Record<string, unknown>) => { state.updateMany.push(args); return { count: 1 }; },
+      findMany: async () => state.legacy,
+    },
+  },
+}));
+
+import { accessNotesKey, openAccessNotes, sealAccessNotes, AccessNotesUnavailableError } from "@/lib/server/access-notes-crypto";
+import { getResidentAccessNotes, purgeStaleAccessNotes, saveResidentAccessNotes, sealLegacyAccessNotes } from "@/lib/server/access-notes";
+import * as route from "@/app/api/homeowner/access-notes/route";
+import { unitCreateSchema, unitUpdateSchema } from "@/lib/validation/hoa";
+
+const KEY = randomBytes(32).toString("base64");
+
+function put(body: unknown) {
+  return new Request("https://bundleen.test/api/homeowner/access-notes", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+beforeEach(() => {
+  vi.stubEnv("ACCESS_NOTES_ENCRYPTION_KEY", KEY);
+  state.session = "clerk-1";
+  state.role = "homeowner";
+  state.membership = { unit: { id: "unit-1", label: "12 Maple Ct", accessNotes: null } };
+  state.unitUpdates = [];
+  state.updateMany = [];
+  state.legacy = [];
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("encryption at rest", () => {
+  it("round-trips notes and never stores the plain text", () => {
+    const sealed = sealAccessNotes("Gate 4417, dog in yard", "unit-1")!;
+    expect(sealed).toMatch(/^enc:v1:/);
+    expect(sealed).not.toContain("4417");
+    expect(openAccessNotes(sealed, "unit-1")).toBe("Gate 4417, dog in yard");
+    expect(sealAccessNotes("same", "unit-1")).not.toBe(sealAccessNotes("same", "unit-1"));
+  });
+
+  it("will not open a ciphertext moved to another home or tampered with", () => {
+    const sealed = sealAccessNotes("Gate 4417", "unit-1")!;
+    expect(openAccessNotes(sealed, "unit-2")).toBeNull();
+    const bytes = Buffer.from(sealed.slice(7), "base64");
+    bytes[bytes.length - 1] ^= 1;
+    expect(openAccessNotes(`enc:v1:${bytes.toString("base64")}`, "unit-1")).toBeNull();
+  });
+
+  it("refuses to write without a key instead of storing plain text", () => {
+    vi.stubEnv("ACCESS_NOTES_ENCRYPTION_KEY", "");
+    expect(accessNotesKey()).toBeNull();
+    expect(() => sealAccessNotes("Gate 4417", "unit-1")).toThrow(AccessNotesUnavailableError);
+    vi.stubEnv("ACCESS_NOTES_ENCRYPTION_KEY", Buffer.alloc(16).toString("base64"));
+    expect(accessNotesKey()).toBeNull();
+  });
+
+  it("treats blank notes as cleared and reads legacy plain text", () => {
+    expect(sealAccessNotes("   ", "unit-1")).toBeNull();
+    expect(openAccessNotes("Dog in the yard", "unit-1")).toBe("Dog in the yard");
+    expect(openAccessNotes(null, "unit-1")).toBeNull();
+  });
+});
+
+describe("resident notes", () => {
+  it("reads the resident's own home from their active membership", async () => {
+    state.membership = { unit: { id: "unit-1", label: "12 Maple Ct", accessNotes: sealAccessNotes("Gate 4417", "unit-1") } };
+    expect(await getResidentAccessNotes("user-1")).toEqual({ home: { label: "12 Maple Ct", accessNotes: "Gate 4417" }, available: true });
+    expect(state.membershipWhere).toMatchObject({ userId: "user-1", status: "active", unitId: { not: null } });
+  });
+
+  it("stores sealed notes on that home only", async () => {
+    expect(await saveResidentAccessNotes("user-1", "Side gate")).toBe("saved");
+    const [update] = state.unitUpdates as Array<{ where: { id: string }; data: { accessNotes: string } }>;
+    expect(update.where).toEqual({ id: "unit-1" });
+    expect(openAccessNotes(update.data.accessNotes, "unit-1")).toBe("Side gate");
+  });
+
+  it("reports when the resident has no home on file", async () => {
+    state.membership = null;
+    expect(await saveResidentAccessNotes("user-1", "x")).toBe("no_home");
+    expect(state.unitUpdates).toHaveLength(0);
+  });
+});
+
+describe("retention and backfill", () => {
+  it("clears notes 30 days after the last service ends", async () => {
+    const now = new Date("2026-12-10T00:00:00Z");
+    expect(await purgeStaleAccessNotes(now)).toBe(1);
+    const [call] = state.updateMany as Array<{ where: Record<string, any>; data: unknown }>;
+    const cutoff = new Date("2026-11-10T00:00:00Z");
+    expect(call.data).toEqual({ accessNotes: null });
+    expect(call.where.accessNotes).toEqual({ not: null });
+    expect(call.where.templateEnrollments.none.OR).toEqual([{ status: "active" }, { cancelledAt: { gte: cutoff } }]);
+    expect(call.where.visits.none.OR[0]).toEqual({ scheduledDate: { gte: cutoff } });
+    expect(call.where.OR).toEqual([{ templateEnrollments: { some: {} } }, { visits: { some: {} } }]);
+  });
+
+  it("encrypts legacy plain-text notes once a key is set", async () => {
+    state.legacy = [{ id: "unit-9", accessNotes: "Dog" }];
+    expect(await sealLegacyAccessNotes()).toBe(1);
+    const [call] = state.updateMany as Array<{ where: Record<string, unknown>; data: { accessNotes: string } }>;
+    expect(call.where).toEqual({ id: "unit-9", accessNotes: "Dog" });
+    expect(openAccessNotes(call.data.accessNotes, "unit-9")).toBe("Dog");
+
+    vi.stubEnv("ACCESS_NOTES_ENCRYPTION_KEY", "");
+    expect(await sealLegacyAccessNotes()).toBe(0);
+  });
+});
+
+describe("/api/homeowner/access-notes", () => {
+  it("requires a resident session", async () => {
+    state.session = null;
+    expect((await route.GET()).status).toBe(401);
+    state.session = "clerk-1";
+    state.role = "provider";
+    expect((await route.PUT(put({ accessNotes: "x" }))).status).toBe(403);
+  });
+
+  it("saves for the session's home and ignores any home id in the body", async () => {
+    expect((await route.PUT(put({ accessNotes: "Gate 4417" }))).status).toBe(200);
+    expect((await route.PUT(put({ accessNotes: "x", unitId: "unit-2" }))).status).toBe(400);
+    expect((await route.PUT(put({ accessNotes: "x".repeat(501) }))).status).toBe(400);
+    expect(state.unitUpdates).toHaveLength(1);
+  });
+
+  it("returns 503 without a key and 404 without a home", async () => {
+    vi.stubEnv("ACCESS_NOTES_ENCRYPTION_KEY", "");
+    expect((await route.PUT(put({ accessNotes: "Gate" }))).status).toBe(503);
+    state.membership = null;
+    expect((await route.PUT(put({ accessNotes: "Gate" }))).status).toBe(404);
+  });
+});
+
+describe("HOA and admin unit forms", () => {
+  it("no longer accept access notes", () => {
+    expect(unitCreateSchema.safeParse({ label: "Home 1", accessNotes: "Gate" }).success).toBe(false);
+    expect(unitUpdateSchema.safeParse({ accessNotes: "Gate" }).success).toBe(false);
+  });
+});

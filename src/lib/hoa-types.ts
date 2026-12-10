@@ -118,7 +118,6 @@ export type UnitSummary = {
   /** True once this home can be routed to, by its own address or the HOA's. */
   locationReady: boolean;
   occupancyStatus: UnitOccupancyValue;
-  accessNotes: string | null;
   residentName: string | null;
   residentEmail: string | null;
   pendingInviteEmail: string | null;

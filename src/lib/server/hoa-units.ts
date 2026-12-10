@@ -310,7 +310,6 @@ type UnitRow = {
   formattedAddress: string | null;
   addressVerificationStatus: UnitSummary["addressVerificationStatus"];
   occupancyStatus: UnitSummary["occupancyStatus"];
-  accessNotes: string | null;
   memberships: Array<{ user: { fullName: string; email: string } }>;
   invitations: Array<{ email: string }>;
 };
@@ -327,7 +326,6 @@ const unitListSelect = {
   formattedAddress: true,
   addressVerificationStatus: true,
   occupancyStatus: true,
-  accessNotes: true,
   memberships: {
     where: { status: "active" as const },
     select: { user: { select: { fullName: true, email: true } } },
@@ -363,7 +361,6 @@ function serializeUnit(row: UnitRow, hoaLocationReady: boolean): UnitSummary {
         row.latitude !== null &&
         row.longitude !== null,
     occupancyStatus: row.occupancyStatus,
-    accessNotes: row.accessNotes,
     residentName: row.memberships[0]?.user.fullName ?? null,
     residentEmail: row.memberships[0]?.user.email ?? null,
     pendingInviteEmail: row.invitations[0]?.email ?? null,
@@ -493,7 +490,6 @@ export async function createUnit(
           id: unitId,
           communityId: community.id,
           label: input.label,
-          accessNotes: input.accessNotes,
           ...addressData,
         },
       }),
@@ -587,7 +583,6 @@ export async function updateUnit(
 
   const data = {
     ...(input.label !== undefined ? { label: input.label } : {}),
-    ...(input.accessNotes !== undefined ? { accessNotes: input.accessNotes } : {}),
     ...(input.occupancyStatus !== undefined ? { occupancyStatus: input.occupancyStatus } : {}),
     ...(addressChanged ? await resolveUnitAddress(community, merged) : {}),
   };
