@@ -33,6 +33,7 @@ export function HoaManagerShell({
           <ManagerLink href="/app/hoa/dashboard#requests" icon="clipboard" label="Service requests" />
           <ManagerLink href="/app/hoa/dashboard#surveys" icon="bids" label="Monthly surveys" />
           <ManagerLink href="/app/hoa/amenities" icon="calendar" label="Amenities & spaces" />
+          <ManagerLink href="/app/hoa/announcement-kit" icon="clipboard" label="Resident announcement" />
           {/* Same cross-role support surface every other customer uses. */}
           <ManagerLink href="/app/support" icon="chat" label="Support" />
         </nav>
