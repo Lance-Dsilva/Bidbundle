@@ -14,7 +14,7 @@ import { HoaWorkflowError, requireActiveResident } from "@/lib/server/hoa";
 import { FeeConfigError, readFeeConfig } from "@/lib/server/fee-config";
 import { requestTemplate } from "@/lib/server/service-template-requests";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
-import { baselineAnswers, residentQuote, residentTierQuotes, type ResidentQuote, type TierQuote } from "@/lib/service-templates/resident-quote";
+import { answerPrices, baselineAnswers, residentQuote, residentTierQuotes, type AnswerPrice, type ResidentQuote, type TierQuote } from "@/lib/service-templates/resident-quote";
 import type { FeeConfig } from "@/lib/resident-price";
 import type { RateCard, ServiceTemplate } from "@/lib/service-templates/schema";
 
@@ -38,6 +38,10 @@ export type ServiceEnrollmentView = {
   tiers: TierQuote[];
   /** This service's home-detail answers already saved for the resident's home. */
   savedHomeDetails: Record<string, string>;
+  /** What each answer adds, all-in, priced against `quotedAnswers` (shown next to each choice). */
+  answerPrices: Record<string, Record<string, AnswerPrice>>;
+  /** Each question's base answer, so a half-answered form can still be priced. */
+  baseAnswers: Record<string, string>;
 };
 
 type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment" | "communityUnitHomeDetail">;
@@ -122,9 +126,9 @@ function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown, 
     : currentFees ?? feeConfig();
   const saved = (mine?.answers as Record<string, string> | undefined) ?? null;
   const savedHomeDetails = savedHomeDetailsFor(template, loaded.homeDetails);
-  // Priced up front when the home's saved details answer every question.
-  const prefilled = template.priceQuestions.every((question) => savedHomeDetails[question.key]) ? savedHomeDetails : null;
-  const quotedAnswers = answersInput !== undefined ? parseAnswers(template, answersInput) : saved ?? prefilled ?? baselineAnswers(template);
+  // Before the resident answers: the home's saved details, base answers for the rest,
+  // so the card can show amounts for the details already on screen.
+  const quotedAnswers = answersInput !== undefined ? parseAnswers(template, answersInput) : saved ?? { ...baselineAnswers(template), ...savedHomeDetails };
   // A home not yet joined is priced as one more home in the group.
   const homeCount = mine ? homesJoined : homesJoined + 1;
   return {
@@ -139,6 +143,8 @@ function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown, 
     quotedAnswers,
     tiers: residentTierQuotes(template, rateCard, quotedAnswers, fees),
     savedHomeDetails,
+    answerPrices: answerPrices(template, rateCard, homeCount, quotedAnswers, fees),
+    baseAnswers: baselineAnswers(template),
   };
 }
 

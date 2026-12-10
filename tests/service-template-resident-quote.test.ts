@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { getServiceTemplate } from "@/lib/service-templates/catalog";
-import { baselineAnswers, residentQuote, residentTierQuotes } from "@/lib/service-templates/resident-quote";
+import { answerPrices, baselineAnswers, residentQuote, residentTierQuotes } from "@/lib/service-templates/resident-quote";
 import { parseRateCard } from "@/lib/service-templates/schema";
 
 const pool = getServiceTemplate("pool_care")!;
@@ -110,5 +110,41 @@ describe("gardener: priced per visit, frequency chosen by the home (#128)", () =
 
   it("needs a frequency", () => {
     expect(() => residentQuote(gardener, yardCard, 4, { frequency: "daily", ...yard }, LAUNCH)).toThrow();
+  });
+});
+
+describe("answerPrices: what each answer adds, all-in (#118 follow-up)", () => {
+  it("shows each option's all-in difference from that question's base answer, other answers held", () => {
+    // 4 homes, small pool, no spa: 17,000 + 1,700 = 18,700. Large pool: 19,500 + 1,950 = 21,450, so +2,750.
+    expect(answerPrices(pool, card, 4, basic, LAUNCH)).toEqual({
+      pool_size: { standard: { addsCents: 0 }, large: { addsCents: 2_750 } },
+      spa: { no: { addsCents: 0 }, yes: { addsCents: 1_650 } },
+    });
+  });
+
+  it("measures each answer with the resident's other answers as chosen, fee included", () => {
+    const answers = { pool_size: "large", spa: "yes" };
+    const prices = answerPrices(pool, card, 4, answers, LAUNCH);
+    const total = (a: Record<string, string>) => residentQuote(pool, card, 4, a, LAUNCH).totalCents;
+    expect(prices.spa.yes.addsCents).toBe(total(answers) - total({ ...answers, spa: "no" }));
+    expect(prices.pool_size.large.addsCents).toBe(total(answers) - total({ ...answers, pool_size: "standard" }));
+  });
+
+  it("shows the monthly estimate for each frequency instead of a price, since frequency adds no price per visit", () => {
+    const gardener = getServiceTemplate("gardener")!;
+    const yardCard = parseRateCard(gardener, {
+      serviceKey: "gardener", tierCents: { "3_5": 6_000, "6_9": 5_500, "10_19": 5_000, "20_plus": 4_500 },
+      adjustmentCents: { lawn_size: { small: 500, medium: 1_000, large: 2_000 }, shrubs: { up_to_5: 500, from_6_to_10: 1_000, from_11_to_20: 2_000, over_20: 3_000 }, weed_beds: { front: 800, back: 800, front_and_back: 1_500 } },
+    });
+    const prices = answerPrices(gardener, yardCard, 4, { frequency: "weekly", lawn_size: "medium", shrubs: "from_6_to_10", weed_beds: "front" }, LAUNCH);
+    // 8,800 per visit + 880 fee = 9,680
+    expect(prices.frequency).toEqual({
+      monthly: { addsCents: 0, monthlyEstimateCents: 9_680 },
+      every_2_weeks: { addsCents: 0, monthlyEstimateCents: 20_973 },
+      weekly: { addsCents: 0, monthlyEstimateCents: 41_947 },
+    });
+    // Lawn: medium vs none is +1,000 provider + 100 fee per visit.
+    expect(prices.lawn_size.medium.addsCents).toBe(1_100);
+    expect(prices.lawn_size.none).toEqual({ addsCents: 0 });
   });
 });
