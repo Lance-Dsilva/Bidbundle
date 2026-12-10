@@ -93,7 +93,7 @@ it("adds street counts and coming-soon interest to community cards without addre
   m.streets.mockResolvedValue([{ requestId: "private_request_id", unit: { addressLine1: "11804 Cedar Lane" } }, { requestId: "private_request_id", unit: { addressLine1: "11806 Cedar Lane" } }]);
   m.interest.mockResolvedValue([{ serviceKey: "pet_waste", _count: { _all: 3 } }]);
   const result = await getPublicCommunity(communityToken);
-  expect(result?.requests[0].progress).toMatchObject({ streets: [{ street: "Cedar Lane", homes: 2 }], currentPerHomeCents: 12000, homesToStart: 0 });
+  expect(result?.requests[0].progress).toMatchObject({ streets: [{ street: "Cedar Lane", homes: 2 }], currentPerHomeCents: 13200, homesToStart: 0 });
   expect(result?.comingSoon.find((service) => service.key === "pet_waste")?.interested).toBe(3);
   expect(m.interest.mock.calls[0][0].where.communityId).toBe("community_1");
   expect(m.streets.mock.calls[0][0].where).toEqual({ requestId: { in: ["private_request_id"] }, response: "joined", unitId: { not: null } });

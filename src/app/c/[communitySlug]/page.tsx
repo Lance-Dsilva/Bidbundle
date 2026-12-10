@@ -22,8 +22,9 @@ function ServiceCard({ request }: { request: PublicCommunityService }) {
       {progress.homesToStart ? <p className="mt-1 font-semibold text-teal-800">{progress.homesToStart} more {progress.homesToStart === 1 ? "home" : "homes"} to start {service}</p> : null}
       {progress.currentPerHomeCents !== null ? (
         <p className="mt-1">
-          Current price {money(progress.currentPerHomeCents)} per home
+          Current full-term estimate {money(progress.currentPerHomeCents)} per home
           {progress.homesToNextTier && progress.nextPerHomeCents !== null ? ` · ${homes(progress.homesToNextTier)} more → ${money(progress.nextPerHomeCents)}` : ""}
+          <span className="block text-sm text-slate-600">Includes Bundleen fees for all scheduled visits. Any applicable tax and your maximum are confirmed at enrollment.</span>
         </p>
       ) : null}
       {progress.streets.length ? (

@@ -1,3 +1,5 @@
+import { maximumWithPerChargeFees } from "@/lib/fee-on-top-amounts";
+import type { FeeConfig } from "@/lib/resident-price";
 import { priceLadderProgress, type PriceLadderTier } from "@/lib/price-ladder";
 
 /**
@@ -21,8 +23,14 @@ const HOUSE_NUMBER = /^\s*(?:\d+[a-z]?(?:[-/]\d*[a-z]?)?)\s+/i;
 /** "11804 Cedar Lane, Unit 4" → "Cedar Lane". `null` when no street is left. */
 export function streetNameOf(addressLine1: string | null | undefined): string | null {
   if (!addressLine1) return null;
-  const street = addressLine1.split(",")[0].replace(UNIT_SUFFIX, "").replace(HOUSE_NUMBER, "").replace(/\s+/g, " ").trim();
-  if (!street || /\d{3,}/.test(street) || !/[a-z]/i.test(street)) return null;
+  // Publish only a recognized numbered US street address. Ambiguous free-form
+  // address fragments must never become public labels.
+  const first = addressLine1.split(",")[0].trim();
+  if (!HOUSE_NUMBER.test(first)) return null;
+  const street = first.replace(UNIT_SUFFIX, "").replace(HOUSE_NUMBER, "").replace(/\s+/g, " ").trim();
+  // Conservatively omit numbered streets too: a missing street is preferable
+  // to publishing an apartment, fractional house number or building identifier.
+  if (!street || /\d|#|\b(?:unit|apt|apartment|suite|ste|building|bldg|floor|po box)\b/i.test(street) || !/^[a-z .'-]+$/i.test(street)) return null;
   return street;
 }
 
@@ -45,17 +53,22 @@ export function serviceProgress(input: {
   minimumHomes: number | null;
   tiers: PriceLadderTier[] | null;
   streets: StreetCount[];
+  pricing?: { totalOccurrences: number; fees: FeeConfig };
 }): ServiceProgress {
   let currentPerHomeCents: number | null = null;
   let nextPerHomeCents: number | null = null;
   let homesToNextTier: number | null = null;
-  if (input.tiers?.length) {
+  if (input.tiers?.length && input.pricing && Number.isSafeInteger(input.pricing.totalOccurrences) && input.pricing.totalOccurrences > 0) {
     try {
       const progress = priceLadderProgress(input.tiers, input.joinedHomes);
-      currentPerHomeCents = progress.current.perHomeCents;
-      nextPerHomeCents = progress.next?.perHomeCents ?? null;
+      currentPerHomeCents = maximumWithPerChargeFees(progress.current.perHomeCents, input.pricing.totalOccurrences, input.pricing.fees);
+      nextPerHomeCents = progress.next ? maximumWithPerChargeFees(progress.next.perHomeCents, input.pricing.totalOccurrences, input.pricing.fees) : null;
       homesToNextTier = progress.homesToNext;
-    } catch { /* A malformed ladder shows no price rather than a guessed one. */ }
+    } catch {
+      currentPerHomeCents = null;
+      nextPerHomeCents = null;
+      homesToNextTier = null;
+    }
   }
   return {
     homesToStart: input.minimumHomes ? Math.max(0, input.minimumHomes - input.joinedHomes) : null,

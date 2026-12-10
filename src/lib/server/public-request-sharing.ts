@@ -1,3 +1,4 @@
+import { chargeFeeConfig } from "@/lib/server/charge-fee-config";
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { validatePriceLadder, type PriceLadderTier } from "@/lib/price-ladder";
@@ -128,7 +129,7 @@ export async function getPublicCommunity(communityToken: string): Promise<Public
     name: share.community.name,
     requests: rows.map((row) => {
       const summary = serialize(row, `/c/${communityToken}/r/${row.publicShare!.token}`, legacyReview.has(row.id));
-      return { ...summary, progress: serviceProgress({ joinedHomes: summary.joinedHomes, minimumHomes: summary.minimumHomes, tiers: summary.priceLadder?.tiers ?? null, streets: countByStreet(streets.get(row.id) ?? []) }) };
+      return { ...summary, progress: serviceProgress({ joinedHomes: summary.joinedHomes, minimumHomes: summary.minimumHomes, tiers: summary.priceLadder?.tiers ?? null, streets: countByStreet(streets.get(row.id) ?? []), pricing: row.poolTemplate ? undefined : { totalOccurrences: row.totalOccurrences, fees: chargeFeeConfig() } }) };
     }),
     comingSoon,
   };

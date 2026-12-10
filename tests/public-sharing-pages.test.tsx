@@ -51,7 +51,7 @@ it("shows live progress by street, the current tier price and coming-soon intere
   m.community.mockResolvedValue({ name: "Maple Ridge HOA", comingSoon: [{ key: "pet_waste", name: "Pet waste removal", interested: 4 }, { key: "solar_cleaning", name: "Solar panel cleaning", interested: 0 }], requests: [{ ...summary(), service: "Pool care", progress: { homesToStart: 2, currentPerHomeCents: 17000, nextPerHomeCents: 15500, homesToNextTier: 4, streets: [{ street: "Maple Ridge", homes: 2 }, { street: "Cedar Lane", homes: 1 }] } }] });
   const html = renderToStaticMarkup(await CommunityPage({ params }));
   expect(html).toContain("2 more homes to start pool care");
-  expect(html).toContain("Current price $170 per home · 4 homes more → $155");
+  expect(html).toContain("Current full-term estimate $170 per home · 4 homes more → $155");
   expect(html).toContain("Maple Ridge: 2 homes");
   expect(html).toContain("Cedar Lane: 1 home");
   expect(html).toContain("Join →");
