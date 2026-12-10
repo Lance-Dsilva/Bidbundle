@@ -1,0 +1,59 @@
+[
+  {
+    "version": 1,
+    "serviceKey": "pool_care",
+    "displayName": "Weekly pool care",
+    "category": "pool_care",
+    "scope": [
+      "Skim the surface",
+      "Brush walls and steps",
+      "Vacuum the pool",
+      "Empty skimmer and pump baskets",
+      "Test and balance water",
+      "All chemicals included",
+      "Check that equipment is running"
+    ],
+    "notIncluded": [
+      "Equipment repair",
+      "Filter deep clean",
+      "Green-pool recovery",
+      "Acid wash"
+    ],
+    "frequency": { "cadence": "weekly", "season": "year_round" },
+    "priceUnit": "per_home_per_month",
+    "priceQuestions": [
+      {
+        "key": "pool_size",
+        "label": "Pool size",
+        "kind": "home_detail",
+        "answers": [
+          { "key": "standard", "label": "Standard", "baseline": true },
+          { "key": "large", "label": "Large" }
+        ]
+      },
+      {
+        "key": "spa",
+        "label": "Attached spa",
+        "kind": "home_detail",
+        "answers": [
+          { "key": "no", "label": "No", "baseline": true },
+          { "key": "yes", "label": "Yes" }
+        ]
+      }
+    ],
+    "proofPerVisit": [
+      "Before and after photo",
+      "Chlorine and pH readings"
+    ],
+    "validComplaints": [
+      "Dirty pool",
+      "Cloudy water",
+      "Readings out of range",
+      "Missed visit"
+    ],
+    "providerRequirements": [
+      "Business license",
+      "General liability insurance"
+    ]
+  }
+]

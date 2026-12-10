@@ -328,3 +328,13 @@ describe("POST /api/ai/chat — model failure", () => {
     expect(state.usageLogs.at(-1)).toMatchObject({ success: false });
   });
 });
+
+it("skips model and persistence work when the caller has disconnected", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const request = new Request(chatRequest({ message: "open requests" }), { signal: controller.signal });
+  const response = await POST(request);
+  expect(await readNdjson(response)).toEqual([]);
+  expect(state.createCalls).toHaveLength(0);
+  expect(state.messages).toHaveLength(0);
+});

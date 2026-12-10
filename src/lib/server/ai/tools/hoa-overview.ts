@@ -34,7 +34,7 @@ export const getHoaOverview: ToolDefinition<Input> = {
       }),
       db.hoaServiceRequest.groupBy({
         by: ["status"],
-        where: { communityId: access.communityId },
+        where: { communityId: access.communityId, ...(!access.isManagerOrAdmin ? { NOT: { status: "draft" as const } } : {}) },
         _count: { _all: true },
       }),
     ]);

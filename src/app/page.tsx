@@ -3,9 +3,9 @@ import type { Metadata } from "next";
 import { AudienceLanding } from "@/components/marketing/AudienceLanding";
 
 export const metadata: Metadata = {
-  title: "Bundleen for HOAs — Resident savings, stronger communities",
+  title: "Bundleen for HOAs — Recurring services, cheaper with neighbors",
   description:
-    "Bring optional home services to your HOA at no cost to the association. Help residents compare competing local provider bids and coordinate shared work.",
+    "Bring recurring home services to your HOA's residents at no cost to the association. Neighbors join the same service, and the price drops as more homes sign up.",
 };
 
 export default function HomePage() {
@@ -13,35 +13,37 @@ export default function HomePage() {
     <AudienceLanding
       audience="hoa"
       eyebrow="For HOA boards and community managers"
-      title={<>Better prices. <em>Stronger communities.</em></>}
-      description="Bring optional home services to your residents at no cost to your HOA. Compare local provider bids and coordinate shared work in one place."
+      title={<>Recurring home services, <em>cheaper with your neighbors.</em></>}
+      description="Recurring home services for your residents, at no cost to your HOA. Pool care and a gardener come first, with pest control and more to follow. The more neighbors join a service, the lower the price for everyone."
       action={{ href: "/community-onboarding", label: "Bring Bundleen to your community" }}
       pricingExample
-      benefitsTitle={<>More for residents.<br />{" "}One community approach.</>}
+      serviceCatalog
+      benefitsTitle={<>More for residents.<br />{" "}Nothing for your HOA to run.</>}
       benefits={[
-        { icon: "leaf", title: "Resident savings", body: "Bring nearby homes into one request so providers can price the grouped work." },
-        { icon: "clean", title: "Competing local bids", body: "Compare proposals and review provider credentials before selecting the right fit." },
-        { icon: "calendar", title: "Clear coordination", body: "Keep resident participation, scheduling and visits connected to the community request." },
+        { icon: "leaf", title: "Prices that drop together", body: "Service can start with the first homes. As more neighbors join, the group reaches lower price bands and everyone pays less." },
+        { icon: "clean", title: "One trusted provider per service", body: "Licensed, insured local providers quote one price per group size, so residents compare like with like." },
+        { icon: "calendar", title: "Light work for your HOA", body: "Approve the announcement to residents. Bundleen handles sign-ups, scheduling and resident questions." },
       ]}
       story={{
-        title: <>More homes.<br />{" "}<em>One shared request.</em></>,
+        title: <>More homes.<br />{" "}<em>Lower prices.</em></>,
         paragraphs: [
-          "Your HOA brings the community together. Bundleen helps turn common service needs into requests that local providers can bid on.",
-          "Residents join optional work through their HOA. Your authorized manager compares bids and selects the provider for participating homes.",
+          "A provider serving many homes on the same streets spends less time driving and can charge each home less. Bundleen groups neighbors who want the same recurring service so that saving reaches residents.",
+          "Residents choose the services they want. Your HOA never has to run a vendor program, collect payments or field service calls.",
         ],
-        plannedTerms: "Reserve-fund revenue sharing is planned for the pilot, subject to your community’s proposal. Your association’s terms will be confirmed before any paid pilot begins.",
+        plannedTerms: "Planned for the first pilot: residents join or cancel a service any time, pay monthly after completed visits, and a problem reported within 48 hours of a visit is fixed or not charged. Reserve-fund revenue sharing is planned, subject to your community’s proposal. Your association’s terms will be confirmed before any paid pilot begins.",
       }}
       steps={[
-        { title: "Introduce your community.", body: "Tell us about your HOA and its service needs through community onboarding." },
-        { title: "Invite your residents.", body: "Once your community is set up, share HOA invitations so residents can join the right community." },
-        { title: "Compare provider bids.", body: "Open requests, gather resident interest and review competing proposals and credentials." },
-        { title: "Coordinate the work.", body: "Your authorized manager selects a provider, then participating homes follow the schedule and visits." },
+        { title: "Introduce your community.", body: "Tell us about your HOA through community onboarding, and approve the announcement we prepare for your residents." },
+        { title: "Residents choose services.", body: "Homeowners sign up for the services they want, starting with pool care and a gardener." },
+        { title: "Service starts with the first homes.", body: "A licensed, insured local provider begins once neighbors join, at the price for the smallest group." },
+        { title: "Prices drop as the group grows.", body: "When the group reaches the next size band, everyone’s price drops, and residents see where it stands." },
       ]}
       questions={[
-        { question: "Who is Bundleen for?", answer: "HOA boards and community managers bring Bundleen to the community. Residents then arrive through invitations from their HOA and choose which optional requests to join." },
-        { question: "Does the association pay to get started?", answer: "Bringing Bundleen to your HOA has no cost to the association. Optional service pricing comes from provider bids, with any paid pilot terms shared before residents commit." },
-        { question: "Who selects the provider?", answer: "Your community’s authorized manager compares the bids and reviews provider credentials before selecting a provider. Your HOA’s own approval requirements still apply." },
-        { question: "What sets the residents’ price?", answer: "Competing provider bids set the price for the group’s service needs. The number of participating homes helps shape those bids. Residents see the final price before they are charged." },
+        { question: "Who is Bundleen for?", answer: "HOA boards and community managers bring Bundleen to the community. Residents then sign up for the recurring home services they want. We start with pool care and a gardener, and add pest control and more as residents ask for them." },
+        { question: "Does the association pay to get started?", answer: "Bringing Bundleen to your HOA has no cost to the association. Residents pay for the services they choose, with any paid pilot terms shared before they commit." },
+        { question: "Who selects the provider?", answer: "Bundleen collects quotes from licensed, insured local providers. Your community’s authorized manager reviews them before a provider is selected, and your HOA’s own approval requirements still apply." },
+        { question: "What sets the residents’ price?", answer: "The provider quotes one price for each group size. Residents see one all-in monthly price, with no other fees. It drops when the group reaches the next size band." },
+        { question: "What do we bring to our board?", answer: "Our board packet has a one-page overview, the draft pilot agreement, a sample resident announcement, a sample insurance certificate and a note on the planned reserve share. The legal sections are drafts pending legal review.", link: { href: "/hoa/pilot", label: "Read the board packet" } },
       ]}
       start={{ title: <>Bring your<br />{" "}<em>community together.</em></>, body: "Start a conversation about your HOA’s residents and the services they need." }}
     />

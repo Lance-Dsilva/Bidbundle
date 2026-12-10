@@ -35,6 +35,7 @@ function initialsForSource(label: string) {
 }
 
 export type BundleenAiPanelProps = {
+  chat?: ReturnType<typeof useBundleenAi>;
   /** Short prompt chips shown above the composer when the thread is empty or idle. */
   suggestions?: string[];
   subtitle?: string;
@@ -43,13 +44,23 @@ export type BundleenAiPanelProps = {
   titleId?: string;
 };
 
-export function BundleenAiPanel({
+export function BundleenAiPanel(props: BundleenAiPanelProps) {
+  return props.chat ? <PanelContent {...props} chat={props.chat} /> : <StandalonePanel {...props} />;
+}
+
+function StandalonePanel(props: BundleenAiPanelProps) {
+  const chat = useBundleenAi();
+  return <PanelContent {...props} chat={chat} />;
+}
+
+function PanelContent({
+  chat,
   suggestions = DEFAULT_SUGGESTIONS,
   subtitle = "Grounded in your real Bundleen data",
   onClose,
   titleId,
-}: BundleenAiPanelProps) {
-  const { messages, status, error, sources, send, retry, clear } = useBundleenAi();
+}: BundleenAiPanelProps & { chat: ReturnType<typeof useBundleenAi> }) {
+  const { messages, status, error, sources, send, retry, clear } = chat;
   const [composer, setComposer] = useState("");
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLInputElement | null>(null);
