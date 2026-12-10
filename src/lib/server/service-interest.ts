@@ -66,6 +66,8 @@ async function matchAddress(addressLine1: string, postalCode: string) {
     select: { id: true, communityId: true, addressLine1: true, label: true },
     take: MAX_POSTAL_CODE_CANDIDATES,
   });
+  // A truncated scan cannot establish uniqueness across the postal code.
+  if (units.length >= MAX_POSTAL_CODE_CANDIDATES) return null;
   const matches = units.filter((candidate) => addressMatchKey(candidate.addressLine1, unitFromLabel(candidate.label)) === key);
   // Never assign a visitor to an arbitrary home when address lists overlap.
   const unit = matches.length === 1 ? matches[0] : null;

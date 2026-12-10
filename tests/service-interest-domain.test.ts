@@ -179,6 +179,11 @@ describe("launch notices", () => {
 
 
 describe("launch targeting regression", () => {
+  it("does not infer a unique home from a truncated postal-code scan", async () => {
+    state.units = Array.from({ length: 5000 }, (_, index) => ({ id: `u${index}`, communityId: "hoa-1", addressLine1: `${index + 12} Oak St`, label: `${index + 12} Oak St` }));
+    await submitVisitorInterest({ serviceKey: "pet_waste", email: "jo@example.com", addressLine1: "12 Oak St", postalCode: "92618" });
+    expect(state.upserts[0]).toMatchObject({ create: { unitId: null, communityId: null } });
+  });
   it.each([null, {category: "other"}, {category: "pool_care", requiresPriceCommitment: true}, {category: "pool_care", priceCommitment: {acceptedAt: null}}, {category: "pool_care", maxHomes: 1, _count: {participations: 1}}])("rejects unavailable or unrelated requests: %j", async request => {
     state.request = request && {...state.request, ...request};
     await expect(sendServiceLaunchNotices("pool_care", "hoa-1", "request-1")).rejects.toMatchObject({status: 409});

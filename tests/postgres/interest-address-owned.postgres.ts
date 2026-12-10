@@ -12,6 +12,12 @@ it('allows only one concurrent decision against real PostgreSQL',async()=>{
  const results=await Promise.allSettled([decideAddressRequest(actor.id,community.id,request.id,'approve'),decideAddressRequest(actor.id,community.id,request.id,'decline')]);
 
  expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
+ const winner = results.find(r => r.status === 'fulfilled');
+ if (winner?.status !== 'fulfilled') throw new Error('No winning decision');
+ const saved = await db.communityAddressRequest.findUniqueOrThrow({where:{id:request.id}});
+ expect(saved.status).toBe(winner.value.status);
+ expect(saved.unitId).toBe(winner.value.unitId);
+ expect(await db.communityUnit.count({where:{communityId:community.id}})).toBe(winner.value.status === 'approved' ? 1 : 0);
  await db.$disconnect();
 });
 import {submitVisitorInterest} from '@/lib/server/service-interest';
