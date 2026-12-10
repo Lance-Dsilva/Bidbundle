@@ -5,7 +5,7 @@ const m = vi.hoisted(() => { process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY = "p
 vi.mock("@stripe/stripe-js", () => ({ loadStripe: () => Promise.resolve({}) }));
 vi.mock("@stripe/react-stripe-js", () => ({ Elements: ({ children }: { children: React.ReactNode }) => children, PaymentElement: () => <div>Secure card fields</div>, useStripe: () => ({ confirmSetup: m.setup, confirmCardSetup: m.savedSetup }), useElements: () => ({}) }));
 import { EnrollmentBilling } from "@/components/billing/EnrollmentBilling";
-const offer = { title: "Pool service", scope: "Full term service", maximumCents: 12000, currency: "usd", totalOccurrences: 3, recurrenceLabel: "Monthly", termsToken: "a".repeat(64) };
+const offer = { title: "Pool service", scope: "Full term service", maximumCents: 12000, maximumTotalCents: 13200, feeBps: 1000, feeMinCents: 200, currency: "usd", totalOccurrences: 3, recurrenceLabel: "Monthly", termsToken: "a".repeat(64) };
 const ok = (body: unknown) => ({ ok: true, json: async () => body });
 beforeEach(() => { vi.resetAllMocks(); vi.stubGlobal("fetch", m.fetch); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -13,7 +13,7 @@ async function start() { render(<EnrollmentBilling requestId="request" offer={of
 it("requires explicit capped full-term consent and never announces enrollment after setup alone", async () => {
   m.fetch.mockResolvedValue(ok({ clientSecret: "setup" })); render(<EnrollmentBilling requestId="request" offer={offer} />);
   expect(screen.getByText("Beta")).toBeVisible(); expect(screen.getByText(/No real payment is collected/)).toBeVisible();
-  expect(screen.getByRole("button", { name: "Save card and join" })).toBeDisabled(); expect(screen.getByText(/Maximum \$120.00 for the full service term/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Save card and join" })).toBeDisabled(); expect(screen.getByText(/Maximum \$132.00 for the full service term, including Bundleen’s fee \(\$120.00 for the service plus a 10% fee, at least \$2.00 per visit/)).toBeTruthy(); expect(screen.getByText(/up to \$132.00 in total for these services, including Bundleen’s fee/)).toBeTruthy();
   expect(screen.getByText(/No charge if the group/)).toBeTruthy(); fireEvent.click(screen.getByRole("checkbox")); fireEvent.click(screen.getByRole("button", { name: "Save card and join" }));
   await screen.findByText("Secure card fields"); expect(screen.queryByRole("status")).toBeNull();
   expect(JSON.parse(m.fetch.mock.calls[0][1].body)).toMatchObject({ action: "start", accepted: true, termsToken: offer.termsToken });

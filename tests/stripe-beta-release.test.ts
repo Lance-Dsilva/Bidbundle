@@ -1,3 +1,4 @@
+const serviceTemplateMigrations=[...(await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname)).keys()].filter(name=>name.startsWith('20261208')).sort();
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {it,expect,vi} from 'vitest';
@@ -171,14 +172,15 @@ it('rejects checksum drift in the additive finite redo migration before catalog 
  await expect(verifyStripeBetaRelease(f)).rejects.toThrow('history');expect(f.collectCommunitySchema).not.toHaveBeenCalled();
 });
 
-// #122 and #118 standard-service migrations: pending after the Chatty release80 catalog.
-const serviceTemplateMigrations=['20261208000000_rate_card_pricing_basis','20261208000100_service_template_requests','20261208000200_service_template_enrollments','20261208000300_home_details_and_quoted_fee'];
+// #137 fee-on-top migration: pending after the Chatty release80 catalog.
+const feeOnTopMigration='20261207000000_fee_on_top_charges';
 const combined79Hash='8861c2c52c3c1cc3e699a4a84f4fb15e0218282a5ca94a26cef95b4619f16368';
 async function combinedReleaseFixture(applied:72|79,legacy=true){
  const f=await finiteRedoReleaseFixture(72);
  f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
- f.manifest.delete('20261205000000_chatty_public_workspace');
  for(const name of serviceTemplateMigrations)f.manifest.delete(name);
+ f.manifest.delete('20261205000000_chatty_public_workspace');
+ f.manifest.delete(feeOnTopMigration);
  expect(f.manifest.size).toBe(79);
  expect(createHash('sha256').update(JSON.stringify([...f.manifest].sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex')).toBe(combined79Hash);
  if(applied===79)f.data.history=[...f.manifest].map(([migration_name,checksum])=>({migration_name,checksum:legacy&&migration_name==='20260812120000_community_roles_admin_portal'?'ee7511303caf5a0d051d224ff5003fa68bbc1d0112a1ccab50f658215e435389':checksum,finished_at:new Date()}));
@@ -216,7 +218,8 @@ it('pins release79 catalog generation to the already approved release72 PostgreS
 it.each([false,true])('checks the exact scoped catalog before and after the Chatty upgrade (applied=%s)',async applied=>{
  const f=await combinedReleaseFixture(79,false);
  f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
- for(const pending of serviceTemplateMigrations)f.manifest.delete(pending);
+ for(const name of serviceTemplateMigrations)f.manifest.delete(name);
+ f.manifest.delete(feeOnTopMigration);
  const name='20261205000000_chatty_public_workspace';
  if(applied)f.data.history.push({migration_name:name,checksum:f.manifest.get(name)!,finished_at:new Date()});
  expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:applied?80:79,pending:applied?0:1});
@@ -225,19 +228,56 @@ it.each([false,true])('checks the exact scoped catalog before and after the Chat
  await expect(verifyStripeBetaRelease(f)).rejects.toThrow('does not match');
 });
 
-it('requires an approved schema reference before the #122 migrations ship to a legacy history',async()=>{
- // With VERIFY_STRIPE_BETA_RELEASE=1, production needs an approved catalog reference for
- // the history including these migrations (as for Chatty release80) before #122 merges.
+it.each([false,true])('handles the #137 fee-on-top migration after the Chatty release (applied=%s)',async applied=>{
+ const f=await combinedReleaseFixture(79,false);
+ f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
+ for(const name of serviceTemplateMigrations)f.manifest.delete(name);
+ for(const name of ['20261205000000_chatty_public_workspace',...(applied?[feeOnTopMigration]:[])])f.data.history.push({migration_name:name,checksum:f.manifest.get(name)!,finished_at:new Date()});
+ expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:applied?81:80,pending:applied?0:1});
+});
+const fee81Hash='1eb3592768a5b52934721fc2b719bce918d63561dfdc1ebb34791439bfbddf14';
+async function fee81Fixture(){
  const f=await combinedReleaseFixture(79,true);
  f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
- for(const name of ['20261205000000_chatty_public_workspace',...serviceTemplateMigrations])f.data.history.push({migration_name:name,checksum:f.manifest.get(name)!,finished_at:new Date()});
- await expect(verifyStripeBetaRelease(f)).rejects.toThrow('No unique approved schema reference for legacy history');
+ for(const name of serviceTemplateMigrations)f.manifest.delete(name);
+ for(const name of ['20261205000000_chatty_public_workspace',feeOnTopMigration])f.data.history.push({migration_name:name,checksum:f.manifest.get(name)!,finished_at:new Date()});
+ f.collectCommunitySchema.mockResolvedValue(structuredClone(f.references.find((r:{historySha256:string})=>r.historySha256===fee81Hash)?.schema));
+ return f;
+}
+it('accepts the independently rehearsed release81 catalog for legacy history',async()=>{
+ const f=await fee81Fixture();
+ expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:81,pending:0});
+ expect(f.collectCommunitySchema).toHaveBeenCalledOnce();
 });
-it('accepts the #122 migrations as pending or applied for a non-legacy history',async()=>{
- for(const applied of [false,true]){
-  const f=await combinedReleaseFixture(79,false);
-  f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
-  for(const name of ['20261205000000_chatty_public_workspace',...(applied?serviceTemplateMigrations:[])])f.data.history.push({migration_name:name,checksum:f.manifest.get(name)!,finished_at:new Date()});
-  expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:applied?80+serviceTemplateMigrations.length:80,pending:applied?0:serviceTemplateMigrations.length});
+it.each(['missing','duplicate','drift'] as const)('rejects %s release81 reference or actual catalog',async kind=>{
+ const f=await fee81Fixture();const target=f.references.find((r:{historySha256:string})=>r.historySha256===fee81Hash);
+ if(kind==='missing')f.references=f.references.filter((r:{historySha256:string})=>r!==target);
+ if(kind==='duplicate')f.references.push(structuredClone(target));
+ if(kind==='drift')f.collectCommunitySchema.mockResolvedValue({...target.schema,sha256:'0'.repeat(64)});
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow(kind==='drift'?'does not match':'No unique approved schema reference');
+});
+
+async function serviceTemplateReleaseFixture(applied:boolean){
+ const f=await fee81Fixture();
+ f.manifest=await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname);
+ if(applied){
+  for(const name of serviceTemplateMigrations)f.data.history.push({migration_name:name,checksum:f.manifest.get(name)!,finished_at:new Date()});
+  const hash=createHash('sha256').update(JSON.stringify([...f.manifest].sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
+  f.collectCommunitySchema.mockResolvedValue(structuredClone(f.references.find((r:{historySha256:string})=>r.historySha256===hash)?.schema));
  }
+ return f;
+}
+it.each([false,true])('accepts reviewed template boundary before/after upgrade (applied=%s)',async applied=>{
+ const f=await serviceTemplateReleaseFixture(applied);
+ expect(await verifyStripeBetaRelease(f)).toEqual({skipped:false,applied:applied?81+serviceTemplateMigrations.length:81,pending:applied?0:serviceTemplateMigrations.length});
+ expect(f.collectCommunitySchema).toHaveBeenCalledOnce();
+});
+it.each(['missing','duplicate','drift'] as const)('rejects %s current template reference or actual catalog',async kind=>{
+ const f=await serviceTemplateReleaseFixture(true);
+ const hash=createHash('sha256').update(JSON.stringify([...f.manifest].sort(([a],[b])=>a<b?-1:a>b?1:0))).digest('hex');
+ const target=f.references.find((r:{historySha256:string})=>r.historySha256===hash);
+ if(kind==='missing')f.references=f.references.filter((r:{historySha256:string})=>r!==target);
+ if(kind==='duplicate')f.references.push(structuredClone(target));
+ if(kind==='drift')f.collectCommunitySchema.mockResolvedValue({...target.schema,sha256:'0'.repeat(64)});
+ await expect(verifyStripeBetaRelease(f)).rejects.toThrow(kind==='drift'?'does not match':'No unique approved schema reference');
 });

@@ -4,7 +4,7 @@ import { UserButton } from "@clerk/nextjs";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-import { BundleenAiWidget } from "@/components/ai/BundleenAiWidget";
+import { BundleenAiShell } from "@/components/ai/BundleenAiHost";
 import { BundleenCompanyIcon } from "@/components/brand/BundleenCompanyIcon";
 import { Icon } from "@/components/ui/Icon";
 
@@ -33,6 +33,7 @@ export function HoaManagerShell({
           <ManagerLink href="/app/hoa/dashboard#requests" icon="clipboard" label="Service requests" />
           <ManagerLink href="/app/hoa/dashboard#surveys" icon="bids" label="Monthly surveys" />
           <ManagerLink href="/app/hoa/amenities" icon="calendar" label="Amenities & spaces" />
+          <ManagerLink href="/app/hoa/announcement-kit" icon="clipboard" label="Resident announcement" />
           {/* Same cross-role support surface every other customer uses. */}
           <ManagerLink href="/app/support" icon="chat" label="Support" />
         </nav>
@@ -60,7 +61,7 @@ export function HoaManagerShell({
         <main className="mx-auto w-full max-w-6xl px-4 py-7 sm:px-6 lg:px-8">{children}</main>
       </div>
 
-      <BundleenAiWidget suggestions={HOA_AI_SUGGESTIONS} subtitle="Scoped to your assigned HOA" />
+      <BundleenAiShell suggestions={HOA_AI_SUGGESTIONS} subtitle="Scoped to your assigned HOA" />
     </div>
   );
 }

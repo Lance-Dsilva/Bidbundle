@@ -9,6 +9,7 @@ import { notifyPriceLadderUnlock } from "@/lib/server/price-ladder";
 
 import { providerVerificationSelect, providerVerificationState, type VerificationProfile } from "@/lib/provider-verification";
 
+import type { RequestFilter } from "@/lib/ai-navigation";
 import { randomUUID } from "node:crypto";
 
 import { Prisma } from "@/generated/prisma/client";
@@ -3027,7 +3028,10 @@ export async function createAgreementReview(
 
 /* ── Dashboards ──────────────────────────────────────────────────────────── */
 
-export async function getHoaManagerDashboard(userId: string): Promise<HoaManagerDashboard> {
+export async function getHoaManagerDashboard(
+  userId: string,
+  focus?: { communityId: string; requestId?: string; status?: RequestFilter },
+): Promise<HoaManagerDashboard> {
   const assignments = await db.communityStaffAssignment.findMany({
     where: {
       userId,
@@ -3107,7 +3111,24 @@ export async function getHoaManagerDashboard(userId: string): Promise<HoaManager
 
   const communities = [];
   for (const { community } of assignments) {
-    const requestIds = community.hoaRequests.map((request) => request.id);
+    // Keep older requests reachable when the assistant selects a record outside
+    // the dashboard's initial window. Scope the additional read to the assignment.
+    const requests = [...community.hoaRequests];
+    if (focus?.communityId === community.id && (focus.requestId || focus.status)) {
+      const extra = await db.hoaServiceRequest.findMany({
+        where: {
+          communityId: community.id,
+          ...(focus.requestId ? { id: focus.requestId } : {}),
+          status: focus.status === "open" ? { in: ["open_for_bids", "collecting_interest"] } : focus.status,
+        },
+        orderBy: { createdAt: "desc" },
+        take: 20,
+        include: requestInclude,
+      });
+      const existing = new Set(requests.map((row) => row.id));
+      requests.push(...extra.filter((row) => !existing.has(row.id)));
+    }
+    const requestIds = requests.map((request) => request.id);
     const bids = requestIds.length
       ? await db.serviceBid.findMany({
           where: {
@@ -3172,7 +3193,7 @@ export async function getHoaManagerDashboard(userId: string): Promise<HoaManager
         pendingInviteEmail: unit.invitations[0]?.email ?? null,
       })),
       invitations: community.invitations.map(serializeInvitation),
-      requests: community.hoaRequests.map((request) => serializeRequest(request, undefined, requestRatings.get(request.id))),
+      requests: requests.map((request) => serializeRequest(request, undefined, requestRatings.get(request.id))),
       bidsByRequest,
       agreements: community.serviceAgreements.map(serializeAgreement),
       occurrencesByAgreement,

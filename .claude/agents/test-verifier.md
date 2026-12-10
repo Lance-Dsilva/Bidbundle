@@ -1,6 +1,6 @@
 ---
 name: test-verifier
-description: Independently verifies an issue branch — runs typecheck, unit tests against the known baseline, the production compile and the preflight gate, and checks the new tests really fail without the fix. Use after implementing and before pushing.
+description: Independently verifies an issue branch — runs typecheck, the unit suite (zero failures allowed), the production compile and the preflight gate, and checks the new tests really fail without the fix. Use after implementing and before pushing.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---
@@ -19,7 +19,7 @@ Report:
 
 ```
 Preflight: PASS | FAIL (<which step>)
-Typecheck: ok/fail · Unit: <passed>/<total>, new failures: <list or none>, baseline: 4
+Typecheck: ok/fail · Unit: <passed>/<total>, failures: <list or none> (must be none)
 Build: ok/fail
 Tests fail without fix: yes/no per file
 Gaps: ...
