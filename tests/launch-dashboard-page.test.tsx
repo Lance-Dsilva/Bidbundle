@@ -12,12 +12,12 @@ vi.mock("@/lib/server/hoa", () => ({ isHoaManager: async () => false, HoaWorkflo
 vi.mock("next/link", () => ({ default: ({ children, href, ...props }: { children: ReactNode; href: string }) => <a href={href} {...props}>{children}</a> }));
 import AdminLaunchDashboardPage from "@/app/app/admin/launch/page";
 
-const request = (over: Record<string, unknown> = {}) => ({ id: "r1", category: "pool_care", minHomes: null, _count: { participations: 0 }, bids: [], agreement: null, ...over });
+const request = (over: Record<string, unknown> = {}) => ({ id: "r1", status: "open_for_bids", category: "pool_care", minHomes: null, _count: { participations: 0 }, bids: [], agreement: null, ...over });
 beforeEach(() => {
   state.session = "clerk-ops"; state.grant = "active";
   state.communities.mockReset().mockResolvedValue([
-    { id: "live", name: "Live Oaks", type: "hoa", hoaProfile: { onboardingStatus: "live" }, hoaRequests: [request({ id: "r-live", _count: { participations: 6 }, bids: [{ status: "accepted" }, { status: "submitted" }], agreement: { status: "active" } })] },
-    { id: "near", name: "Maple Ridge", type: "hoa", hoaProfile: { onboardingStatus: "residents_inviting" }, hoaRequests: [request({ _count: { participations: 2 }, bids: [{ status: "submitted" }, { status: "submitted" }] })] },
+    { id: "live", name: "Live Oaks", type: "hoa", hoaProfile: { onboardingStatus: "live" }, hoaRequests: [request({ id: "r-live", status: "in_progress", _count: { participations: 6 }, bids: [{ status: "accepted" }, { status: "rejected" }], agreement: { status: "active" } })] },
+    { id: "near", name: "Maple Ridge", type: "hoa", hoaProfile: { onboardingStatus: "residents_inviting" }, hoaRequests: [request({ minHomes: 3, _count: { participations: 2 }, bids: [{ status: "submitted" }, { status: "submitted" }] })] },
     { id: "hood", name: "Cedar Hood", type: "neighborhood", hoaProfile: null, hoaRequests: [] },
   ]);
 });
@@ -43,6 +43,7 @@ describe("admin launch dashboard page (#134)", () => {
     expect(query.select.hoaRequests.where.status.in).not.toContain("draft");
     expect(query.select.hoaRequests.where.status.in).not.toContain("cancelled");
     expect(query.select.hoaRequests.select._count.select.participations).toEqual({ where: { response: "joined" } });
+    expect(query.select.hoaRequests.select.bids.where).toEqual({ status: { notIn: ["draft", "withdrawn"] } });
   });
 
   it("requires a live admin grant before reading communities", async () => {

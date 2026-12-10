@@ -8,10 +8,10 @@
 |---|---|
 | Announcement | HOA onboarding status. `residents_inviting` or `live` shows "Residents invited"; earlier stages show "Not sent". Neighborhoods have no HOA announcement. No announcement approval or send date is stored yet (#124's kit doesn't store one either). |
 | Interested | Shows "Not tracked yet" until per-service resident interest exists (#127). |
-| Joined / needed | Joined participations on each request whose status is `collecting_interest` through `in_progress`. Needed is the request's `minHomes`, or `MIN_GROUP_HOMES` (3) when unset. |
-| Provider quotes | Bids with status `submitted` or `accepted`. "Chosen" means the request has an agreement or an accepted bid. |
+| Joined / needed | Joined participations on each request whose status is `collecting_interest` through `in_progress`. Needed is the request's `minHomes`, or 1 when unset (opening bidding needs at least one joined home). |
+| Provider quotes | Every bid except `draft` and `withdrawn`. Awarding marks the other quotes `rejected`, and they still count as received. "Chosen" means the request has an agreement or an accepted bid. |
 | Status | Active if any agreement is `active`; Gathering if any request is open; otherwise Not started. |
-| Next step | Open a service request → Send announcement → Get N more quotes (target `TARGET_QUOTES` = 3) → Choose a quote → Find N more homes → Start service. Taken from the community's service closest to starting. |
+| Next step | Open a service request → Send announcement. After that it follows the request status of the community's service closest to starting: enrolling = Find N more homes / Open bidding; open for bids = Get N more quotes (target `TARGET_QUOTES` = 3) / Choose a quote; bidding closed = Choose a quote / No quotes: review request; awarded = Start service. Quotes are only requested while bidding is open. |
 
 Sort order: Gathering (fewest homes still needed first), then Not started, then Active. Ties go to more homes joined, then name. The page reads at most 200 communities and says when it has cut the list short.
 
