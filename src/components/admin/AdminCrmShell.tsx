@@ -107,6 +107,12 @@ const overviewItems: NavItem[] = [
     icon: "home",
     match: (pathname) => pathname === "/app/admin/dashboard",
   },
+  {
+    label: "Launch dashboard",
+    href: "/app/admin/launch",
+    icon: "play",
+    match: (pathname) => pathname.startsWith("/app/admin/launch"),
+  },
 ];
 
 const governanceItems: NavItem[] = [
