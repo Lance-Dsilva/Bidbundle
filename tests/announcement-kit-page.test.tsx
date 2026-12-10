@@ -78,3 +78,10 @@ describe("AnnouncementKit", () => {
     if (reason === "no_share") expect(screen.getByRole("status")).toHaveTextContent(/share a service request/i);
   });
 });
+
+  it("explains a missing selected-service share without presenting sendable content", () => {
+    render(<AnnouncementKit result={{ status: "not_ready", reason: "no_service_share", communityName: "Oak Ridge", serviceKey: "pool_care", serviceName: "Weekly pool care" }} />);
+    expect(screen.getByRole("status")).toHaveTextContent("is not currently sharing Weekly pool care");
+    expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Copy/ })).not.toBeInTheDocument();
+  });

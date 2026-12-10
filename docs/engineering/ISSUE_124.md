@@ -50,3 +50,5 @@ Residents land on the community public page `/c/<communityToken>`. The choice li
 - Dropped "the association does not share your contact details": HOA invitations use resident emails. The board packet's sample announcement still has that sentence and needs the same legal review.
 - "Terms are shared before you commit" became "You review the details and maximum price before you join", which is what enrollment shows today.
 - The schedule label falls back gracefully for a cadence the kit doesn't know yet, and labels `resident_choice` ("You choose how often") ahead of the gardener template (#155), so merging #155 does not break the type check.
+
+Manager review correction: readiness also requires a currently visible shared optional request matching the selected service category, using the public community page status filters and first 100 request limit. A retained community token or a different service alone does not produce a sendable kit. No flags, writes or schema changes. Approval-date recording remains outstanding.

@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   community: { findFirst: vi.fn(), findUnique: vi.fn() },
   staff: { findFirst: vi.fn() },
+  requests: { findMany: vi.fn() },
   publicShare: { upsert: vi.fn(), create: vi.fn() },
 }));
 vi.mock("@/lib/server/db", () => ({
-  db: { community: mocks.community, communityStaffAssignment: mocks.staff, communityPublicShare: mocks.publicShare },
+  db: { hoaServiceRequest: mocks.requests, community: mocks.community, communityStaffAssignment: mocks.staff, communityPublicShare: mocks.publicShare },
 }));
 
 import type { SessionUser } from "@/lib/server/auth";
@@ -33,6 +34,7 @@ beforeEach(() => {
   mocks.community.findFirst.mockImplementation(async ({ where }) =>
     ["A", "B"].includes(where.id) && where.type === "hoa" && where.status === "active" ? { id: where.id, name: `Community ${where.id}`, hoaProfile: null } : null);
   mocks.community.findUnique.mockResolvedValue({ name: "Community A", hoaProfile: { displayName: "Oak Ridge Estates" }, publicShare: { token } });
+  mocks.requests.findMany.mockResolvedValue([{ category: "pool_care" }]);
   staffTable([
     { userId: "manager_a", communityId: "A", role: "hoa_manager", status: "active" },
     { userId: "team_a", communityId: "A", role: "hoa_team", status: "active" },
@@ -78,6 +80,23 @@ describe("getAnnouncementKit content", () => {
     expect(kit.qrSvg).toMatch(/^<svg[\s\S]*<\/svg>\s*$/);
     expect(mocks.publicShare.upsert).not.toHaveBeenCalled();
     expect(mocks.publicShare.create).not.toHaveBeenCalled();
+  });
+
+  it.each([{ requests: [] }, { requests: [{ category: "lawn" }] }])("withholds links when no visible request matches the selected service: %j", async ({ requests }) => {
+    mocks.requests.findMany.mockResolvedValue(requests);
+    const kit = await getAnnouncementKit(user(), "A", "pool_care");
+    expect(kit).toMatchObject({ status: "not_ready", reason: "no_service_share" });
+    expect(kit).not.toHaveProperty("signUpUrl");
+    expect(kit).not.toHaveProperty("qrSvg");
+    expect(mocks.requests.findMany).toHaveBeenCalledWith({
+      where: { communityId: "A", kind: "optional_group", status: { in: ["collecting_interest", "open_for_bids", "bidding_closed", "awarded", "scheduled", "in_progress"] }, publicShare: { enabled: true } },
+      select: { category: true }, orderBy: { createdAt: "desc" }, take: 100,
+    });
+  });
+
+  it("recognizes a public request's historical service alias", async () => {
+    mocks.requests.findMany.mockResolvedValue([{ category: "pool_cleaning" }]);
+    expect((await getAnnouncementKit(user(), "A", "pool_care")).status).toBe("ready");
   });
 
   it("falls back to the community name when there is no display name", async () => {

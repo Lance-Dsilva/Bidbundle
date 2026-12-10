@@ -57,7 +57,7 @@ export type AnnouncementKitContent = {
 /** What the manager page renders: a ready kit, or why it cannot be sent yet. */
 export type AnnouncementKitResult =
   | { status: "ready"; communityName: string; serviceKey: string; serviceName: string; signUpUrl: string; qrSvg: string; kit: AnnouncementKitContent }
-  | { status: "not_ready"; reason: "sharing_off" | "no_share"; communityName: string; serviceKey: string; serviceName: string };
+  | { status: "not_ready"; reason: "sharing_off" | "no_share" | "no_service_share"; communityName: string; serviceKey: string; serviceName: string };
 
 function cleanCommunityName(value: string): string {
   // Brackets are how the sample announcement marks placeholders; a real name

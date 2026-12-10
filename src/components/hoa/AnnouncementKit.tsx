@@ -33,6 +33,11 @@ export function AnnouncementKit({ result }: Readonly<{ result: AnnouncementKitRe
             {result.communityName} does not have a community sign-up page yet. Share a service request from Service requests first;
             that creates the page, and this kit then fills in its link and QR code.
           </p>
+        ) : result.reason === "no_service_share" ? (
+          <p className="mt-2">
+            {result.communityName} is not currently sharing {result.serviceName}. Enable sharing for an active optional request
+            for this service before sending an announcement.
+          </p>
         ) : (
           <p className="mt-2">
             Community sign-up pages are not turned on yet, so there is no link or QR code to give residents. Contact Bundleen support
