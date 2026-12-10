@@ -616,7 +616,7 @@ export function HoaOnboardingPanel({ communityId }: { communityId: string }) {
 
         <div className="mt-4 rounded-lg p-3" style={{ background: "var(--canvas)" }}>
           <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--muted)" }}>
-            CSV import (address,unit,locality,region,postalCode or label,addressLine1,…)
+            CSV import (address,unit,locality,region,postalCode or label,addressLine1,locality,region,postalCode)
           </p>
           <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
             Addresses only, no resident names. Homes with their own address are located automatically;
