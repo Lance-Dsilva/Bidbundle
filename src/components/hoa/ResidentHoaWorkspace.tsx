@@ -7,7 +7,7 @@ import { VendorReferralForm } from "@/components/vendors/VendorReferralForm";
 import { PriceLadder } from "@/components/ui/PriceLadder";
 import { ServiceQualityReport } from "@/components/hoa/ServiceQualityReport";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { BidPrice } from "@/components/ui/BidPrice";
 import { VerifiedProviderBadge } from "@/components/ui/VerifiedProviderBadge";
@@ -20,6 +20,8 @@ import { ServiceEnrollmentCard } from "@/components/hoa/ServiceEnrollmentCard";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 import { POOL_TIER_LABELS, isPoolTier, type PoolTier } from "@/lib/pool-bid-template";
 import type { HoaRequestSummary } from "@/lib/hoa-types";
+import { groupResidentServices, homesSignedUpLabel } from "@/lib/resident-services";
+import { ComingSoonServices } from "@/components/homeowner/ComingSoonServices";
 
 async function post(path: string, body: unknown) {
   const response = await fetch(path, {
@@ -134,13 +136,11 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
             </>
           ) : null}
 
-          {/* ── Requests ──────────────────────────────────────────────── */}
-          <h3 className="mt-6 text-sm font-bold text-[var(--ink-900)]">Community service requests</h3>
-          {community.requests.length === 0 ? (
-            <Empty text="Your HOA manager has not opened a service request yet." />
-          ) : (
-            <div className="mt-3 space-y-3">
-              {community.requests.map((request) => {
+          {/* ── Services in this HOA (#126) ───────────────────────────── */}
+          <h3 className="mt-6 text-sm font-bold text-[var(--ink-900)]">Services in {community.name}</h3>
+          {(() => {
+            const groups = groupResidentServices(community.requests, community.agreements);
+            const renderRequest = (request: HoaRequestSummary) => {
                 const bids = community.bidsByRequest[request.id] ?? [];
                 const winner = bids.find((bid) => bid.status === "accepted");
                 const joinOpen =
@@ -156,6 +156,7 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
                           {serviceCategoryLabel(request.category)}
                         </p>
                         <h4 className="mt-1 text-sm font-semibold text-[var(--ink-900)]">{request.title}</h4>
+                        {request.kind === "optional_group" ? <p className="mt-1 text-xs font-semibold text-[var(--ink-700)]">{homesSignedUpLabel(request)}</p> : null}
                       </div>
                       <span className="rounded-full bg-[var(--teal-50)] px-2 py-1 text-[10px] font-bold uppercase text-[var(--teal-800)]">
                         {REQUEST_STATUS_LABEL[request.status] ?? request.status}
@@ -224,9 +225,22 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
                     {request.poolTemplate ? <PoolBidComparison template={request.poolTemplate} tierCounts={request.tierCounts} viewerPoolTier={request.viewerPoolTier} bids={bids} /> : bids.length > 0 ? <BidList bids={bids} winner={winner} /> : null}
                   </article>
                 );
-              })}
-            </div>
-          )}
+            };
+            return (
+              <>
+                <ServiceGroup title="Active" note="Running now in your community." empty="No service is running here yet." requests={groups.active} render={renderRequest} />
+                <ServiceGroup title="Gathering" note="Homes are signing up. A service starts once enough homes join and the HOA chooses a provider." empty="Nothing is gathering homes right now." requests={groups.gathering} render={renderRequest} />
+                <h4 className="mt-5 text-xs font-bold uppercase tracking-wide text-[var(--muted)]">Coming soon</h4>
+                <ComingSoonServices embedded excludeKeys={groups.offeredServiceKeys} />
+                {groups.past.length > 0 ? (
+                  <details className="mt-5">
+                    <summary className="cursor-pointer text-xs font-bold uppercase tracking-wide text-[var(--muted)]">Past requests ({groups.past.length})</summary>
+                    <div className="mt-3 space-y-3">{groups.past.map(renderRequest)}</div>
+                  </details>
+                ) : null}
+              </>
+            );
+          })()}
 
           {/* ── Surveys ───────────────────────────────────────────────── */}
           <h3 className="mt-7 text-sm font-bold text-[var(--ink-900)]">Monthly resident surveys</h3>
@@ -424,6 +438,20 @@ export function ResidentVisitCard({
         )
       ) : null}
     </article>
+  );
+}
+
+function ServiceGroup({ title, note, empty, requests, render }: { title: string; note: string; empty: string; requests: HoaRequestSummary[]; render: (request: HoaRequestSummary) => ReactNode }) {
+  return (
+    <section aria-label={title}>
+      <h4 className="mt-5 text-xs font-bold uppercase tracking-wide text-[var(--muted)]">{title}</h4>
+      {requests.length === 0 ? <Empty text={empty} /> : (
+        <>
+          <p className="mt-1 text-xs text-[var(--muted)]">{note}</p>
+          <div className="mt-3 space-y-3">{requests.map(render)}</div>
+        </>
+      )}
+    </section>
   );
 }
 

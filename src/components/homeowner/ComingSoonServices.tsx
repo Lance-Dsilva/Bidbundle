@@ -10,7 +10,7 @@ type Service = { key: string; name: string; interested: boolean };
  * Coming-soon services on the resident dashboard (#127). "I'm interested" is
  * recorded against the resident's home and community; they can take it back.
  */
-export function ComingSoonServices() {
+export function ComingSoonServices({ embedded = false, excludeKeys = [] }: { embedded?: boolean; excludeKeys?: readonly string[] } = {}) {
   const [services, setServices] = useState<Service[] | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +23,8 @@ export function ComingSoonServices() {
     return () => { active = false; };
   }, []);
 
-  if (!services || services.length === 0) return null;
+  const shown = services?.filter((service) => !excludeKeys.includes(service.key)) ?? null;
+  if (!shown || shown.length === 0) return embedded && shown ? <p className="mt-2 text-xs text-[var(--muted)]">Nothing else is coming soon yet.</p> : null;
 
   const toggle = async (service: Service) => {
     setBusyKey(service.key);
@@ -42,16 +43,14 @@ export function ComingSoonServices() {
     }
   };
 
-  return (
-    <>
-      <div className="bb-section-label">Coming soon</div>
-      <article className="bb-card bb-card-pad">
+  const list = (
+      <div>
         <p style={{ margin: "0 0 12px", color: "var(--muted)", fontSize: 13 }}>
           Tell us what you want next. We&apos;ll let you know once when it launches for your home.
         </p>
         {error ? <p role="alert" style={{ color: "#b42318", fontSize: 13 }}>{error}</p> : null}
         <ul style={{ listStyle: "none", margin: 0, padding: 0, display: "grid", gap: 8 }}>
-          {services.map((service) => (
+          {shown.map((service) => (
             <li key={service.key} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
               <strong style={{ fontSize: 14, color: "var(--ink-900)" }}>{service.name}</strong>
               <button
@@ -67,7 +66,14 @@ export function ComingSoonServices() {
             </li>
           ))}
         </ul>
-      </article>
+      </div>
+  );
+  // Inside "Services in [HOA name]" (#126) the section heading comes from the page.
+  if (embedded) return <div className="mt-2">{list}</div>;
+  return (
+    <>
+      <div className="bb-section-label">Coming soon</div>
+      <article className="bb-card bb-card-pad">{list}</article>
     </>
   );
 }
