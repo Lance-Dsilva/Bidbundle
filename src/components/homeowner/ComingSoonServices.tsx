@@ -14,16 +14,18 @@ export function ComingSoonServices({ embedded = false, excludeKeys = [] }: { emb
   const [services, setServices] = useState<Service[] | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
     apiFetch<{ services: Service[] }>("/homeowner/service-interest", { cache: "no-store" })
       .then((result) => { if (active) setServices(result.services); })
-      .catch(() => { if (active) setServices([]); });
+      .catch(() => { if (active) { setLoadFailed(true); setServices([]); } });
     return () => { active = false; };
   }, []);
 
   const shown = services?.filter((service) => !excludeKeys.includes(service.key)) ?? null;
+  if (embedded && loadFailed) return <p className="mt-2 text-xs text-[var(--muted)]">Coming-soon services could not be loaded. Refresh to try again.</p>;
   if (!shown || shown.length === 0) return embedded && shown ? <p className="mt-2 text-xs text-[var(--muted)]">Nothing else is coming soon yet.</p> : null;
 
   const toggle = async (service: Service) => {

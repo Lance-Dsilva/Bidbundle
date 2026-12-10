@@ -52,6 +52,7 @@ describe("groupResidentServices (#126)", () => {
     expect(homesSignedUpLabel({ joinedCount: 2, minHomes: 3 })).toBe("2 of 3 homes signed up");
     expect(homesSignedUpLabel({ joinedCount: 1, minHomes: null })).toBe("1 home signed up");
     expect(homesSignedUpLabel({ joinedCount: 0, minHomes: null })).toBe("0 homes signed up");
+    expect(homesSignedUpLabel({ joinedCount: 1, minHomes: 1 })).toBe("1 of 1 home signed up");
   });
 });
 
@@ -100,5 +101,22 @@ describe("Services in [HOA name] on the resident community page (#126)", () => {
     expect(past).not.toHaveAttribute("open");
     expect(within(past).getByText("Old cleanup")).toBeInTheDocument();
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  });
+
+  it("shows Coming soon once for a resident in two HOAs, since interest is per account", async () => {
+    render(<ResidentHoaWorkspace hub={{ communities: [
+      { id: "a", name: "Willow Terrace", unitId: "u", unitLabel: "12", requests: [], bidsByRequest: {}, agreements: [], myVisits: [], surveys: [] },
+      { id: "b", name: "Cedar Court", unitId: "v", unitLabel: "3", requests: [], bidsByRequest: {}, agreements: [], myVisits: [], surveys: [] },
+    ] }} />);
+    expect(await screen.findByText("Pet waste removal")).toBeInTheDocument();
+    expect(screen.getAllByRole("region", { name: "Coming soon" })).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("says Coming soon could not load instead of claiming nothing is coming", async () => {
+    fetchMock.mockReset().mockRejectedValue(new Error("offline"));
+    show([]);
+    expect(await screen.findByText(/could not be loaded/)).toBeInTheDocument();
+    expect(screen.queryByText("Nothing else is coming soon yet.")).not.toBeInTheDocument();
   });
 });

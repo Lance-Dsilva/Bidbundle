@@ -12,6 +12,18 @@ Part of #126. Replaces the single "Community service requests" list on
 | Coming soon | Coming-soon catalog services (#127 `ComingSoonServices`) except any service that already has an Active or Gathering request here, matched by `serviceTemplateKey`, else `category` | Name and "I'm interested" |
 | Past requests | Everything else (`completed`, `cancelled`, `failed`), collapsed | The existing card |
 
+Coming soon shows once, under the first community, because "I'm interested"
+is saved per account. If the list cannot load, it says so instead of claiming
+nothing is coming.
+
+Known limits:
+- Only `pest_control` has both a coming-soon catalog key and a request
+  category today, so it is the only service that can be hidden as a duplicate.
+  Template keys added later (#121) match automatically.
+- The resident hub loads the newest 10 agreements per community
+  (`src/lib/server/hoa-market.ts`). An `awarded` request whose active agreement
+  is older than those 10 would show under Gathering.
+
 Inside each group, services the resident joined come first, then the newest.
 Join, decline, pool tier, enrollment, bids and the referral form work exactly
 as before: the card is the same component code, only moved.

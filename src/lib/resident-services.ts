@@ -49,6 +49,6 @@ export function groupResidentServices(requests: HoaRequestSummary[], agreements:
 
 /** "2 of 3 homes signed up" when the request sets a minimum, else "2 homes signed up". */
 export function homesSignedUpLabel(request: Pick<HoaRequestSummary, "joinedCount" | "minHomes">): string {
-  const homes = `${request.joinedCount} ${request.joinedCount === 1 ? "home" : "homes"}`;
-  return request.minHomes ? `${request.joinedCount} of ${request.minHomes} homes signed up` : `${homes} signed up`;
+  if (request.minHomes) return `${request.joinedCount} of ${request.minHomes} ${request.minHomes === 1 ? "home" : "homes"} signed up`;
+  return `${request.joinedCount} ${request.joinedCount === 1 ? "home" : "homes"} signed up`;
 }
