@@ -3,12 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PRICE_UNIT_LABELS } from "@/lib/service-templates/display";
 import { MIN_GROUP_HOMES } from "@/lib/service-templates/schema";
-import type { ResidentQuote } from "@/lib/service-templates/resident-quote";
+import type { ResidentQuote, TierQuote } from "@/lib/service-templates/resident-quote";
 
 /** Mirrors ServiceEnrollmentView from the server module (dates arrive as strings). */
 export type ServiceEnrollmentClientView = {
   requestId: string;
-  questions: Array<{ key: string; label: string; answers: Array<{ key: string; label: string }> }>;
+  questions: Array<{ key: string; label: string; kind: "home_detail" | "service_detail"; answers: Array<{ key: string; label: string }> }>;
   homesJoined: number;
   joined: boolean;
   joinedByYou: boolean;
@@ -16,6 +16,8 @@ export type ServiceEnrollmentClientView = {
   answers: Record<string, string> | null;
   quote: ResidentQuote;
   quotedAnswers: Record<string, string>;
+  tiers: TierQuote[];
+  savedHomeDetails: Record<string, string>;
 };
 
 function money(cents: number): string {
@@ -57,7 +59,8 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
     try {
       const next = await call(path, "GET");
       setView(next);
-      setAnswers(next.answers ?? {});
+      // Start from the home's saved details (#118); service details are asked each time.
+      setAnswers(next.answers ?? { ...next.savedHomeDetails });
       setError(null);
     } catch (caught) {
       setError((caught as Error).message);
@@ -138,8 +141,11 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
         {view.homesJoined === 1 ? "1 home has" : `${view.homesJoined} homes have`} joined so far.
       </p>
 
-      {view.questions.map((question) => (
-        <fieldset key={question.key} className="mt-3" disabled={view.joined || busy}>
+      {view.questions.map((question) => {
+        const savedNote = !view.joined && question.kind === "home_detail" && answers[question.key] !== undefined && answers[question.key] === view.savedHomeDetails[question.key];
+        const noteId = `${requestId}-${question.key}-saved`;
+        return (
+        <fieldset key={question.key} className="mt-3" disabled={view.joined || busy} aria-describedby={savedNote ? noteId : undefined}>
           <legend className="text-xs font-semibold text-[var(--ink-900)]">{question.label}</legend>
           <div className="mt-1 flex flex-wrap gap-3">
             {question.answers.map((answer) => (
@@ -155,8 +161,10 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
               </label>
             ))}
           </div>
+          {savedNote ? <p id={noteId} className="text-xs text-[var(--muted)]">Saved for your home.</p> : null}
         </fieldset>
-      ))}
+        );
+      })}
 
       <div className="mt-3" aria-live="polite">
         {priced ? (
@@ -164,12 +172,30 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
             <p className="text-sm font-bold text-[var(--ink-900)]">
               {money(current.totalCents)} <span className="text-xs font-normal text-[var(--muted)]">{unit}, all-in</span>
             </p>
-            <p className="text-xs text-[var(--muted)]">
-              Provider {money(current.providerCents)} + Bundleen fee {money(current.feeCents)}. Price for a group of {current.homeCount} {current.homeCount === 1 ? "home" : "homes"} ({current.tierLabel}).
+            <ul role="list" aria-label="Price breakdown" className="mt-1 space-y-0.5 text-xs text-[var(--muted)]">
+              {current.lines.map((line) => (
+                <li key={`${line.kind}-${line.label}`} className="flex justify-between gap-3">
+                  <span>{line.label}</span>
+                  <span>{line.kind === "tier" ? "" : "+ "}{money(line.cents)}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs text-[var(--muted)]">
+              Price for a group of {current.homeCount} {current.homeCount === 1 ? "home" : "homes"} ({current.tierLabel}). No other fees.
             </p>
             {current.homeCount < MIN_GROUP_HOMES ? (
               <p className="text-xs text-[var(--muted)]">Service starts now at the {current.tierLabel} price.</p>
             ) : null}
+            <p className="mt-2 text-xs font-semibold text-[var(--ink-900)]">Your price at each group size</p>
+            <ol role="list" aria-label="Your price at each group size" className="text-xs text-[var(--muted)]">
+              {view.tiers.map((tier) => (
+                <li key={tier.tierKey} aria-current={tier.tierKey === current.tierKey ? "true" : undefined}
+                  className={`flex justify-between gap-3 ${tier.tierKey === current.tierKey ? "font-semibold text-[var(--ink-900)]" : ""}`}>
+                  <span>{tier.tierLabel}{tier.tierKey === current.tierKey ? " (now)" : ""}</span>
+                  <span>{money(tier.totalCents)}</span>
+                </li>
+              ))}
+            </ol>
             <p className="text-xs text-[var(--muted)]">Your price changes if the group moves to another size band.</p>
           </>
         ) : answered ? (
@@ -180,6 +206,9 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
       </div>
 
       <p className="mt-2 text-xs font-semibold text-[var(--teal-800)]">Nothing is charged now. You can leave any time.</p>
+      {!view.joined && view.questions.some((question) => question.kind === "home_detail") ? (
+        <p className="text-xs text-[var(--muted)]">Home details you join with are saved for your home, so other services can use them.</p>
+      ) : null}
 
       <div className="mt-3 flex flex-wrap gap-2">
         {view.joined && !view.joinedByYou ? (

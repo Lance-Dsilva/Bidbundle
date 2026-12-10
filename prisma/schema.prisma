@@ -466,6 +466,7 @@ model User {
   boardComments BoardDiscussionMessage[]
   boardAuditEvents BoardAuditEvent[]
   templateEnrollments ServiceTemplateEnrollment[] @relation("ServiceTemplateEnrollmentPayer")
+  editedHomeDetails CommunityUnitHomeDetail[] @relation("CommunityUnitHomeDetailEditor")
 }
 
 /// Email allow-list for the private Bundleen operations portal.
@@ -678,6 +679,7 @@ model CommunityUnit {
   @@unique([communityId, label])
   @@index([communityId, occupancyStatus])
   @@index([communityId, addressVerificationStatus])
+  homeDetails         CommunityUnitHomeDetail[]
   templateEnrollments ServiceTemplateEnrollment[]
 }
 
@@ -1046,9 +1048,26 @@ model ServiceTemplateEnrollment {
   status       String              @default("active")
   joinedAt     DateTime            @default(now())
   cancelledAt  DateTime?
+  /// Fee settings the price was quoted with (#118), so a bill repeats the exact calculation.
+  feeBps       Int?
+  feeMinCents  Int?
 
   @@index([agreementId, status])
   @@index([payerUserId, status])
+}
+
+/// A detail about a home (pool size, spa, lot size, stories) reused by every service that asks it (#118).
+/// Only the shared HOME_DETAILS keys are allowed (CHECK in the migration).
+model CommunityUnitHomeDetail {
+  unitId          String
+  unit            CommunityUnit @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  detailKey       String
+  answerKey       String
+  updatedByUserId String?
+  updatedBy       User?         @relation("CommunityUnitHomeDetailEditor", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+  updatedAt       DateTime      @default(now()) @updatedAt
+
+  @@id([unitId, detailKey])
 }
 
 model ServiceBidRevision {

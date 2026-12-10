@@ -108,36 +108,46 @@ INSERT INTO "ServiceAgreement"("id","requestId","bidId","communityId","providerU
 INSERT INTO "ServiceAgreementRateCard"("agreementId","bidId","bidVersion","serviceKey","templateHash","templateSnapshot","rateCard") SELECT 'a7','b7',1,'pool_care',:hash2,:'snap2'::jsonb,"rateCard" FROM "ServiceBidRateCard" WHERE "id"='c7x';
 COMMIT;
 
-\set join 'INSERT INTO "ServiceTemplateEnrollment"("id","agreementId","requestId","communityId","unitId","membershipId","payerUserId","answers","templateHash") VALUES '
-SELECT expect_ok('resident joins with valid answers', format(:'join' || $q$('e1','a7','r7','hoa','u1','m1','res1','{"pool_size":"large","spa":"no"}',%L)$q$, :hash2));
-SELECT expect_err('same home joins twice', format(:'join' || $q$('e2','a7','r7','hoa','u1','m1','res1','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'one_active_per_home');
-SELECT expect_err('missing answer', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard"}',%L)$q$, :hash2), 'valid answers');
-SELECT expect_err('unknown answer', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"olympic","spa":"no"}',%L)$q$, :hash2), 'valid answers');
-SELECT expect_err('extra answer', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no","heater":"yes"}',%L)$q$, :hash2), 'valid answers');
-SELECT expect_err('another template version', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no"}',%L)$q$, repeat('e',64)), 'valid answers');
-SELECT expect_err('someone else''s home', format(:'join' || $q$('e3','a7','r7','hoa','u1','m2','res2','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'valid answers');
-SELECT expect_err('a non-member paying', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res1','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'valid answers');
-SELECT expect_err('a cancelled membership', format($q$UPDATE "CommunityMembership" SET "status"='removed' WHERE "id"='m2'; $q$ || :'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'valid answers');
+\set join 'INSERT INTO "ServiceTemplateEnrollment"("id","agreementId","requestId","communityId","unitId","membershipId","payerUserId","answers","templateHash","feeBps","feeMinCents") VALUES '
+SELECT expect_ok('resident joins with valid answers', format(:'join' || $q$('e1','a7','r7','hoa','u1','m1','res1','{"pool_size":"large","spa":"no"}',%L,1000,200)$q$, :hash2));
+SELECT expect_err('same home joins twice', format(:'join' || $q$('e2','a7','r7','hoa','u1','m1','res1','{"pool_size":"standard","spa":"no"}',%L,1000,200)$q$, :hash2), 'one_active_per_home');
+SELECT expect_err('missing answer', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard"}',%L,1000,200)$q$, :hash2), 'valid answers');
+SELECT expect_err('unknown answer', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"olympic","spa":"no"}',%L,1000,200)$q$, :hash2), 'valid answers');
+SELECT expect_err('extra answer', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no","heater":"yes"}',%L,1000,200)$q$, :hash2), 'valid answers');
+SELECT expect_err('another template version', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no"}',%L,1000,200)$q$, repeat('e',64)), 'valid answers');
+SELECT expect_err('someone else''s home', format(:'join' || $q$('e3','a7','r7','hoa','u1','m2','res2','{"pool_size":"standard","spa":"no"}',%L,1000,200)$q$, :hash2), 'valid answers');
+SELECT expect_err('a non-member paying', format(:'join' || $q$('e3','a7','r7','hoa','u2','m2','res1','{"pool_size":"standard","spa":"no"}',%L,1000,200)$q$, :hash2), 'valid answers');
+SELECT expect_err('a cancelled membership', format($q$UPDATE "CommunityMembership" SET "status"='removed' WHERE "id"='m2'; $q$ || :'join' || $q$('e3','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no"}',%L,1000,200)$q$, :hash2), 'valid answers');
 SELECT expect_err('answers change after joining', $q$UPDATE "ServiceTemplateEnrollment" SET "answers"='{"pool_size":"standard","spa":"no"}' WHERE "id"='e1'$q$, 'only be cancelled');
 SELECT expect_err('enrollments are never deleted', $q$DELETE FROM "ServiceTemplateEnrollment" WHERE "id"='e1'$q$, 'never deleted');
 SELECT expect_err('cancel without a time', $q$UPDATE "ServiceTemplateEnrollment" SET "status"='cancelled' WHERE "id"='e1'$q$, 'only be cancelled');
 SELECT expect_ok('resident cancels any time', $q$UPDATE "ServiceTemplateEnrollment" SET "status"='cancelled',"cancelledAt"=now() WHERE "id"='e1'$q$);
 SELECT expect_err('cancelled stays cancelled', $q$UPDATE "ServiceTemplateEnrollment" SET "status"='active',"cancelledAt"=NULL WHERE "id"='e1'$q$, 'only be cancelled');
-SELECT expect_ok('the home can join again after cancelling', format(:'join' || $q$('e4','a7','r7','hoa','u1','m1','res1','{"pool_size":"standard","spa":"yes"}',%L)$q$, :hash2));
+SELECT expect_ok('the home can join again after cancelling', format(:'join' || $q$('e4','a7','r7','hoa','u1','m1','res1','{"pool_size":"standard","spa":"yes"}',%L,1000,200)$q$, :hash2));
 -- A whole-job agreement on a normal request (created with its own award rules in one transaction).
 BEGIN;
 UPDATE "HoaServiceRequest" SET "awardedAt"=now() WHERE "id"='rv';
 INSERT INTO "ServiceAgreement"("id","requestId","bidId","communityId","providerUserId","awardedByUserId","amountCents","pricingBasis","scope","lockedHomeCount","updatedAt") VALUES ('aw','rv','bw','hoa','prov','mgr',50000,'total','s',1,now());
 COMMIT;
-SELECT expect_err('joining a whole-job agreement', format(:'join' || $q$('e5','aw','rv','hoa','u1','m1','res1','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'valid answers');
+SELECT expect_err('joining a whole-job agreement', format(:'join' || $q$('e5','aw','rv','hoa','u1','m1','res1','{"pool_size":"standard","spa":"no"}',%L,1000,200)$q$, :hash2), 'valid answers');
 -- Review follow-ups: a resident who leaves the HOA or moves home stops being enrolled.
 SELECT expect_ok('removing a membership cancels its enrollment', $q$UPDATE "CommunityMembership" SET "status"='removed' WHERE "id"='m1'$q$);
 SELECT expect_ok('the removed resident''s enrollment is cancelled with a time', $q$DO $d$ BEGIN
   IF EXISTS (SELECT 1 FROM "ServiceTemplateEnrollment" WHERE "membershipId"='m1' AND ("status"<>'cancelled' OR "cancelledAt" IS NULL)) THEN RAISE EXCEPTION 'still active'; END IF;
 END $d$$q$);
-SELECT expect_ok('restored resident joins again', format($q$UPDATE "CommunityMembership" SET "status"='active' WHERE "id"='m1'; $q$ || :'join' || $q$('e6','a7','r7','hoa','u1','m1','res1','{"pool_size":"large","spa":"yes"}',%L)$q$, :hash2));
+SELECT expect_ok('restored resident joins again', format($q$UPDATE "CommunityMembership" SET "status"='active' WHERE "id"='m1'; $q$ || :'join' || $q$('e6','a7','r7','hoa','u1','m1','res1','{"pool_size":"large","spa":"yes"}',%L,1000,200)$q$, :hash2));
 INSERT INTO "CommunityUnit"("id","communityId","label","updatedAt") VALUES ('u3','hoa','Home 3',now());
 SELECT expect_ok('moving to another home cancels the old home''s enrollment', $q$UPDATE "CommunityMembership" SET "unitId"='u3' WHERE "id"='m1'; DO $d$ BEGIN
   IF (SELECT "status" FROM "ServiceTemplateEnrollment" WHERE "id"='e6') <> 'cancelled' THEN RAISE EXCEPTION 'still active'; END IF;
 END $d$$q$);
 SELECT expect_err('truncate gives the real reason', $q$TRUNCATE "ServiceTemplateEnrollment"$q$, 'never deleted');
+-- #118: home details and the fee settings a sign-up was quoted with.
+SELECT expect_ok('save a shared home detail', $q$INSERT INTO "CommunityUnitHomeDetail"("unitId","detailKey","answerKey","updatedByUserId") VALUES ('u1','pool_size','large','res1')$q$);
+SELECT expect_err('one value per detail per home', $q$INSERT INTO "CommunityUnitHomeDetail"("unitId","detailKey","answerKey") VALUES ('u1','pool_size','standard')$q$, 'duplicate key');
+SELECT expect_err('a detail that is not shared', $q$INSERT INTO "CommunityUnitHomeDetail"("unitId","detailKey","answerKey") VALUES ('u1','owner_name','bob')$q$, 'known_detail');
+SELECT expect_err('an answer the detail does not have', $q$INSERT INTO "CommunityUnitHomeDetail"("unitId","detailKey","answerKey") VALUES ('u1','spa','maybe')$q$, 'known_detail');
+SELECT expect_ok('update a home detail', $q$UPDATE "CommunityUnitHomeDetail" SET "answerKey"='standard',"updatedAt"=now() WHERE "unitId"='u1' AND "detailKey"='pool_size'$q$);
+SELECT expect_err('sign-up without fee settings', format($q$INSERT INTO "ServiceTemplateEnrollment"("id","agreementId","requestId","communityId","unitId","membershipId","payerUserId","answers","templateHash") VALUES ('e7','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no"}',%L)$q$, :hash2), 'valid answers');
+SELECT expect_err('fee rate out of range', format($q$INSERT INTO "ServiceTemplateEnrollment"("id","agreementId","requestId","communityId","unitId","membershipId","payerUserId","answers","templateHash","feeBps","feeMinCents") VALUES ('e7','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no"}',%L,10001,200)$q$, :hash2), 'fee_settings');
+SELECT expect_ok('the same sign-up with fee settings', format(:'join' || $q$('e7','a7','r7','hoa','u2','m2','res2','{"pool_size":"standard","spa":"no"}',%L,1000,200)$q$, :hash2));
+SELECT expect_err('fee settings cannot change on cancel', $q$UPDATE "ServiceTemplateEnrollment" SET "status"='cancelled',"cancelledAt"=now(),"feeBps"=0 WHERE "status"='active'$q$, 'only be cancelled');

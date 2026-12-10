@@ -1,8 +1,13 @@
 /**
- * A resident's all-in price for a standard service (#122 part 2).
+ * A resident's all-in price for a standard service (#122 part 2, #118).
  *
  * provider price = the rate card's price for the group size + the resident's options
  * total           = provider price + Bundleen's fee (#137, priceCharge)
+ *
+ * This is the one calculation for every resident price: the join card, the price
+ * at each group size, and (part 3) every bill. `lines` itemise it and always add
+ * up to `totalCents`. Card processing is paid from Bundleen's fee; there are no
+ * other fees. Sales tax is not included yet (#145).
  *
  * Owner decision: service starts even with 1–2 homes, at the 3–5 home price.
  * All amounts are integer cents. Nothing here charges anyone.
@@ -10,17 +15,24 @@
 import { priceCharge, type FeeConfig } from "@/lib/resident-price";
 import { NEIGHBOR_TIER_LABELS } from "@/lib/service-templates/display";
 import { providerPriceCents } from "@/lib/service-templates/pricing";
-import { MIN_GROUP_HOMES, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
+import { MIN_GROUP_HOMES, NEIGHBOR_TIERS, type NeighborTierKey, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
+
+export type QuoteLine = { kind: "tier" | "option" | "fee"; label: string; cents: number };
 
 export type ResidentQuote = {
   /** Homes the price is for, including this resident's home. */
   homeCount: number;
+  tierKey: NeighborTierKey;
   tierLabel: string;
   priceUnit: ServiceTemplate["priceUnit"];
   providerCents: number;
   feeCents: number;
   totalCents: number;
+  /** Provider tier price, each paid option, then Bundleen's fee. Sums to totalCents. */
+  lines: QuoteLine[];
 };
+
+export type TierQuote = Omit<ResidentQuote, "homeCount"> & { minHomes: number; maxHomes: number | null };
 
 export function residentQuote(
   template: ServiceTemplate,
@@ -33,14 +45,36 @@ export function residentQuote(
   // 1–2 homes are priced as the smallest group (owner decision).
   const price = providerPriceCents(template, rateCard, Math.max(homeCount, MIN_GROUP_HOMES), answers);
   const charge = priceCharge(price.providerCents, feeConfig);
+  const tierLabel = NEIGHBOR_TIER_LABELS[price.tierKey];
+  const lines: QuoteLine[] = [
+    { kind: "tier", label: `Provider price for ${tierLabel}`, cents: price.tierCents },
+    ...price.adjustments.map((option) => ({ kind: "option" as const, label: option.label, cents: option.cents })),
+    { kind: "fee", label: "Bundleen fee", cents: charge.feeCents },
+  ];
+  if (lines.reduce((sum, line) => sum + line.cents, 0) !== charge.totalCents) throw new RangeError("Quote lines do not add up");
   return {
     homeCount,
-    tierLabel: NEIGHBOR_TIER_LABELS[price.tierKey],
+    tierKey: price.tierKey,
+    tierLabel,
     priceUnit: template.priceUnit,
     providerCents: charge.providerCents,
     feeCents: charge.feeCents,
     totalCents: charge.totalCents,
+    lines,
   };
+}
+
+/** The same home's all-in price at every group size, smallest group first. */
+export function residentTierQuotes(
+  template: ServiceTemplate,
+  rateCard: RateCard,
+  answers: Record<string, string>,
+  feeConfig: FeeConfig,
+): TierQuote[] {
+  return NEIGHBOR_TIERS.map((tier) => {
+    const { homeCount: _homeCount, ...quote } = residentQuote(template, rateCard, tier.minHomes, answers, feeConfig);
+    return { ...quote, minHomes: tier.minHomes, maxHomes: tier.maxHomes };
+  });
 }
 
 /** The baseline answers (the cheapest home), for a "from" price before the resident answers. */

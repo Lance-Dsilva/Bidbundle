@@ -14,12 +14,14 @@ import { HoaWorkflowError, requireActiveResident } from "@/lib/server/hoa";
 import { FeeConfigError, readFeeConfig } from "@/lib/server/fee-config";
 import { requestTemplate } from "@/lib/server/service-template-requests";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
-import { baselineAnswers, residentQuote, type ResidentQuote } from "@/lib/service-templates/resident-quote";
+import { baselineAnswers, residentQuote, residentTierQuotes, type ResidentQuote, type TierQuote } from "@/lib/service-templates/resident-quote";
+import type { FeeConfig } from "@/lib/resident-price";
 import type { RateCard, ServiceTemplate } from "@/lib/service-templates/schema";
 
 export type ServiceEnrollmentView = {
   requestId: string;
-  questions: Array<{ key: string; label: string; answers: Array<{ key: string; label: string }> }>;
+  /** home_detail questions are saved to the home and reused by other services (#118). */
+  questions: Array<{ key: string; label: string; kind: "home_detail" | "service_detail"; answers: Array<{ key: string; label: string }> }>;
   /** Homes joined now, not counting a home that has not joined. */
   homesJoined: number;
   /** The resident's home is enrolled (by them or by another resident of the home). */
@@ -32,9 +34,13 @@ export type ServiceEnrollmentView = {
   quote: ResidentQuote;
   /** The answers `quote` was priced for (the cheapest ones until the resident answers). */
   quotedAnswers: Record<string, string>;
+  /** The same home's all-in price at every group size, for `quotedAnswers`. */
+  tiers: TierQuote[];
+  /** This service's home-detail answers already saved for the resident's home. */
+  savedHomeDetails: Record<string, string>;
 };
 
-type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment">;
+type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment" | "communityUnitHomeDetail">;
 
 function feeConfig() {
   try {
@@ -93,25 +99,46 @@ async function load(client: Client, userId: string, requestId: string) {
   // Sequential: interactive transactions run one query at a time.
   const homesJoined = await client.serviceTemplateEnrollment.count({ where: { agreementId: agreement.id, status: "active" } });
   const mine = await client.serviceTemplateEnrollment.findFirst({ where: { agreementId: agreement.id, unitId: membership.unitId, status: "active" } });
-  return { request, membership: { ...membership, unitId: membership.unitId }, template, agreement, rateCard, homesJoined, mine, userId };
+  const homeDetails = await client.communityUnitHomeDetail.findMany({ where: { unitId: membership.unitId }, select: { detailKey: true, answerKey: true } });
+  return { request, membership: { ...membership, unitId: membership.unitId }, template, agreement, rateCard, homesJoined, mine, homeDetails, userId };
 }
 
-function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown): ServiceEnrollmentView {
+/** Saved home details this template asks, keeping only answers the template offers. */
+function savedHomeDetailsFor(template: ServiceTemplate, details: Array<{ detailKey: string; answerKey: string }>) {
+  const saved: Record<string, string> = {};
+  for (const question of template.priceQuestions) {
+    if (question.kind !== "home_detail") continue;
+    const detail = details.find((row) => row.detailKey === question.key);
+    if (detail && question.answers.some((answer) => answer.key === detail.answerKey)) saved[question.key] = detail.answerKey;
+  }
+  return saved;
+}
+
+function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown, currentFees?: FeeConfig): ServiceEnrollmentView {
   const { template, rateCard, homesJoined, mine } = loaded;
+  // A joined home is priced with the fee settings its sign-up recorded, as its bills will be (#118).
+  const fees: FeeConfig = mine && mine.feeBps != null && mine.feeMinCents != null
+    ? { feeBps: mine.feeBps, feeMinCents: mine.feeMinCents }
+    : currentFees ?? feeConfig();
   const saved = (mine?.answers as Record<string, string> | undefined) ?? null;
-  const quotedAnswers = answersInput !== undefined ? parseAnswers(template, answersInput) : saved ?? baselineAnswers(template);
+  const savedHomeDetails = savedHomeDetailsFor(template, loaded.homeDetails);
+  // Priced up front when the home's saved details answer every question.
+  const prefilled = template.priceQuestions.every((question) => savedHomeDetails[question.key]) ? savedHomeDetails : null;
+  const quotedAnswers = answersInput !== undefined ? parseAnswers(template, answersInput) : saved ?? prefilled ?? baselineAnswers(template);
   // A home not yet joined is priced as one more home in the group.
   const homeCount = mine ? homesJoined : homesJoined + 1;
   return {
     requestId: loaded.request.id,
-    questions: template.priceQuestions.map((question) => ({ key: question.key, label: question.label, answers: question.answers.map(({ key, label }) => ({ key, label })) })),
+    questions: template.priceQuestions.map((question) => ({ key: question.key, label: question.label, kind: question.kind, answers: question.answers.map(({ key, label }) => ({ key, label })) })),
     homesJoined,
     joined: Boolean(mine),
     joinedByYou: mine?.payerUserId === loaded.userId,
     joinedAt: mine?.joinedAt.toISOString() ?? null,
     answers: saved,
-    quote: residentQuote(template, rateCard, homeCount, quotedAnswers, feeConfig()),
+    quote: residentQuote(template, rateCard, homeCount, quotedAnswers, fees),
     quotedAnswers,
+    tiers: residentTierQuotes(template, rateCard, quotedAnswers, fees),
+    savedHomeDetails,
   };
 }
 
@@ -132,17 +159,30 @@ export async function joinServiceEnrollment(userId: string, requestId: string, i
     await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "requestId" = ${requestId} FOR UPDATE`;
     const loaded = await load(tx, userId, requestId);
     if (loaded.mine) throw new HoaWorkflowError("Your home has already joined this service.", 409);
-    const priced = view(loaded, input.answers);
+    // One fee setting for the price shown and the price recorded (#118).
+    const fees = feeConfig();
+    const priced = view(loaded, input.answers, fees);
     if (priced.quote.totalCents !== input.expectedTotalCents) {
       throw new HoaWorkflowError("The price changed while you were deciding. Review the new price and join again.", 409);
     }
+    const answers = parseAnswers(loaded.template, input.answers);
     await tx.serviceTemplateEnrollment.create({
       data: {
         id: randomUUID(), agreementId: loaded.agreement.id, requestId, communityId: loaded.request.communityId,
         unitId: loaded.membership.unitId, membershipId: loaded.membership.id, payerUserId: userId,
-        answers: parseAnswers(loaded.template, input.answers), templateHash: loaded.agreement.rateCard!.templateHash,
+        answers, templateHash: loaded.agreement.rateCard!.templateHash, feeBps: fees.feeBps, feeMinCents: fees.feeMinCents,
       },
     });
+    // Home details belong to the home: later services start from them (#118).
+    // One native upsert per detail, in key order, so joins of different services
+    // on the same home neither collide on insert nor deadlock.
+    const unitId = loaded.membership.unitId;
+    const details = loaded.template.priceQuestions.filter((question) => question.kind === "home_detail").map((question) => question.key).sort();
+    for (const detailKey of details) {
+      await tx.$executeRaw`INSERT INTO "CommunityUnitHomeDetail" ("unitId", "detailKey", "answerKey", "updatedByUserId", "updatedAt")
+        VALUES (${unitId}, ${detailKey}, ${answers[detailKey]}, ${userId}, CURRENT_TIMESTAMP)
+        ON CONFLICT ("unitId", "detailKey") DO UPDATE SET "answerKey" = EXCLUDED."answerKey", "updatedByUserId" = EXCLUDED."updatedByUserId", "updatedAt" = CURRENT_TIMESTAMP`;
+    }
     return view(await load(tx, userId, requestId));
   });
 }
