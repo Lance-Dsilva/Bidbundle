@@ -5,7 +5,7 @@ import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-
 import { loadStripe } from "@stripe/stripe-js";
 import { stripePublishableKeyForMode } from "@/lib/stripe-publishable-key";
 
-type Offer = { termsToken: string; currency: string; totalCents: number; visits: Array<{ visitNumber: number; amountCents: number }>; terms: string; acceptedAt: string | null };
+type Offer = { termsToken: string; currency: string; totalCents: number; visits: Array<{ visitNumber: number; providerCents: number; feeCents: number; amountCents: number }>; terms: string; acceptedAt: string | null };
 const publicKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 const modeKey = stripePublishableKeyForMode(publicKey);
 const stripePromise = modeKey ? loadStripe(modeKey) : null;
@@ -42,8 +42,8 @@ export function ResidentBillingCard({ agreementId, title, offer, initialCard = n
   }
   return <section className="bb-card bb-card-pad space-y-4">
     <h2 className="bb-card-title">{title}</h2>
-    <ul className="space-y-1 text-sm">{offer.visits.map((visit) => <li key={visit.visitNumber}>Visit {visit.visitNumber}: {money(visit.amountCents)}, charged only after completion</li>)}</ul>
-    <p className="text-sm font-semibold">Total for all visits: {money(offer.totalCents)}</p>
+    <ul className="space-y-1 text-sm">{offer.visits.map((visit) => <li key={visit.visitNumber}>Visit {visit.visitNumber}: {money(visit.amountCents)} ({money(visit.providerCents)} service + {money(visit.feeCents)} Bundleen fee), charged only after completion</li>)}</ul>
+    <p className="text-sm font-semibold">Total for all visits, including Bundleen’s fee: {money(offer.totalCents)}</p>
     {saved ? <div><p role="status">Test card saved: {saved.brand} ending {saved.last4}.</p><button type="button" className="bb-btn bb-btn-secondary mt-3 min-h-11" onClick={() => { setSaved(null); setClientSecret(null); setAccepted(false); attempt.current = null; }}>Replace test card</button></div> : <>
       {!clientSecret && <>
         <label className="flex items-start gap-3 text-sm"><input className="mt-1 h-5 w-5 shrink-0" type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} disabled={busy} /><span>{offer.terms}</span></label>

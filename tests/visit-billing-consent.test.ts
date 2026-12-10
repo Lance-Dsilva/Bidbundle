@@ -23,6 +23,7 @@ import { acceptVisitBillingOffer, getVisitBillingOffer, saveVerifiedStripeTestCa
 const payer = "original-resident";
 const agreement = "agreement";
 const acceptedAt = new Date("2026-11-16T15:00:00Z");
+const V2 = "completed-visit-charge-v2;bundleen-fee-on-top:1000bps:min200";
 
 const visits = [
   { id: "visit-1", billingPayerUserId: payer, allocatedVisitCents: 1501, completedAt: null, occurrence: { sequence: 1 } },
@@ -42,12 +43,15 @@ describe("final-price consent", () => {
   it("binds explicit acceptance to the quoted visits and original payer", async () => {
     const offer = await getVisitBillingOffer(payer, agreement);
     expect(offer).toMatchObject({
-      totalCents: 3001,
+      totalCents: 3401,
       currency: "usd",
-      visits: [{ visitNumber: 1, amountCents: 1501 }, { visitNumber: 2, amountCents: 1500 }],
+      visits: [
+        { visitNumber: 1, providerCents: 1501, feeCents: 200, amountCents: 1701 },
+        { visitNumber: 2, providerCents: 1500, feeCents: 200, amountCents: 1700 },
+      ],
       acceptedAt: null,
     });
-    store.visitBillingConsent.findUniqueOrThrow.mockResolvedValue({ termsToken: offer.termsToken, termsVersion: "completed-visit-charge-v1", acceptedAt });
+    store.visitBillingConsent.findUniqueOrThrow.mockResolvedValue({ termsToken: offer.termsToken, termsVersion: V2, acceptedAt });
 
     const result = await acceptVisitBillingOffer(payer, agreement, offer.termsToken);
     expect(store.visitBillingConsent.createMany).toHaveBeenCalledWith({
@@ -56,12 +60,51 @@ describe("final-price consent", () => {
         payerUserId: payer,
         unitId: "unit",
         termsToken: offer.termsToken,
-        termsVersion: "completed-visit-charge-v1",
+        termsVersion: V2,
         acceptedAt,
       },
       skipDuplicates: true,
     });
     expect(result.acceptedAt).toBe(acceptedAt.toISOString());
+  });
+
+  it("shows all-in prices with the 10% fee on larger visits", async () => {
+    store.serviceVisit.findMany.mockResolvedValue([{ ...visits[0], allocatedVisitCents: 3250 }]);
+    expect(await getVisitBillingOffer(payer, agreement)).toMatchObject({
+      totalCents: 3575, visits: [{ visitNumber: 1, providerCents: 3250, feeCents: 325, amountCents: 3575 }],
+    });
+  });
+
+  it("treats a consent accepted under the old deducted-fee terms as stale", async () => {
+    const offer = await getVisitBillingOffer(payer, agreement);
+    store.visitBillingConsent.findUnique.mockResolvedValue({ termsToken: offer.termsToken, termsVersion: "completed-visit-charge-v1", acceptedAt });
+    expect((await getVisitBillingOffer(payer, agreement)).acceptedAt).toBeNull();
+    await expect(acceptVisitBillingOffer(payer, agreement, offer.termsToken)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("changes the terms when the fee settings change", async () => {
+    const before = await getVisitBillingOffer(payer, agreement);
+    vi.stubEnv("BUNDLEEN_FEE_MIN_CENTS", "250");
+    try {
+      expect((await getVisitBillingOffer(payer, agreement)).termsToken).not.toBe(before.termsToken);
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("keeps showing an accepted consent at the fee it was accepted with after a fee change", async () => {
+    const offer = await getVisitBillingOffer(payer, agreement);
+    store.visitBillingConsent.findUnique.mockResolvedValue({ termsToken: offer.termsToken, termsVersion: V2, acceptedAt });
+    vi.stubEnv("BUNDLEEN_FEE_MIN_CENTS", "250");
+    try {
+      const after = await getVisitBillingOffer(payer, agreement);
+      expect(after).toMatchObject({ termsToken: offer.termsToken, acceptedAt: acceptedAt.toISOString(), totalCents: 3401 });
+    } finally { vi.unstubAllEnvs(); }
+  });
+
+  it("stops new offers with 503 when the fee setting is invalid", async () => {
+    vi.stubEnv("BUNDLEEN_FEE_BPS", "ten");
+    try {
+      await expect(getVisitBillingOffer(payer, agreement)).rejects.toMatchObject({ status: 503 });
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it("rejects a replacement occupant even if assigned to the same unit", async () => {
@@ -103,7 +146,7 @@ describe("final-price consent", () => {
     store.serviceVisit.findMany.mockResolvedValue([{ ...visits[0], completedAt: acceptedAt }, visits[1]]);
     await expect(acceptVisitBillingOffer(payer, agreement, offer.termsToken))
       .rejects.toMatchObject({ status: 409 });
-    store.visitBillingConsent.findUnique.mockResolvedValue({ termsToken: offer.termsToken, termsVersion: "completed-visit-charge-v1", acceptedAt });
+    store.visitBillingConsent.findUnique.mockResolvedValue({ termsToken: offer.termsToken, termsVersion: V2, acceptedAt });
     await expect(acceptVisitBillingOffer(payer, agreement, offer.termsToken))
       .resolves.toMatchObject({ acceptedAt: acceptedAt.toISOString() });
     expect(store.visitBillingConsent.createMany).not.toHaveBeenCalled();
@@ -115,7 +158,7 @@ describe("verified sandbox card binding", () => {
   const card = { customerId: "cus_fixture", paymentMethodId: "pm_fixture", setupIntentId: "seti_fixture", brand: "visa", last4: "4242" };
   async function acceptedOffer() {
     const offer = await getVisitBillingOffer(payer, agreement);
-    store.visitBillingConsent.findUnique.mockResolvedValue({ termsToken: offer.termsToken, termsVersion: "completed-visit-charge-v1", acceptedAt });
+    store.visitBillingConsent.findUnique.mockResolvedValue({ termsToken: offer.termsToken, termsVersion: V2, acceptedAt });
     store.user.findUnique.mockResolvedValue({ stripeTestCustomerId: card.customerId });
     return { termsToken: offer.termsToken, acceptedAt: acceptedAt.toISOString() };
   }
@@ -137,7 +180,7 @@ describe("verified sandbox card binding", () => {
   });
   it("rejects revoked consent after lock acquisition", async () => {
     const expected = await acceptedOffer();
-    store.visitBillingConsent.findUnique.mockResolvedValueOnce({ termsToken: expected.termsToken, termsVersion: "completed-visit-charge-v1", acceptedAt }).mockResolvedValueOnce(null);
+    store.visitBillingConsent.findUnique.mockResolvedValueOnce({ termsToken: expected.termsToken, termsVersion: V2, acceptedAt }).mockResolvedValueOnce(null);
     await expect(saveVerifiedStripeTestCard(payer, agreement, expected, card)).rejects.toMatchObject({ status: 409 });
     expect(store.stripeTestCard.upsert).not.toHaveBeenCalled();
   });

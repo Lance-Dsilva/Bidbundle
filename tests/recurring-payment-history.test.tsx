@@ -4,13 +4,15 @@ import {cleanup, render, screen} from '@testing-library/react';
 vi.mock('@/components/recurring-plans/RecurringPaymentRecovery',()=>({RecurringPaymentRecovery:()=> <button>Authorized recovery</button>}));
 import {RecurringPaymentHistory, type RecurringPaymentSummary} from '@/components/recurring-plans/RecurringPaymentHistory';
 afterEach(cleanup);
-const payment: RecurringPaymentSummary = {id:'private-charge-id',sourceKind:'monthly',localMonth:'2026-11',status:'succeeded',amountCents:1001,currency:'usd',refundedCents:1000,providerNetCents:null,holdReason:null,lines:[{visitId:'private-visit-id',localDate:'2026-11-05',grossCents:1001,refundedCents:1000}]};
+const payment: RecurringPaymentSummary = {id:'private-charge-id',sourceKind:'monthly',localMonth:'2026-11',status:'succeeded',amountCents:1201,feeCents:200,currency:'usd',refundedCents:1000,providerNetCents:null,holdReason:null,lines:[{visitId:'private-visit-id',localDate:'2026-11-05',grossCents:1201,refundedCents:1000}]};
 it('shows aggregate and constituent refunds without leaking identifiers or provider fields',()=>{
  const {container}=render(<RecurringPaymentHistory payments={[payment]}/>);
  expect(screen.getByText('Paid')).toBeTruthy();
- expect(screen.getByText('Service total')).toBeTruthy();
+ expect(screen.getByText('Total charged').nextSibling?.textContent).toBe('$12.01');
+ expect(screen.getByText('Service').nextSibling?.textContent).toBe('$10.01');
+ expect(screen.getByText('Bundleen fee').nextSibling?.textContent).toBe('$2.00');
  expect(screen.getByText('2026-11-05')).toBeTruthy();
- expect(container.textContent).toContain('$10.01');
+ expect(container.textContent).toContain('$12.01 including Bundleen’s fee');
  expect(container.textContent).toContain('$10.00');
  expect(container.textContent).not.toContain('private-');
  expect(screen.queryByText('Provider share after refunds')).toBeNull();
