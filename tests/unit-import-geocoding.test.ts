@@ -126,10 +126,82 @@ describe("CSV header", () => {
     expect(result.invalidCount).toBe(0);
   });
 
-  it("names the expected header when the first column is wrong", async () => {
+  it("names the expected header when there is no label or address column", async () => {
     await expect(
-      importUnits("admin-1", "hoa-1", { csv: "address\n11801 Cedar Lane", commit: false }),
-    ).rejects.toThrow(/label,addressLine1,locality,region,postalCode/);
+      importUnits("admin-1", "hoa-1", { csv: "street\n11801 Cedar Lane", commit: false }),
+    ).rejects.toThrow(/address,unit,locality,region,postalCode or label,addressLine1,locality,region,postalCode/);
+  });
+});
+
+describe("address and unit columns", () => {
+  it("imports homes without a label column and names them from the address", async () => {
+    const result = await importUnits("admin-1", "hoa-1", {
+      csv: "address,unit,locality,region,postalCode\n11801 Cedar Lane,,Austin,TX,78758\n11803 Cedar Lane,2B,Austin,TX,78758\n11805 Cedar Lane,Apt 3,Austin,TX,78758",
+      commit: true,
+    });
+    expect(result.createCount).toBe(3);
+    const created = state.batches[0].find((entry) => entry.action === "createMany");
+    const data = (created?.args as { data: Array<Record<string, unknown>> }).data;
+    expect(data.map((row) => row.label)).toEqual([
+      "11801 Cedar Lane",
+      "11803 Cedar Lane, Unit 2B",
+      "11805 Cedar Lane, Apt 3",
+    ]);
+    expect(data[1]).toMatchObject({ addressLine1: "11803 Cedar Lane", locality: "Austin", postalCode: "78758" });
+  });
+
+  it("treats differently formatted copies of one home in a file as duplicates", async () => {
+    const result = await importUnits("admin-1", "hoa-1", {
+      csv: "address,unit\n12 Oak Street,4\n12 oak st.,Apt 4\n12 Oak St #4,\n12 Oak St,5",
+      commit: false,
+    });
+    expect(result.rows.map((row) => row.status)).toEqual([
+      "create",
+      "duplicate_in_file",
+      "duplicate_in_file",
+      "create",
+    ]);
+  });
+
+  it("matches homes already on the roster by address, whatever their label", async () => {
+    state.existingUnits = [
+      { label: "Home 14", addressLine1: "11801 Cedar Lane" },
+      { label: "12 Oak St, Unit 4", addressLine1: "12 Oak St" },
+    ];
+    const result = await importUnits("admin-1", "hoa-1", {
+      csv: "address,unit\n11801 Cedar Ln,\n12 Oak Street,4\n12 Oak Street,5",
+      commit: false,
+    });
+    expect(result.rows.map((row) => row.status)).toEqual(["already_exists", "already_exists", "create"]);
+  });
+
+  it("matches a unit-only label on a shared building address", async () => {
+    state.existingUnits = [{ label: "Unit 1", addressLine1: "100 Main Street" }];
+    const result = await importUnits("admin-1", "hoa-1", {
+      csv: "address,unit\n100 Main St,1\n100 Main St,2",
+      commit: false,
+    });
+    expect(result.rows.map((row) => row.status)).toEqual(["already_exists", "create"]);
+  });
+
+  it("keeps label-only matching for labelled files that share a building address", async () => {
+    state.existingUnits = [{ label: "Unit 1", addressLine1: "100 Main Street" }];
+    const result = await importUnits("admin-1", "hoa-1", {
+      csv: "label,addressLine1\nUnit 2,100 Main Street\nUnit 3,100 Main St",
+      commit: false,
+    });
+    expect(result.rows.map((row) => row.status)).toEqual(["create", "create"]);
+  });
+
+  it("reports an address-only row with no address", async () => {
+    const result = await importUnits("admin-1", "hoa-1", {
+      csv: "address,unit\n12 Oak St,\n,4",
+      commit: false,
+    });
+    expect(result.rows.map((row) => [row.status, row.problem])).toEqual([
+      ["create", null],
+      ["invalid", "Missing address."],
+    ]);
   });
 });
 

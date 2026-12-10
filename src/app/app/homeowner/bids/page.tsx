@@ -105,7 +105,7 @@ export default function HomeownerBidsPage() {
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6">
-      <header className="mb-4">
+      <header id={error ? undefined : "ai-homeowner-bids"} className="mb-4">
         <h1 className="text-lg font-semibold" style={{ color: "var(--ink-900)" }}>
           My bids
         </h1>

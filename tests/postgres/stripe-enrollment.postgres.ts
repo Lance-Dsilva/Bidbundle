@@ -51,7 +51,7 @@ type Fixture = Awaited<ReturnType<typeof seed>>;
 async function consent(f: Fixture, index: number, changes: { providerUserId?: string; maximumCents?: number } = {}) {
   const home = f.homes[index];
   return db.enrollmentBillingConsent.create({ data: { id: randomUUID(), requestId: f.request.id, payerUserId: home.user.id, unitId: home.unit.id, membershipId: home.membership.id, commitmentId: f.commitment.id, providerUserId: f.provider.id,
-    maximumCents: 12000, currency: "usd", termsToken: `synthetic-${randomUUID()}`, termsVersion: "capped-completed-visit-v1", ...changes } });
+    maximumCents: 12000, currency: "usd", termsToken: `synthetic-${randomUUID()}`, termsVersion: "capped-completed-visit-v2;bundleen-fee-on-top:1000bps:min200", ...changes } });
 }
 async function card(f: Fixture, index: number, consentId: string, setupIntentId = `seti_${randomUUID()}`) {
   return db.enrollmentBillingCard.create({ data: { consentId, customerId: f.homes[index].user.stripeTestCustomerId!, paymentMethodId: `pm_${randomUUID()}`, setupIntentId, brand: "visa", last4: "4242" } });

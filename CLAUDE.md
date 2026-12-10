@@ -30,9 +30,10 @@ Upstash (Redis, QStash) · Vercel + Vercel Blob · Tailwind · Vitest.
 | Compile (no migrations) | `npx next build` |
 | Full pre-push gate | `bash scripts/preflight.sh` |
 
-There is no lint script. **Known baseline:** 4 failures in
-`tests/neighborhood-enrollment-reconciliation.test.ts` exist on untouched `main`.
-A change is acceptable only if it adds **zero new** failures (preflight compares).
+There is no lint script. **Baseline:** the full unit suite passes on `main` with zero
+failures (the 4 old failures in `tests/neighborhood-enrollment-reconciliation.test.ts`
+are fixed). A change is acceptable only if the suite still has **zero** failures
+(preflight checks).
 
 ## Layout
 
