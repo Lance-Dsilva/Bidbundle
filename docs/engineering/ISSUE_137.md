@@ -39,9 +39,12 @@
    - Referral credit at most the fee means a charge is never fully covered by credit, so the "credit-only settlement" path no longer runs in practice. Bundleen funds the HOA share even when credit covers the whole fee.
    - Amounts above the database's integer range stop with 409 rather than a database error.
    - Not run here (no generated Prisma client): `tests/postgres/*` integration suites and the enrollment unit tests that import the client. **Those suites still use the deducted-fee row shape** (for example `hoa-share-independent.postgres.ts` fixtures and its 500 bps rate). They must be updated to the fee-on-top shape and run on a disposable database before merge. The migration was applied to a fresh local database built from all 81 migrations, and the changed constraints were checked with good and bad rows.
-3. **PR 3: UI and copy.**
-   - Show provider price, Bundleen fee and total in EnrollmentBilling, ResidentBillingCard, PriceLadder, BidPrice, PaymentHistory and provider earnings.
-   - Update `providers/page.tsx` ("10% platform fee only on paid work") and the homepage test that pins it.
+3. **PR 3: UI and copy (done).** Consent screens already show all-in amounts (PR 2). This PR covers the rest:
+   - Providers page: "a 10% platform fee only on paid work" becomes nothing taken out of the provider's price; residents pay Bundleen's fee on top.
+   - Payment history: residents see service + Bundleen fee; providers see "Your price" (paid in full) and the fee paid by the resident. Earnings label the fee as paid by residents.
+   - The price ladder says its prices are the provider's, with the fee added at checkout and shown before joining. Bid prices tell managers the same.
+   - The HOA share input is limited to 0-2%.
+   - Follow-up: the homepage pricing example in #136 shows provider tier prices. Add the same "fee added at checkout" line when #136 lands.
 
 ## Worked example (#137 receipt)
 
@@ -68,3 +71,5 @@ When one monthly charge covers several visits, the fee is worked out once on the
 
 - `npx vitest run tests/resident-price.test.ts tests/fee-config.test.ts`: 20/20 pass.
 - Typecheck shows no errors in the new files. The full typecheck and the other suites are limited in this environment (the Prisma client cannot be generated), and the set of failing files is the same with and without this branch.
+
+Manager validation: release81 and subsequent template references are approved from matching fresh/upgrade owned databases. Updated PostgreSQL fixtures and 125 financial integration tests pass; full unit suite4244 passed,2 skipped. Production verifier remains enabled.

@@ -1,5 +1,8 @@
 # Issue 56 recurring financial adapter — implementation design
 
+> **Superseded fee model (#137):** Bundleen's fee is now added on top of the provider's price, and the provider is paid in full. The HOA share is capped at 2% and paid from the fee. See `ISSUE_137.md`. The deducted-fee details below are historical.
+
+
 Status: active implementation. Foundation ff6c736 passed 2,953 unit tests and 4 independent PostgreSQL cases. Financial adapter has passed scoped independent source/SQL review and local checks; parent integration/build and real sandbox end-to-end remain gates. Do not enable it or claim issue completion yet.
 
 ## Immutable source and ownership

@@ -18,12 +18,23 @@ function showFeed(existing: BidSummary | null = null) {
 beforeEach(() => { state.api.mockReset().mockResolvedValue({}); state.refresh.mockReset().mockResolvedValue(undefined); });
 afterEach(cleanup);
 
+describe("Bundleen fee note on every provider price", () => {
+  it("appears on ladder and pool prices too", () => {
+    render(<BidPrice bid={{ ...bid(), pricingBasis: "per_home", perHomeCents: 12_000, priceLadder: [{ minHomes: 3, perHomeCents: 12_000 }] } as never} />);
+    expect(screen.getByText("Provider’s price. Bundleen’s fee is added to each resident’s share and shown before anyone joins.")).toBeInTheDocument();
+    cleanup();
+    render(<BidPrice bid={{ ...bid(), poolQuote: {} } as never} />);
+    expect(screen.getByText("Provider’s price. Bundleen’s fee is added to each resident’s share and shown before anyone joins.")).toBeInTheDocument();
+  });
+});
+
 describe("whole-job price presentation", () => {
   it("labels total and rounded approximate home/visit helpers without losing cents", () => {
     render(<BidPrice bid={bid()} />);
     expect(screen.getByText(/whole-job total/)).toHaveTextContent("$100.01");
     expect(screen.getByText(/per home for the full job/)).toHaveTextContent("≈ $33.34");
     expect(screen.getByText(/per home per visit/)).toHaveTextContent("≈ $8.33");
+    expect(screen.getByText("Provider’s price. Bundleen’s fee is added to each resident’s share and shown before anyone joins.")).toBeInTheDocument();
     expect(screen.getByText(/3 homes × 4 visits each/)).toHaveTextContent(/approximate/);
   });
   it.each(["per_home", "per_visit"] as const)("keeps legacy %s amount and units without invented total helpers", (pricingBasis) => {
