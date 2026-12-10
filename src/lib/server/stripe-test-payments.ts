@@ -4,6 +4,7 @@ import { paymentCashCents } from "@/lib/referral-credit-amounts";
 import { z } from "zod";
 import { readEnrollmentAuthorization } from "@/lib/server/enrollment-authorization";
 import "server-only";
+import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import Stripe from "stripe";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
@@ -16,7 +17,7 @@ import { MAX_HOA_SHARE_BPS } from "@/lib/fee-on-top-amounts";
 
 function client() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) throw new HoaWorkflowError("Sandbox charges are unavailable.", 503);
+  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox charges are unavailable.", 503);
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 
@@ -101,7 +102,7 @@ export async function chargeStripeTestVisit(visitId: string) {
       metadata: { bundleenVisitId: visitId },
       // Deliberately no confirm:true. A network/DB failure cannot lose an already charged intent.
     }, { idempotencyKey: `create_visit_${visitId}` });
-    if (intent.livemode !== false || intent.status !== "requires_confirmation") throw new HoaWorkflowError("Unexpected sandbox payment state.", 409);
+    if (intent.livemode !== stripeLivemode() || intent.status !== "requires_confirmation") throw new HoaWorkflowError("Unexpected sandbox payment state.", 409);
     await db.stripeTestPayment.updateMany({ where: { visitId, stripePaymentIntentId: null }, data: { stripePaymentIntentId: intent.id } });
     payment = await db.stripeTestPayment.findUniqueOrThrow({ where: { visitId } });
   }
@@ -117,7 +118,7 @@ export async function chargeStripeTestVisit(visitId: string) {
     const attempts = await tx.stripeTestPaymentAttempt.findMany({ where: { visitId }, orderBy: { sequence: "desc" } });
     const recovery = attempts[0];
     const intent = await stripe.paymentIntents.retrieve(current.stripePaymentIntentId);
-    if (intent.livemode !== false || intent.amount !== paymentCashCents(current) || intent.currency !== current.currency ||
+    if (intent.livemode !== stripeLivemode() || intent.amount !== paymentCashCents(current) || intent.currency !== current.currency ||
         (current.receiptEmail && intent.receipt_email !== current.receiptEmail) || intent.customer !== current.customerId || intent.metadata.bundleenVisitId !== visitId || (intent.payment_method !== current.paymentMethodId && !attempts.some(attempt => attempt.paymentMethodId === intent.payment_method) && !(intent.payment_method === null && intent.status === "requires_payment_method"))) throw new HoaWorkflowError("Sandbox payment identity does not match.", 409);
     if (intent.status === "succeeded") {
       const hold=await referralPaymentChargeHold(stripe,intent,current);
@@ -167,7 +168,7 @@ export async function chargeStripeTestVisit(visitId: string) {
       // transaction failures. Re-read the same intent instead of trusting errors.
       confirmed = await stripe.paymentIntents.retrieve(current.stripePaymentIntentId);
     }
-      if (confirmed.livemode !== false || confirmed.id !== current.stripePaymentIntentId || confirmed.amount !== paymentCashCents(current) ||
+      if (confirmed.livemode !== stripeLivemode() || confirmed.id !== current.stripePaymentIntentId || confirmed.amount !== paymentCashCents(current) ||
           confirmed.currency !== current.currency || (current.receiptEmail && confirmed.receipt_email !== current.receiptEmail) || confirmed.customer !== current.customerId || confirmed.metadata.bundleenVisitId !== visitId ||
           (confirmed.payment_method !== (recovery?.paymentMethodId ?? current.paymentMethodId) && !(confirmed.payment_method === null && confirmed.status === "requires_payment_method"))) throw new HoaWorkflowError("Sandbox payment identity does not match.", 409);
     const hold=confirmed.status==="succeeded"?await referralPaymentChargeHold(stripe,confirmed,current):null;

@@ -1,4 +1,5 @@
 import "server-only";
+import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 
 import { createHash } from "node:crypto";
 import Stripe from "stripe";
@@ -25,7 +26,7 @@ export async function startStripeTestCardSetup(
     const customer = await stripe.customers.create({}, {
       idempotencyKey: idempotencyKey("bundleen-test-customer", [payerUserId]),
     });
-    if (customer.livemode !== false) {
+    if (customer.livemode !== stripeLivemode()) {
       throw new HoaWorkflowError("Stripe sandbox card setup is unavailable.", 503);
     }
     await db.user.updateMany({
@@ -51,7 +52,7 @@ export async function startStripeTestCardSetup(
   }, {
     idempotencyKey: idempotencyKey("bundleen-test-card", [customerId, agreementId, offer.termsToken, offer.acceptedAt, attemptId]),
   });
-  if (intent.livemode !== false || intent.customer !== customerId || !intent.client_secret) {
+  if (intent.livemode !== stripeLivemode() || intent.customer !== customerId || !intent.client_secret) {
     throw new HoaWorkflowError("Stripe sandbox card setup is unavailable.", 503);
   }
 
@@ -77,7 +78,7 @@ export async function verifyStripeTestCardSetup(
   if (!customerId) throw new HoaWorkflowError("No Stripe sandbox card setup was found.", 404);
 
   const intent = await stripe.setupIntents.retrieve(setupIntentId, { expand: ["payment_method"] });
-  if (intent.livemode !== false || intent.customer !== customerId ||
+  if (intent.livemode !== stripeLivemode() || intent.customer !== customerId ||
       intent.metadata?.bundleenAgreementId !== agreementId ||
       intent.metadata.bundleenTermsToken !== offer.termsToken ||
       intent.metadata.bundleenConsentAt !== offer.acceptedAt) {
@@ -86,7 +87,7 @@ export async function verifyStripeTestCardSetup(
 
   const method = intent.payment_method;
   if (intent.status !== "succeeded" || !method || typeof method === "string" ||
-      method.livemode !== false || method.customer !== customerId || !method.card || !method.id) {
+      method.livemode !== stripeLivemode() || method.customer !== customerId || !method.card || !method.id) {
     throw new HoaWorkflowError("Stripe has not confirmed a card for this agreement.", 409);
   }
   const current = await getAcceptedOffer(payerUserId, agreementId);
@@ -101,7 +102,7 @@ export async function verifyStripeTestCardSetup(
 
 function createStripeTestClient(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_CARD_SETUP !== "1" || !key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) {
+  if (process.env.STRIPE_TEST_CARD_SETUP !== "1" || !isStripeSecretKeyForMode(key)) {
     throw new HoaWorkflowError("Stripe sandbox card setup is unavailable.", 503);
   }
   return new Stripe(key);

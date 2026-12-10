@@ -3,10 +3,12 @@
 import { useRef, useState } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
+import { stripePublishableKeyForMode } from "@/lib/stripe-publishable-key";
 
 type Offer = { termsToken: string; currency: string; totalCents: number; visits: Array<{ visitNumber: number; providerCents: number; feeCents: number; amountCents: number }>; terms: string; acceptedAt: string | null };
 const publicKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-const stripePromise = publicKey?.startsWith("pk_test_") ? loadStripe(publicKey) : null;
+const modeKey = stripePublishableKeyForMode(publicKey);
+const stripePromise = modeKey ? loadStripe(modeKey) : null;
 
 async function post<T>(agreementId: string, endpoint: "billing-consent" | "billing-card", body: unknown): Promise<T> {
   const response = await fetch(`/api/hoa/agreements/${encodeURIComponent(agreementId)}/${endpoint === "billing-consent" ? "billing-consent" : "billing-card"}`, {
