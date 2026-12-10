@@ -95,6 +95,8 @@ export const getRequestBids: ToolDefinition<Input> = {
           amountCents: bid.amountCents,
           currency: bid.currency,
           pricingBasis: bid.pricingBasis,
+          // Rate cards (#122) store the 3–5 home price per home; it is not comparable with job totals.
+          ...(bid.pricingBasis === "rate_card" ? { amountMeaning: "price per home for 3-5 homes, before options; not a job total" } : {}),
           submittedAt: bid.submittedAt.toISOString(),
         })),
       },

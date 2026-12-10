@@ -577,13 +577,17 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
                     <h3 className="font-semibold text-[#102a43]">{agreement.requestTitle}</h3>
                     <p className="mt-1 text-sm text-[#64748b]">
                       {agreement.providerCompany ?? agreement.providerName} ·{" "}
-                      {money(agreement.amountCents, agreement.currency)}{" "}
-                      {agreement.pricingBasis === "per_home"
-                        ? "per home"
-                        : agreement.pricingBasis === "per_visit"
-                          ? "per visit"
-                          : "total"}{" "}
-                      · {agreement.lockedHomeCount} homes
+                      {agreement.pricingBasis === "rate_card"
+                        ? <>Rate card: {money(agreement.amountCents, agreement.currency)} per home at 3–5 homes, before options · residents join next</>
+                        : <>
+                          {money(agreement.amountCents, agreement.currency)}{" "}
+                          {agreement.pricingBasis === "per_home"
+                            ? "per home"
+                            : agreement.pricingBasis === "per_visit"
+                              ? "per visit"
+                              : "total"}{" "}
+                          · {agreement.lockedHomeCount} homes
+                        </>}
                     </p>
                   </div>
                   <Badge tone={agreement.status === "active" ? "green" : "gray"}>{agreement.status}</Badge>

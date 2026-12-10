@@ -559,7 +559,8 @@ export default function ProviderProfilePage() {
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <span style={{ color: "var(--ink-500)" }}>Pending pipeline</span>
                   <span style={{ fontWeight: 600, color: "var(--ink-900)" }}>
-                    {fmtMoney(pendingBids.reduce((sum, bid) => sum + bid.amountCents, 0))}
+                    {/* Rate cards are per-home prices, not job totals, so they are not added up (#122). */}
+                    {fmtMoney(pendingBids.filter((bid) => bid.pricingBasis !== "rate_card").reduce((sum, bid) => sum + bid.amountCents, 0))}
                   </span>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>

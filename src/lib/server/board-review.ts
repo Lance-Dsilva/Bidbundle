@@ -49,7 +49,8 @@ export async function listBoardCommunities(actorId: string): Promise<BoardCommun
     policy: policyDto(community.boardPolicy), members: await memberRows(community.id), requests: community.hoaRequests })));
 }
 async function proposalsFor(requestId: string, client: Pick<Tx, "serviceBid" | "review"> = db): Promise<BoardProposal[]> {
-  const bids = await client.serviceBid.findMany({ where: { requestId, status: "submitted" }, orderBy: { amountCents: "asc" }, take: 100,
+  // Rate-card bids (#122) are per-home tier prices, not totals; they join board rounds with the board screen update.
+  const bids = await client.serviceBid.findMany({ where: { requestId, status: "submitted", pricingBasis: { not: "rate_card" } }, orderBy: { amountCents: "asc" }, take: 100,
     include: { provider: { select: { fullName: true, providerProfile: { select: { ...providerVerificationSelect, companyName: true, bio: true, businessStartedYear: true, trades: true, insuranceCoverageCents: true, insuranceExpiresAt: true, licenseDocumentId: true, insuranceDocumentId: true } } } } } });
   const reviews = await client.review.groupBy({ by: ["providerUserId"], where: { providerUserId: { in: bids.map(b => b.providerUserId) }, status: "published" }, _avg: { rating: true }, _count: { rating: true } });
   return bids.map(bid => {

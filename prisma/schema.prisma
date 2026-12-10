@@ -240,6 +240,8 @@ enum BidPricingBasis {
   total
   per_home
   per_visit
+  /// A service-template rate card (#122): one price per neighbor tier plus answer adjustments.
+  rate_card
 }
 
 enum ServiceAgreementStatus {
@@ -827,6 +829,12 @@ model HoaServiceRequest {
   totalOccurrences       Int       @default(1)
   /// Versioned, opt-in pool-care monthly scope. Legacy requests remain null.
   poolTemplate           Json?
+  /// Shared service template (#121/#122). Set together at creation and never changed.
+  serviceTemplateKey      String?
+  /// The template content as created, so later template edits never change this request.
+  serviceTemplateSnapshot Json?
+  /// sha256 of the snapshot; rate cards record which template content they priced.
+  serviceTemplateHash     String?
   /// Category proof policy frozen at creation. Existing requests remain exempt.
   requiresAfterPhoto     Boolean   @default(false)
 
@@ -977,6 +985,7 @@ model ServiceBid {
   priceTiers ServiceBidPriceTier[]
   agreement ServiceAgreement?
   revisions ServiceBidRevision[]
+  rateCards ServiceBidRateCard[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -987,6 +996,33 @@ model ServiceBid {
 }
 
 /// Database-appended commercial snapshots, not an editable version counter.
+/// A provider's rate card for one bid version on a service-template request (#122). Append only.
+model ServiceBidRateCard {
+  id           String     @id @default(cuid())
+  bidId        String
+  bid          ServiceBid @relation(fields: [bidId], references: [id], onDelete: Cascade)
+  bidVersion   Int
+  serviceKey   String
+  templateHash String
+  rateCard     Json
+  createdAt    DateTime   @default(now())
+
+  @@unique([bidId, bidVersion])
+}
+
+/// The awarded template and rate card, frozen on the agreement (#122). Immutable.
+model ServiceAgreementRateCard {
+  agreementId      String           @id
+  agreement        ServiceAgreement @relation(fields: [agreementId], references: [id], onDelete: Restrict)
+  bidId            String
+  bidVersion       Int
+  serviceKey       String
+  templateHash     String
+  templateSnapshot Json
+  rateCard         Json
+  createdAt        DateTime         @default(now())
+}
+
 model ServiceBidRevision {
   id String @id @default(cuid())
   bidId String
@@ -1188,6 +1224,7 @@ model ServiceAgreement {
 
   @@index([providerUserId, status])
   @@index([communityId, status])
+  rateCard ServiceAgreementRateCard?
 }
 
 /// One recurring cycle (or the single date of a one-off service).

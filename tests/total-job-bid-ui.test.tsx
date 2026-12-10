@@ -18,6 +18,25 @@ function showFeed(existing: BidSummary | null = null) {
 beforeEach(() => { state.api.mockReset().mockResolvedValue({}); state.refresh.mockReset().mockResolvedValue(undefined); });
 afterEach(cleanup);
 
+describe("rate-card price presentation (#122)", () => {
+  it("lists the provider's price for each group size and option, never a whole-job total", () => {
+    render(<BidPrice bid={{ ...bid(), pricingBasis: "rate_card", amountCents: 17_000, perHomeCents: 17_000, rateCardSummary: {
+      priceUnit: "per_home_per_month",
+      tiers: [{ label: "3–5 homes", cents: 17_000 }, { label: "20+ homes", cents: 11_500 }],
+      options: [{ label: "Pool size: Large", cents: 2_500 }],
+    } } as never} />);
+    expect(screen.getByText("Provider’s rate card (per home per month)")).toBeInTheDocument();
+    expect(screen.getByText("Provider’s price. Bundleen’s fee is added to each resident’s share and shown before anyone joins.")).toBeInTheDocument();
+    expect(screen.getByText("3–5 homes:")).toHaveTextContent("3–5 homes: $170.00");
+    expect(screen.getByText(/Pool size: Large/)).toHaveTextContent("+$25.00");
+    expect(screen.queryByText(/whole-job total/)).not.toBeInTheDocument();
+  });
+  it("refuses to show a rate card it cannot label", () => {
+    render(<BidPrice bid={{ ...bid(), pricingBasis: "rate_card", rateCardSummary: null } as never} />);
+    expect(screen.getByText("Rate card unavailable. Refresh before comparing.")).toBeInTheDocument();
+  });
+});
+
 describe("Bundleen fee note on every provider price", () => {
   it("appears on ladder and pool prices too", () => {
     render(<BidPrice bid={{ ...bid(), pricingBasis: "per_home", perHomeCents: 12_000, priceLadder: [{ minHomes: 3, perHomeCents: 12_000 }] } as never} />);
@@ -34,7 +53,6 @@ describe("whole-job price presentation", () => {
     expect(screen.getByText(/whole-job total/)).toHaveTextContent("$100.01");
     expect(screen.getByText(/per home for the full job/)).toHaveTextContent("≈ $33.34");
     expect(screen.getByText(/per home per visit/)).toHaveTextContent("≈ $8.33");
-    expect(screen.getByText("Provider’s price. Bundleen’s fee is added to each resident’s share and shown before anyone joins.")).toBeInTheDocument();
     expect(screen.getByText(/3 homes × 4 visits each/)).toHaveTextContent(/approximate/);
   });
   it.each(["per_home", "per_visit"] as const)("keeps legacy %s amount and units without invented total helpers", (pricingBasis) => {

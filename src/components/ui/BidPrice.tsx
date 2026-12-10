@@ -5,7 +5,9 @@ type QuotePrice = {
   perHomeCents?: number | null;
   amountCents: number;
   currency: string;
-  pricingBasis: "total" | "per_home" | "per_visit";
+  pricingBasis: "total" | "per_home" | "per_visit" | "rate_card";
+  /** Labelled rate-card prices (#122), built on the server from the request's template. */
+  rateCardSummary?: { priceUnit: "per_home_per_month" | "per_home_per_visit"; tiers: { label: string; cents: number }[]; options: { label: string; cents: number }[] } | null;
   homeCount?: number;
   totalOccurrences?: number;
   poolQuote?: unknown;
@@ -28,6 +30,18 @@ export function BidPrice({ bid, homeCount, totalOccurrences }: {
   homeCount?: number;
   totalOccurrences?: number;
 }) {
+  if (bid.pricingBasis === "rate_card") {
+    const summary = bid.rateCardSummary;
+    const unit = summary?.priceUnit === "per_home_per_visit" ? "per home per visit" : "per home per month";
+    if (!summary) return <p className="text-xs">Rate card unavailable. Refresh before comparing.</p>;
+    return <div className="space-y-1 text-xs" style={{ color: "var(--ink-700, #334e68)" }}>
+      <p className="font-semibold">Provider’s rate card ({unit})</p>
+      <ul>{summary.tiers.map((tier) => <li key={tier.label}>{tier.label}: <strong>{currencyAmount(tier.cents, bid.currency)}</strong></li>)}</ul>
+      {summary.options.length > 0 && <ul>{summary.options.map((option) => <li key={option.label}>{option.label}: +{currencyAmount(option.cents, bid.currency)}</li>)}</ul>}
+      <p>The price never rises as more homes join.</p>
+      <p>{FEE_NOTE}</p>
+    </div>;
+  }
   if (bid.priceLadder?.length && bid.pricingBasis === "per_home" && bid.perHomeCents != null) return <div className="space-y-1 text-xs"><p><strong>{currencyAmount(bid.perHomeCents, bid.currency)}</strong> per home for the full service term</p><p>{currencyAmount(bid.amountCents, bid.currency)} total for the locked enrolled homes. Provider-backed group price.</p><p>{FEE_NOTE}</p></div>;
   if (bid.pricingBasis !== "total") {
     return (
