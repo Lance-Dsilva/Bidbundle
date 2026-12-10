@@ -30,7 +30,7 @@ The prices are the provider's. The resident's all-in price adds Bundleen's fee o
 
 ## Decisions
 
-- **Service keys match the homepage catalog (#136).** A template's `serviceKey` uses the same key as #136's `src/content/marketing/service-catalog.json` (`pool_care`, `pest_control`, `yard_maintenance`, `lawn_mowing`, `mosquito_control`, ...). That lets the homepage switch a service from Coming soon to live by matching keys, without code (#128). `serviceKey` and `category` are separate fields; for pool care they happen to share a name.
+- **Service keys match the homepage catalog (#136).** A template's `serviceKey` uses the same key as #136's `src/content/marketing/service-catalog.json` (`pool_care`, `gardener`, `pest_control`, ...). That lets the homepage switch a service from Coming soon to live by matching keys, without code (#128). `serviceKey` and `category` are separate fields; for pool care they happen to share a name.
 - **Home details are shared.** `HOME_DETAILS` in `schema.ts` fixes the key, label and answers of every home detail (pool size, spa, lot size, stories). A template's `home_detail` question must match its entry exactly, so a detail saved to the home (#118) means the same thing for every service.
 - **Seasons** may wrap the new year (November to February is `startMonth: 11, endMonth: 2`). A one-month season is rejected; use `year_round` or a longer range.
 - **Keys** are lowercase, start with a letter and are 2–40 characters, so answers like 1 or 2 dogs are written `one_dog` / `two_dogs`.
@@ -44,7 +44,7 @@ The prices are the provider's. The resident's all-in price adds Bundleen's fee o
 - **#122:** move pool care onto this format. This needs a new request/enrollment shape and an additive migration (new columns or table for the template key, answers and rate-card snapshot; the `poolTemplate` column's trigger can't hold it). Keep v1 pool requests on the old path. Replace the hard-coded `pool_care` in `provider-bid-invitations.ts`. Store chlorine and pH proof readings.
 - **#119:** save rate cards per provider and service area, and add the rate-card UI. `version` is the schema format, not the template's content. Saved rate cards must record which template revision they were priced against, because adding an answer later makes older cards fail to price (safely, with an error).
 - **Cadence:** add `every_6_months` when a twice-a-year service (for example solar panel cleaning) gets a template.
-- **#128:** add pest control, yard maintenance, lawn mowing and mosquito control as JSON entries. Mosquito control maps to `pest_control` and yard and lawn to `landscaping`/`lawn` until new categories are added.
+- **#128:** the gardener (#155) replaces separate yard maintenance and lawn mowing, and pest and mosquito control are one `pest_control` service (#158), per the owner decisions of 2026-12-08. The homepage already shows one "Pest & mosquito control" card (#157).
 - **#117/#118:** show the all-in resident price using the #137 fee helpers.
 
 ## Verification

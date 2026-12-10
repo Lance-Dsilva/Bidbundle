@@ -165,7 +165,7 @@ export function ProviderMarketplaceFeed() {
   }
 
   return (
-    <div className="space-y-4">
+    <div id="ai-provider-feed" className="space-y-4">
       {!workspace.eligible ? (
         <p
           className="rounded-xl px-4 py-3 text-sm font-medium"

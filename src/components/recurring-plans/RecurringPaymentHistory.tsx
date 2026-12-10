@@ -5,6 +5,8 @@ export type RecurringPaymentSummary = {
   localMonth: string;
   status: string;
   amountCents: number;
+  /** Bundleen's fee, included in amountCents (#137). */
+  feeCents: number;
   cashAmountCents?: number;
   referralCreditCents?: number;
   currency: string;
@@ -41,7 +43,9 @@ export function RecurringPaymentHistory({payments}: {payments: RecurringPaymentS
       <h3 className="font-semibold">{payment.sourceKind === 'monthly' ? 'Monthly service' : 'Service visit'} · {payment.localMonth}</h3>
       <p>{payment.holdReason ? 'Billing review needed' : labels[payment.status] ?? 'Payment status unavailable'}</p>
       <dl className="grid grid-cols-2 gap-2">
-        <dt>Service total</dt><dd>{money(payment.amountCents, payment.currency)}</dd>
+        <dt>Total charged</dt><dd>{money(payment.amountCents, payment.currency)}</dd>
+        <dt>Service</dt><dd>{money(payment.amountCents - payment.feeCents, payment.currency)}</dd>
+        <dt>Bundleen fee</dt><dd>{money(payment.feeCents, payment.currency)}</dd>
         {(payment.referralCreditCents??0)>0&&<><dt>Neighbor credit</dt><dd>{money(payment.referralCreditCents!,payment.currency)}</dd><dt>Card amount</dt><dd>{money(payment.cashAmountCents??payment.amountCents,payment.currency)}</dd></>}
         {payment.refundedCents > 0 && <><dt>Refunded</dt><dd>{money(payment.refundedCents, payment.currency)}</dd></>}
         {payment.providerNetCents !== null && <><dt>Provider share after refunds</dt><dd>{money(payment.providerNetCents, payment.currency)}</dd></>}
@@ -52,7 +56,7 @@ export function RecurringPaymentHistory({payments}: {payments: RecurringPaymentS
       {payment.canRecover === true && <RecurringPaymentRecovery chargeId={payment.id}/>}
       <details><summary className="cursor-pointer min-h-11">Included service visits ({payment.lines.length})</summary>
         <ul className="space-y-2">{payment.lines.map(line => <li key={line.visitId}>
-          <time dateTime={line.localDate}>{line.localDate}</time>: {money(line.grossCents, payment.currency)}
+          <time dateTime={line.localDate}>{line.localDate}</time>: {money(line.grossCents, payment.currency)} including Bundleen’s fee
           {line.refundedCents > 0 && ` · Refunded ${money(line.refundedCents, payment.currency)}`}
         </li>)}</ul>
       </details>

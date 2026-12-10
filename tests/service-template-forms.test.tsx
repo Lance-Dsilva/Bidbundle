@@ -33,6 +33,17 @@ function choosePoolOptional() {
 }
 
 describe("manager: standard service requests (#122)", () => {
+  it("keeps service templates available in the AI-selected community and filtered workspace", () => {
+    const own = dashboard().communities[0];
+    const other = { ...own, id: "hoa-other", name: "Other HOA" };
+    render(<HoaManagerWorkspace dashboard={{ communities: [other, own] }} communityId={own.id} status="open" serviceTemplates={templates} />);
+    expect(screen.getByText("Owned HOA")).toBeInTheDocument();
+    expect(screen.queryByText("Other HOA")).not.toBeInTheDocument();
+    expect(document.getElementById("ai-hoa-requests-hoa-1-open")).not.toBeNull();
+    choosePoolOptional();
+    expect(screen.getByLabelText(/Use Bundleen’s standard Weekly pool care/)).toBeInTheDocument();
+  });
+
   it("offers the standard service only when templates are enabled", () => {
     render(<HoaManagerWorkspace dashboard={dashboard()} />);
     choosePoolOptional();

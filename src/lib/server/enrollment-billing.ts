@@ -9,7 +9,8 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 import { captureProductEvent } from "@/lib/server/product-analytics";
 import { notifyPriceLadderUnlock } from "@/lib/server/price-ladder";
 export type EnrollmentAuthorization = (tx: Prisma.TransactionClient) => Promise<void>;
-const VERSION = "capped-completed-visit-v1";
+import { chargeFeeConfig, enrollmentTermsVersion } from "@/lib/server/charge-fee-config";
+import { maximumWithPerChargeFees } from "@/lib/fee-on-top-amounts";
 function stripeClient() {
   const key = process.env.STRIPE_SECRET_KEY;
   if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) throw new HoaWorkflowError("Sandbox enrollment is unavailable.", 503);
@@ -25,9 +26,12 @@ async function snapshot(tx: Prisma.TransactionClient, payerId: string, requestId
   if (!commitment?.acceptedAt || request.poolTemplate || (requireOpen && (request.status !== "collecting_interest" || request.participantsLockedAt ||
       (request.enrollmentClosesAt && request.enrollmentClosesAt <= new Date())))) throw new HoaWorkflowError("This service is not open for capped enrollment.", 409);
   if (commitment.guaranteedPerHomeCents < request.totalOccurrences * 50) throw new HoaWorkflowError("This service needs billing review before card enrollment.", 409);
-  const immutableTerms = [VERSION, requestId, payerId, membership.id, membership.unitId, commitment.id, commitment.providerUserId,
+  // v2 (#137): the resident accepts the provider maximum plus the fee rule in force.
+  const feeConfig = chargeFeeConfig();
+  const termsVersion = enrollmentTermsVersion(feeConfig);
+  const immutableTerms = [termsVersion, requestId, payerId, membership.id, membership.unitId, commitment.id, commitment.providerUserId,
     commitment.scope, request.category, request.description, request.recurrenceIntervalDays, request.totalOccurrences, request.startDate?.toISOString(), request.requiresAfterPhoto];
-  return { request, membership, payer, commitment, immutableTerms };
+  return { request, membership, payer, commitment, immutableTerms, termsVersion, feeConfig };
 }
 async function lockSnapshot(tx: Prisma.TransactionClient, payerId: string, requestId: string, requireOpen = true) {
   await tx.$queryRaw`SELECT "id" FROM "HoaServiceRequest" WHERE "id"=${requestId} FOR UPDATE`;
@@ -56,7 +60,7 @@ export async function getEnrollmentBillingOffer(payerId: string, requestId: stri
   if (process.env.STRIPE_TEST_PAYMENTS !== "1") throw new HoaWorkflowError("Sandbox enrollment is unavailable.", 503);
   const s = await snapshot(db, payerId, requestId);
   const cards = await reusableCards(payerId, s.payer.stripeTestCustomerId);
-  return { savedCards: cards.map(({ reference, brand, last4 }) => ({ reference, brand, last4 })), title: s.request.title, scope: s.commitment.scope, maximumCents: s.commitment.guaranteedPerHomeCents, currency: "usd",
+  return { savedCards: cards.map(({ reference, brand, last4 }) => ({ reference, brand, last4 })), title: s.request.title, scope: s.commitment.scope, maximumCents: s.commitment.guaranteedPerHomeCents, maximumTotalCents: maximumWithPerChargeFees(s.commitment.guaranteedPerHomeCents, s.request.totalOccurrences, s.feeConfig), feeBps: s.feeConfig.feeBps, feeMinCents: s.feeConfig.feeMinCents, currency: "usd",
     totalOccurrences: s.request.totalOccurrences, recurrenceLabel: s.request.recurrenceLabel, termsToken: token(s.immutableTerms, s.commitment.guaranteedPerHomeCents) };
 }
 export async function startEnrollmentBilling(payerId: string, requestId: string, consentId: string, termsToken: string, savedCardReference?: string, authorize?: EnrollmentAuthorization) {
@@ -77,7 +81,7 @@ export async function startEnrollmentBilling(payerId: string, requestId: string,
     }
     const createdConsent = await tx.enrollmentBillingConsent.create({ data: { id: consentId, requestId, payerUserId: payerId, unitId: s.membership.unitId!, membershipId: s.membership.id,
       commitmentId: s.commitment.id, providerUserId: s.commitment.providerUserId, maximumCents: s.commitment.guaranteedPerHomeCents,
-      currency: "usd", termsVersion: VERSION, termsToken } });
+      currency: "usd", termsVersion: s.termsVersion, termsToken } });
     return { consent: createdConsent, created: true, communityId: s.request.communityId };
   });
   const consent = started.consent;

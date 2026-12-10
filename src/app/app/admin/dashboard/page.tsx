@@ -142,7 +142,7 @@ export default async function AdminDashboardPage() {
           </div>
         </div>
 
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <div id="ai-admin-overview" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <MetricCard label="HOA accounts" value={totalHoa} detail={`${onboardingHoa} currently onboarding`} icon="house" href="/app/admin/communities?type=hoa" />
           <MetricCard label="Live households" value={activeHouseholds.toLocaleString()} detail={`${householdCoverage}% of ${householdCapacity.toLocaleString()} declared homes`} icon="users" tone="blue" href="/app/admin/communities?type=hoa" />
           <MetricCard label="Open service requests" value={crm.operations.activeRequests} detail={`${crm.operations.submittedBids} provider bids awaiting decisions`} icon="clipboard" tone="violet" />

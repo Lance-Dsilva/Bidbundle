@@ -33,3 +33,10 @@ it("rejects refunds above gross and unsupported tiny service values",()=>{
   expect(()=>referralRefundAmounts(100,50,101)).toThrow();
   expect(()=>referralChargeAmounts(49,100)).toThrow();
 });
+
+it("limits credit to the Bundleen fee when a cap is given (#137)",()=>{
+  expect(referralChargeAmounts(3575,5000,325)).toEqual({grossCents:3575,creditCents:325,cashCents:3250});
+  expect(referralChargeAmounts(3575,100,325)).toEqual({grossCents:3575,creditCents:100,cashCents:3475});
+  expect(referralChargeAmounts(3575,5000,0)).toEqual({grossCents:3575,creditCents:0,cashCents:3575});
+  expect(()=>referralChargeAmounts(3575,100,-1)).toThrow();
+});

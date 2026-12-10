@@ -1,4 +1,6 @@
 import "server-only";
+import { chargeFeeConfig, currentFeeTerms } from "@/lib/server/charge-fee-config";
+import { recurringMonthlyMaximumWithFee } from "@/lib/fee-on-top-amounts";
 import { createHash, randomUUID } from "node:crypto";
 import Stripe from "stripe";
 import { z } from "zod";
@@ -66,9 +68,15 @@ async function resident(tx:Tx,payerId:string,planId:string){const plan=await loc
  if(plan.status!=="active"||!plan.acceptedAt)throw new HoaWorkflowError("This plan is not accepting enrollments.",409);
  return{plan,payer,membership};
 }
-const consentToken=(planToken:string,payer:string,membership:string,unit:string,start:string,cap:number)=>hash([RECURRING_TERMS_VERSION,planToken,payer,membership,unit,start,cap]);
-export async function getRecurringOffer(payerId:string,planId:string){enabled();return db.$transaction(async tx=>{const {plan,payer,membership}=await resident(tx,payerId,planId);const startDate=[plan.anchorDate,zonedDateKey(new Date(),plan.timezone)].sort().at(-1)!;
- return{planId,scope:plan.scope,monthlyCapCents:plan.monthlyPriceCents,currency:plan.currency,billingMode:plan.billingMode,timezone:plan.timezone,cadenceDays:plan.cadenceDays,startDate,noticeDays:30,termsVersion:RECURRING_TERMS_VERSION,termsToken:consentToken(plan.termsToken,payer.id,membership.id,membership.unitId!,startDate,plan.monthlyPriceCents)};});}
+/**
+ * The stored version stays recurring-monthly-cap-v1 (the database pins it), so
+ * the fee rule in force is bound into the token instead (#137). Charges
+ * recompute this token; a fee change makes the subscription need review.
+ */
+export const recurringConsentToken=(planToken:string,payer:string,membership:string,unit:string,start:string,cap:number)=>hash([RECURRING_TERMS_VERSION,planToken,payer,membership,unit,start,cap,currentFeeTerms()]);
+const consentToken=recurringConsentToken;
+export async function getRecurringOffer(payerId:string,planId:string){enabled();return db.$transaction(async tx=>{const feeConfig=chargeFeeConfig();const {plan,payer,membership}=await resident(tx,payerId,planId);const startDate=[plan.anchorDate,zonedDateKey(new Date(),plan.timezone)].sort().at(-1)!;
+ return{planId,scope:plan.scope,monthlyCapCents:plan.monthlyPriceCents,monthlyMaximumWithFeeCents:recurringMonthlyMaximumWithFee(plan,feeConfig),...feeConfig,currency:plan.currency,billingMode:plan.billingMode,timezone:plan.timezone,cadenceDays:plan.cadenceDays,startDate,noticeDays:30,termsVersion:RECURRING_TERMS_VERSION,termsToken:consentToken(plan.termsToken,payer.id,membership.id,membership.unitId!,startDate,plan.monthlyPriceCents)};});}
 export async function startRecurringSubscription(payerId:string,planId:string,input:{id:string;startDate:string;termsToken:string;accepted:boolean}){
  const stripe=client();if(input.accepted!==true)throw new HoaWorkflowError("Accept the recurring monthly maximum and notice terms.",400);
  const subscription=await db.$transaction(async tx=>{const {plan,payer,membership}=await resident(tx,payerId,planId);

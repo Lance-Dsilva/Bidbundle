@@ -3,6 +3,7 @@ import "server-only";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError, requireActiveResident, requireManagedHoa } from "@/lib/server/hoa";
 import type { SessionUser } from "@/lib/server/auth";
+import type { AiPageContext } from "@/lib/validation/ai";
 import type { AppRole } from "@/lib/validation/auth";
 import { AiToolError } from "@/lib/server/ai/errors";
 
@@ -16,6 +17,8 @@ export type AiCallerScope = {
   userId: string;
   role: AppRole;
   isAdmin: boolean;
+  /** Untrusted selection hint. Every tool reauthorizes before use. */
+  context?: AiPageContext;
 };
 
 export function buildCallerScope(user: SessionUser): AiCallerScope {
