@@ -1,10 +1,13 @@
-import { MIN_GROUP_HOMES } from "@/lib/service-templates/schema";
-
 /** Quotes to collect before choosing a provider, so the manager compares like with like. */
 export const TARGET_QUOTES = 3;
 
+/** Opening bidding needs at least one joined home when the request sets no minimum. */
+export const DEFAULT_HOMES_TO_START = 1;
+
 export type LaunchServiceInput = {
   requestId: string;
+  /** HoaServiceRequest status; decides which step the workflow allows next. */
+  requestStatus: string;
   serviceLabel: string;
   minHomes: number | null;
   joinedHomes: number;
@@ -49,17 +52,22 @@ function nextStep(community: Omit<LaunchCommunity, "nextStep">): string {
   if (community.services.length === 0) return "Open a service request";
   if (community.rollout === "not_started") return "Send announcement";
   const closest = community.services.find((service) => !service.serviceActive)!;
-  if (!closest.quoteChosen && closest.quotesReceived < TARGET_QUOTES)
-    return `Get ${plural(TARGET_QUOTES - closest.quotesReceived, "quote")}`;
-  if (!closest.quoteChosen) return "Choose a quote";
-  if (closest.homesToStart > 0) return `Find ${plural(closest.homesToStart, "home")}`;
-  return "Start service";
+  switch (closest.requestStatus) {
+    case "collecting_interest":
+      return closest.homesToStart > 0 ? `Find ${plural(closest.homesToStart, "home")}` : "Open bidding";
+    case "open_for_bids":
+      return closest.quotesReceived < TARGET_QUOTES ? `Get ${plural(TARGET_QUOTES - closest.quotesReceived, "quote")}` : "Choose a quote";
+    case "bidding_closed":
+      return closest.quotesReceived > 0 ? "Choose a quote" : "No quotes: review request";
+    default:
+      return "Start service";
+  }
 }
 
 export function summarizeLaunchCommunity(input: LaunchCommunityInput): LaunchCommunity {
   const services = input.services
     .map((service) => {
-      const neededHomes = service.minHomes ?? MIN_GROUP_HOMES;
+      const neededHomes = service.minHomes ?? DEFAULT_HOMES_TO_START;
       return { ...service, neededHomes, homesToStart: Math.max(0, neededHomes - service.joinedHomes) };
     })
     .sort((a, b) => Number(a.serviceActive) - Number(b.serviceActive) || a.homesToStart - b.homesToStart || b.quotesReceived - a.quotesReceived);

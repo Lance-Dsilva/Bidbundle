@@ -27,10 +27,12 @@ export async function getLaunchDashboard(): Promise<{ communities: LaunchCommuni
         where: { status: { in: [...LAUNCH_REQUEST_STATUSES] } },
         select: {
           id: true,
+          status: true,
           category: true,
           minHomes: true,
           _count: { select: { participations: { where: { response: "joined" } } } },
-          bids: { where: { status: { in: ["submitted", "accepted"] } }, select: { status: true } },
+          // Awarding one quote marks the others rejected; they still count as received.
+          bids: { where: { status: { notIn: ["draft", "withdrawn"] } }, select: { status: true } },
           agreement: { select: { status: true } },
         },
       },
@@ -45,6 +47,7 @@ export async function getLaunchDashboard(): Promise<{ communities: LaunchCommuni
       onboardingStatus: row.type === "hoa" ? (row.hoaProfile?.onboardingStatus ?? "draft") : null,
       services: row.hoaRequests.map((request) => ({
         requestId: request.id,
+        requestStatus: request.status,
         serviceLabel: serviceCategoryLabel(request.category),
         minHomes: request.minHomes,
         joinedHomes: request._count.participations,
