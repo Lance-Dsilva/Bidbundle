@@ -1,4 +1,5 @@
 import "server-only";
+import { stripeLivemode } from "@/lib/server/stripe-mode";
 
 import Stripe from "stripe";
 
@@ -40,8 +41,8 @@ export async function verifyStripeTestWebhook(
       typeof event.type !== "string" || !event.data?.object) {
     throw new StripeWebhookError("Invalid Stripe event.", 400);
   }
-  if (event.livemode !== false) {
-    throw new StripeWebhookError("Only Stripe test events are accepted.", 400);
+  if (event.livemode !== stripeLivemode()) {
+    throw new StripeWebhookError("Stripe event mode does not match this deployment.", 400);
   }
   if ((source === "connect") !== Boolean(event.account)) {
     throw new StripeWebhookError("Stripe event sent to the wrong webhook.", 400);

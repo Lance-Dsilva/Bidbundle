@@ -1,4 +1,5 @@
 import "server-only";
+import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { paymentCashCents, paymentRefundedCashCents, providerTransferSource } from "@/lib/referral-credit-amounts";
 import { recordReferralPaymentSuccess } from "@/lib/server/referral-credits";
 import Stripe from "stripe";
@@ -8,7 +9,7 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 /** Sandbox only; preserve a durable attempt timestamp before any transfer network call. */
 export async function transferStripeTestPayment(visitId: string) {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_TRANSFERS !== "1" || !key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) throw new HoaWorkflowError("Sandbox transfers are unavailable.", 503);
+  if (process.env.STRIPE_TEST_TRANSFERS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox transfers are unavailable.", 503);
   const stripe = new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
   // Reserve only after eligibility checks. A second locked check closes the
   // claim-intake race between reservation commit and the external mutation.
@@ -28,7 +29,7 @@ export async function transferStripeTestPayment(visitId: string) {
       const found = matches[0];
       if (found) {
         const objectId = (value: string | { id: string } | null) => typeof value === "string" ? value : value?.id ?? null;
-        if (found.livemode !== false || found.amount !== (payment.transferAmountCents ?? payment.providerAmountCents) || found.currency !== payment.currency || objectId(found.destination) !== payment.providerAccountId || objectId(found.source_transaction) !== providerTransferSource(payment) || found.amount_reversed !== payment.providerReversedCents) throw new HoaWorkflowError("Recovered transfer identity needs reconciliation.", 409);
+        if (found.livemode !== stripeLivemode() || found.amount !== (payment.transferAmountCents ?? payment.providerAmountCents) || found.currency !== payment.currency || objectId(found.destination) !== payment.providerAccountId || objectId(found.source_transaction) !== providerTransferSource(payment) || found.amount_reversed !== payment.providerReversedCents) throw new HoaWorkflowError("Recovered transfer identity needs reconciliation.", 409);
         await tx.stripeTestPayment.update({ where: { visitId }, data: { stripeTransferId: found.id } });
         if (paymentCashCents(payment) === 0) {
           await tx.stripeTestPayment.update({where:{visitId},data:{status:"succeeded",creditSettledAt:new Date()}});
@@ -53,14 +54,14 @@ export async function transferStripeTestPayment(visitId: string) {
     if (payment.transferAmountCents != null && (payment.transferAmountCents !== providerAmount || payment.transferRefundedBeforeCents !== refunded)) throw new HoaWorkflowError("Reserved transfer balance needs reconciliation.", 409);
     if (!creditOnly) {
     const charge = await stripe.charges.retrieve(payment.stripeChargeId!);
-    if (charge.livemode !== false || !charge.paid || charge.disputed || charge.amount_refunded !== paymentRefundedCashCents(payment) ||
+    if (charge.livemode !== stripeLivemode() || !charge.paid || charge.disputed || charge.amount_refunded !== paymentRefundedCashCents(payment) ||
         charge.amount !== paymentCashCents(payment) || charge.amount_captured !== paymentCashCents(payment) || charge.currency !== payment.currency ||
         charge.payment_intent !== payment.stripePaymentIntentId || charge.customer !== payment.customerId) throw new HoaWorkflowError("The charge is not eligible for transfer.", 409);
     }
     if (payment.referralCreditCents > 0) {
       const balance = await stripe.balance.retrieve();
       const available = balance.available.filter(b=>b.currency===payment.currency).reduce((n,b)=>n+b.amount,0);
-      if (balance.livemode !== false || available < providerAmount + payment.hoaShareCents) throw new HoaWorkflowError("Platform credit funding is pending. No provider amount was reduced; retry after funding.",409);
+      if (balance.livemode !== stripeLivemode() || available < providerAmount + payment.hoaShareCents) throw new HoaWorkflowError("Platform credit funding is pending. No provider amount was reduced; retry after funding.",409);
     }
     await tx.$queryRaw`SELECT provider."id" FROM "User" provider JOIN "ProviderProfile" profile ON profile."userId" = provider."id"
       WHERE provider."id" = ${payment.providerUserId} FOR SHARE OF provider, profile`;
@@ -77,7 +78,7 @@ export async function transferStripeTestPayment(visitId: string) {
       amount: providerAmount, currency: payment.currency, destination: payment.providerAccountId,
       ...(providerTransferSource(payment) ? {source_transaction:providerTransferSource(payment)!} : {}), transfer_group: `request_${payment.requestId}`, metadata: { bundleenVisitId: visitId },
     }, { idempotencyKey: `transfer_visit_${visitId}` });
-    if (transfer.livemode !== false || transfer.amount !== providerAmount || transfer.currency !== payment.currency ||
+    if (transfer.livemode !== stripeLivemode() || transfer.amount !== providerAmount || transfer.currency !== payment.currency ||
         transfer.destination !== payment.providerAccountId || transfer.source_transaction !== providerTransferSource(payment)) throw new HoaWorkflowError("Unexpected sandbox transfer response.", 409);
     await tx.stripeTestPayment.update({ where: { visitId }, data: { stripeTransferId: transfer.id, ...(creditOnly ? {status:"succeeded",creditSettledAt:new Date()} : {}) } });
     if (creditOnly) await recordReferralPaymentSuccess(tx,{kind:"visit",id:visitId});

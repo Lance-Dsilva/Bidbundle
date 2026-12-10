@@ -1,6 +1,7 @@
 import { reconcileRecurringFinancialEvent } from "@/lib/server/recurring-financial-events";
 import { notifyStripeTestPaymentProblem } from "@/lib/server/stripe-test-payment-notifications";
 import "server-only";
+import { isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { FINANCIAL_EVENT_TYPES, reconcileStripeFinancialEvent } from "@/lib/server/stripe-financial-events";
 import { db } from "@/lib/server/db";
 import { chargeStripeTestVisit } from "@/lib/server/stripe-test-payments";
@@ -12,7 +13,7 @@ export async function reconcileStripeTestPayments(limit = 3) {
   const result = { processed: 0, refreshed: 0, failed: 0 };
   const payments = process.env.STRIPE_TEST_PAYMENTS === "1";
   const connect = process.env.STRIPE_TEST_CONNECT === "1";
-  const financial = /^(sk|rk)_test_[A-Za-z0-9]+$/.test(process.env.STRIPE_SECRET_KEY ?? "");
+  const financial = isStripeSecretKeyForMode(process.env.STRIPE_SECRET_KEY);
   if (!payments && !connect && !financial) return result;
   const take = Math.min(3, Math.max(1, Math.floor(limit)));
   const types = [

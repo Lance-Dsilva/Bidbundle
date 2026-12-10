@@ -2,8 +2,10 @@
 import { useRef, useState } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
+import { stripePublishableKeyForMode } from "@/lib/stripe-publishable-key";
 const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
-const stripePromise = key?.startsWith("pk_test_") ? loadStripe(key) : null;
+const modeKey = stripePublishableKeyForMode(key);
+const stripePromise = modeKey ? loadStripe(modeKey) : null;
 type State = { status: string; clientSecret?: string };
 async function post<T>(visitId: string, body: unknown): Promise<T> {
   const response = await fetch(`/api/hoa/payments/${encodeURIComponent(visitId)}/recovery`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });

@@ -1,4 +1,5 @@
 import "server-only";
+import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import Stripe from "stripe";
 import { paymentCashCents, paymentRefundedCashCents } from "@/lib/referral-credit-amounts";
 import type { Prisma } from "@/generated/prisma/client";
@@ -93,10 +94,10 @@ export async function getResidentTestReceipt(payerUserId: string, visitId: strin
   const payment = await db.stripeTestPayment.findFirst({ where: { visitId, residentUserId: payerUserId } });
   if (!payment?.stripeChargeId || !payment.stripePaymentIntentId) throw new HoaWorkflowError("Receipt not found.", 404);
   const key = process.env.STRIPE_SECRET_KEY;
-  if (!key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) throw new HoaWorkflowError("Sandbox receipts are unavailable.", 503);
+  if (!isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox receipts are unavailable.", 503);
   const stripe = new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
   const charge = await stripe.charges.retrieve(payment.stripeChargeId);
-  if (charge.id !== payment.stripeChargeId || charge.livemode !== false || !charge.paid ||
+  if (charge.id !== payment.stripeChargeId || charge.livemode !== stripeLivemode() || !charge.paid ||
       charge.payment_intent !== payment.stripePaymentIntentId || charge.customer !== payment.customerId ||
       charge.amount !== paymentCashCents(payment) || charge.currency !== payment.currency || !charge.receipt_url) {
     throw new HoaWorkflowError("Receipt requires billing review.", 409);

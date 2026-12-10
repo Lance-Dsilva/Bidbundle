@@ -1,4 +1,5 @@
 import "server-only";
+import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { recordReferralSourceReview } from "@/lib/server/referral-credits";
 import Stripe from "stripe";
 import { paymentCashCents, paymentRefundedCashCents, providerTransferSource } from "@/lib/referral-credit-amounts";
@@ -11,7 +12,7 @@ const idOf = (value: string | { id: string } | null) => typeof value === "string
 const invalid = () => new HoaWorkflowError("Financial event identity requires review.", 409);
 function client() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (!key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) throw new HoaWorkflowError("Sandbox reconciliation is unavailable.", 503);
+  if (!isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox reconciliation is unavailable.", 503);
   // Read-only reconciliation continues for persisted events even if money-movement flags are off.
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
@@ -28,7 +29,7 @@ export async function reconcileStripeFinancialEvent(eventId: string) {
       await db.stripeTestPaymentAttempt.findFirst({ where: { setupIntentId: event.objectId } });
     if (known) {
       const setup = await stripe.setupIntents.retrieve(event.objectId);
-      if (setup.id !== event.objectId || setup.livemode !== false || setup.status !== "succeeded" || idOf(setup.customer) !== known.customerId || idOf(setup.payment_method) !== known.paymentMethodId) throw invalid();
+      if (setup.id !== event.objectId || setup.livemode !== stripeLivemode() || setup.status !== "succeeded" || idOf(setup.customer) !== known.customerId || idOf(setup.payment_method) !== known.paymentMethodId) throw invalid();
     }
     // An unbound setup cannot grant consent, save a card or join a household from metadata alone.
     await db.stripeTestEvent.updateMany({ where: { id: eventId, processedAt: null }, data: { processedAt: new Date() } });
@@ -38,7 +39,7 @@ export async function reconcileStripeFinancialEvent(eventId: string) {
   let disputeId: string | null = null;
   if (event.eventType.startsWith("charge.dispute.")) {
     const dispute = await stripe.disputes.retrieve(event.objectId);
-    if (dispute.id !== event.objectId || dispute.livemode !== false || !idOf(dispute.charge)) throw invalid();
+    if (dispute.id !== event.objectId || dispute.livemode !== stripeLivemode() || !idOf(dispute.charge)) throw invalid();
     chargeId = idOf(dispute.charge)!; disputeId = dispute.id;
   } else if (event.eventType === "transfer.reversed") {
     const known = await db.stripeTestPayment.findUnique({ where: { stripeTransferId: event.objectId } });
@@ -50,7 +51,7 @@ export async function reconcileStripeFinancialEvent(eventId: string) {
         if((await tx.stripeTestEvent.findUniqueOrThrow({where:{id:eventId}})).processedAt)return;
         const payment=await tx.stripeTestPayment.findUniqueOrThrow({where:{visitId:known.visitId}});
         const transfer=await stripe.transfers.retrieve(event.objectId);
-        if(transfer.id!==payment.stripeTransferId||transfer.livemode!==false||transfer.amount!==(payment.transferAmountCents??payment.providerAmountCents)||transfer.currency!==payment.currency||idOf(transfer.destination)!==payment.providerAccountId||idOf(transfer.source_transaction)!==null||transfer.metadata.bundleenVisitId!==payment.visitId||!payment.creditSettledAt)throw invalid();
+        if(transfer.id!==payment.stripeTransferId||transfer.livemode !== stripeLivemode()||transfer.amount!==(payment.transferAmountCents??payment.providerAmountCents)||transfer.currency!==payment.currency||idOf(transfer.destination)!==payment.providerAccountId||idOf(transfer.source_transaction)!==null||transfer.metadata.bundleenVisitId!==payment.visitId||!payment.creditSettledAt)throw invalid();
         let hold=payment.reconciliationHoldReason;
         const list=await stripe.transfers.listReversals(transfer.id,{limit:100});
         if(list.has_more)hold??="incomplete_processor_history";
@@ -77,7 +78,7 @@ export async function reconcileStripeFinancialEvent(eventId: string) {
     // Match the already persisted intent, never arbitrary metadata, before recovering its charge identity.
     const candidate = await stripe.charges.retrieve(chargeId);
     const intentId = idOf(candidate.payment_intent);
-    if (candidate.livemode === false && intentId) owner = await db.stripeTestPayment.findUnique({ where: { stripePaymentIntentId: intentId } });
+    if (candidate.livemode === stripeLivemode() && intentId) owner = await db.stripeTestPayment.findUnique({ where: { stripePaymentIntentId: intentId } });
   }
   if (!owner) { await db.stripeTestEvent.updateMany({ where: { id: eventId, processedAt: null }, data: { processedAt: new Date() } }); return; }
   await db.$transaction(async tx => {
@@ -87,7 +88,7 @@ export async function reconcileStripeFinancialEvent(eventId: string) {
     if (currentEvent.processedAt) return;
     let payment = await tx.stripeTestPayment.findUniqueOrThrow({ where: { visitId: owner.visitId } });
     const charge = await stripe.charges.retrieve(chargeId);
-    if ((payment.stripeChargeId && charge.id !== payment.stripeChargeId) || charge.id !== chargeId || charge.livemode !== false || !charge.paid || charge.amount !== paymentCashCents(payment) || charge.amount_captured !== paymentCashCents(payment) ||
+    if ((payment.stripeChargeId && charge.id !== payment.stripeChargeId) || charge.id !== chargeId || charge.livemode !== stripeLivemode() || !charge.paid || charge.amount !== paymentCashCents(payment) || charge.amount_captured !== paymentCashCents(payment) ||
         charge.currency !== payment.currency || idOf(charge.customer) !== payment.customerId || idOf(charge.payment_intent) !== payment.stripePaymentIntentId ||
         !Number.isSafeInteger(charge.amount_refunded) || charge.amount_refunded < 0 || charge.amount_refunded > paymentCashCents(payment)) throw invalid();
     if (!payment.stripeChargeId) payment = await tx.stripeTestPayment.update({ where: { visitId: payment.visitId }, data: { stripeChargeId: charge.id } });
@@ -96,7 +97,7 @@ export async function reconcileStripeFinancialEvent(eventId: string) {
     let observedDisputeStatus = payment.observedDisputeStatus;
     if (observedDisputeId) {
       const dispute = await stripe.disputes.retrieve(observedDisputeId);
-      if (dispute.id !== observedDisputeId || dispute.livemode !== false || idOf(dispute.charge) !== charge.id || dispute.currency !== payment.currency || dispute.amount <= 0 || dispute.amount > paymentCashCents(payment)) throw invalid();
+      if (dispute.id !== observedDisputeId || dispute.livemode !== stripeLivemode() || idOf(dispute.charge) !== charge.id || dispute.currency !== payment.currency || dispute.amount <= 0 || dispute.amount > paymentCashCents(payment)) throw invalid();
       observedDisputeStatus = dispute.status;
       if (!["won", "warning_closed"].includes(dispute.status)) hold = "processor_dispute";
     }
@@ -113,7 +114,7 @@ export async function reconcileStripeFinancialEvent(eventId: string) {
     let reversed = 0;
     if (payment.stripeTransferId) {
       const transfer = await stripe.transfers.retrieve(payment.stripeTransferId);
-      if (transfer.id !== payment.stripeTransferId || transfer.livemode !== false || transfer.amount !== (payment.transferAmountCents ?? payment.providerAmountCents) || transfer.currency !== payment.currency ||
+      if (transfer.id !== payment.stripeTransferId || transfer.livemode !== stripeLivemode() || transfer.amount !== (payment.transferAmountCents ?? payment.providerAmountCents) || transfer.currency !== payment.currency ||
           idOf(transfer.destination) !== payment.providerAccountId || idOf(transfer.source_transaction) !== providerTransferSource(payment) ||
           !Number.isSafeInteger(transfer.amount_reversed) || transfer.amount_reversed < 0 || transfer.amount_reversed > (payment.transferAmountCents ?? payment.providerAmountCents)) throw invalid();
       reversed = transfer.amount_reversed;

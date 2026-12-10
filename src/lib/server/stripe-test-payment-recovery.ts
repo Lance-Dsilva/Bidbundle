@@ -1,4 +1,5 @@
 import "server-only";
+import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { paymentCashCents } from "@/lib/referral-credit-amounts";
 import Stripe from "stripe";
 import type { Prisma, StripeTestPayment } from "@/generated/prisma/client";
@@ -9,7 +10,7 @@ import { chargeStripeTestVisit } from "@/lib/server/stripe-test-payments";
 
 function client() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) throw new HoaWorkflowError("Sandbox payment recovery is unavailable.", 503);
+  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox payment recovery is unavailable.", 503);
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 async function ownedPayment(payerId: string, visitId: string) {
@@ -23,7 +24,7 @@ async function ownedPayment(payerId: string, visitId: string) {
 async function verifiedIntent(stripe: Stripe, payment: StripeTestPayment, reader: Pick<Prisma.TransactionClient, "stripeTestPaymentAttempt"> = db) {
   const intent = await stripe.paymentIntents.retrieve(payment.stripePaymentIntentId!);
   const methods = await reader.stripeTestPaymentAttempt.findMany({ where: { visitId: payment.visitId }, select: { paymentMethodId: true } });
-  if (intent.livemode !== false || intent.id !== payment.stripePaymentIntentId || intent.amount !== paymentCashCents(payment) ||
+  if (intent.livemode !== stripeLivemode() || intent.id !== payment.stripePaymentIntentId || intent.amount !== paymentCashCents(payment) ||
       intent.currency !== payment.currency || (payment.receiptEmail && intent.receipt_email !== payment.receiptEmail) || intent.customer !== payment.customerId || intent.metadata.bundleenVisitId !== payment.visitId ||
       (intent.payment_method !== payment.paymentMethodId && !methods.some(row => row.paymentMethodId === intent.payment_method) && !(intent.payment_method === null && intent.status === "requires_payment_method"))) {
     throw new HoaWorkflowError("Payment requires billing review.", 409);
@@ -46,7 +47,7 @@ export async function startStripeTestPaymentRecovery(payerId: string, visitId: s
   const setup = await stripe.setupIntents.create({ customer: payment.customerId, usage: "off_session", allowed_payment_method_types: ["card"],
     metadata: { bundleenVisitId: visitId, bundleenRecoveryAttemptId: attemptId, bundleenTermsToken: payment.termsToken },
   }, { idempotencyKey: `recover_card_${visitId}_${attemptId}` });
-  if (setup.livemode !== false || setup.customer !== payment.customerId || !setup.client_secret) throw new HoaWorkflowError("Sandbox card setup is unavailable.", 503);
+  if (setup.livemode !== stripeLivemode() || setup.customer !== payment.customerId || !setup.client_secret) throw new HoaWorkflowError("Sandbox card setup is unavailable.", 503);
   await ownedPayment(payerId, visitId);
   return { clientSecret: setup.client_secret };
 }
@@ -54,9 +55,9 @@ export async function retryStripeTestPayment(payerId: string, visitId: string, a
   const stripe = client(); const payment = await ownedPayment(payerId, visitId);
   const setup = await stripe.setupIntents.retrieve(setupIntentId, { expand: ["payment_method"] });
   const method = setup.payment_method;
-  if (setup.livemode !== false || setup.status !== "succeeded" || setup.customer !== payment.customerId ||
+  if (setup.livemode !== stripeLivemode() || setup.status !== "succeeded" || setup.customer !== payment.customerId ||
       setup.metadata?.bundleenVisitId !== visitId || setup.metadata.bundleenRecoveryAttemptId !== attemptId || setup.metadata.bundleenTermsToken !== payment.termsToken ||
-      !method || typeof method === "string" || method.livemode !== false || method.customer !== payment.customerId || !method.card) {
+      !method || typeof method === "string" || method.livemode !== stripeLivemode() || method.customer !== payment.customerId || !method.card) {
     throw new HoaWorkflowError("No verified replacement card was found for this payment.", 409);
   }
   await db.$transaction(async tx => {
