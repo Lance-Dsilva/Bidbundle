@@ -155,8 +155,15 @@ export async function decideAddressRequest(
     if (request.status !== "pending") throw new HoaWorkflowError("That request was already decided.");
     const reviewed = { reviewedByUserId: actorUserId, reviewedAt: new Date() };
 
+    // Claim the pending decision atomically before creating a home. A competing
+    // reviewer waits for this transaction, then observes zero pending rows.
+    const claimed = await tx.communityAddressRequest.updateMany({
+      where: { id: request.id, communityId, status: "pending" },
+      data: { status: decision === "approve" ? "approved" : "declined", ...reviewed },
+    });
+    if (claimed.count !== 1) throw new HoaWorkflowError("That request was already decided.");
+
     if (decision === "decline") {
-      await tx.communityAddressRequest.update({ where: { id: request.id }, data: { status: "declined", ...reviewed } });
       return { status: "declined" as const, unitId: null };
     }
 

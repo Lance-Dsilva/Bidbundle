@@ -2,7 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { addressMatchKey } from "@/lib/address-match";
+import { addressMatchKey, unitFromLabel } from "@/lib/address-match";
 import { db } from "@/lib/server/db";
 import { absoluteAppUrl, buildPreferenceAwareNotificationOps, scheduleOutboxDrain } from "@/lib/server/notifications";
 import {
@@ -63,10 +63,12 @@ async function matchAddress(addressLine1: string, postalCode: string) {
   if (!key) return null;
   const units = await db.communityUnit.findMany({
     where: { postalCode, addressLine1: { not: null }, community: { status: "active" } },
-    select: { id: true, communityId: true, addressLine1: true },
+    select: { id: true, communityId: true, addressLine1: true, label: true },
     take: MAX_POSTAL_CODE_CANDIDATES,
   });
-  const unit = units.find((candidate) => addressMatchKey(candidate.addressLine1) === key);
+  const matches = units.filter((candidate) => addressMatchKey(candidate.addressLine1, unitFromLabel(candidate.label)) === key);
+  // Never assign a visitor to an arbitrary home when address lists overlap.
+  const unit = matches.length === 1 ? matches[0] : null;
   return unit ? { communityId: unit.communityId, unitId: unit.id } : null;
 }
 
@@ -90,6 +92,24 @@ export async function submitVisitorInterest(input: VisitorServiceInterestInput):
   });
 }
 
+
+const launchRequestSelect = {
+  id: true, title: true, communityId: true, category: true, serviceTemplateKey: true,
+  requiresPriceCommitment: true, priceCommitment: { select: { acceptedAt: true } }, maxHomes: true,
+  _count: { select: { participations: { where: { response: "joined" as const } } } },
+} as const;
+type LaunchRequest = { category: string; serviceTemplateKey: string | null; requiresPriceCommitment: boolean; priceCommitment: { acceptedAt: Date | null } | null; maxHomes: number | null; _count: { participations: number } };
+function availableLaunch(request: LaunchRequest, serviceKey: string): boolean {
+  return (request.serviceTemplateKey ?? request.category) === serviceKey &&
+    !(request.requiresPriceCommitment && !request.priceCommitment?.acceptedAt) &&
+    !(request.priceCommitment && !request.priceCommitment.acceptedAt) &&
+    (request.maxHomes === null || request._count.participations < request.maxHomes);
+}
+const openLaunchWhere = () => ({ kind: "optional_group" as const, status: "collecting_interest" as const, participantsLockedAt: null,
+  community: { status: "active" as const, type: "hoa" as const },
+  OR: [{ enrollmentClosesAt: null }, { enrollmentClosesAt: { gt: new Date() } }],
+});
+
 /** Interest per service per community, the most recent interest first. */
 export async function listServiceInterestSummary(): Promise<ServiceInterestSummaryRow[]> {
   const [totals, waiting] = await Promise.all([
@@ -108,6 +128,10 @@ export async function listServiceInterestSummary(): Promise<ServiceInterestSumma
   const communities = communityIds.length
     ? await db.community.findMany({ where: { id: { in: communityIds } }, select: { id: true, name: true } })
     : [];
+  const launchRequests = communityIds.length ? await db.hoaServiceRequest.findMany({
+    where: { ...openLaunchWhere(), communityId: { in: communityIds } }, select: launchRequestSelect,
+    orderBy: { createdAt: "desc" },
+  }) : [];
   const names = new Map(communities.map((community) => [community.id, community.name]));
   const waitingCounts = new Map(waiting.map((row) => [`${row.serviceKey}|${row.communityId}`, row._count._all]));
 
@@ -120,6 +144,7 @@ export async function listServiceInterestSummary(): Promise<ServiceInterestSumma
         comingSoon: service?.comingSoon ?? false,
         communityId: row.communityId,
         communityName: row.communityId ? names.get(row.communityId) ?? null : null,
+        launchRequests: launchRequests.filter(request => request.communityId === row.communityId && availableLaunch(request, row.serviceKey)).map(({id, title}) => ({id, title})),
         count: row._count._all,
         waitingCount: waitingCounts.get(`${row.serviceKey}|${row.communityId}`) ?? 0,
         latestAt: (row._max.createdAt ?? new Date(0)).toISOString(),
@@ -132,29 +157,40 @@ export async function listServiceInterestSummary(): Promise<ServiceInterestSumma
 const LAUNCH_NOTICE_BATCH = 500;
 
 /**
- * Tells everyone interested in a launched service, once. Residents get an
+ * Tells eligible people in one HOA about a specific open service request, once. Residents get an
  * in-app notice plus email (respecting their email preference); visitors get
  * an email. Each row is marked notified in the same transaction, and every
  * notice has a deterministic dedupe key, so a retry or double click sends
  * nothing twice.
  */
-export async function sendServiceLaunchNotices(serviceKey: string): Promise<{ notified: number; remaining: number }> {
+export async function sendServiceLaunchNotices(serviceKey: string, communityId: string, requestId: string): Promise<{ notified: number; remaining: number }> {
   const service = catalogService(serviceKey);
   if (!service) throw new ServiceInterestError("That service does not exist.", 404);
   if (service.comingSoon) {
     throw new ServiceInterestError("This service has not launched yet. Mark it live in the service catalog first.", 409);
   }
 
+  const community = await db.community.findFirst({ where: { id: communityId, status: "active", type: "hoa" }, select: { id: true, name: true } });
+  if (!community) throw new ServiceInterestError("Choose an active HOA community for this launch.", 404);
+
+  const request = await db.hoaServiceRequest.findFirst({
+    where: { ...openLaunchWhere(), id: requestId, communityId }, select: launchRequestSelect,
+  });
+  if (!request || !availableLaunch(request, serviceKey)) {
+    throw new ServiceInterestError("Choose an open request for this service in this community, with enrollment capacity and any required provider commitment accepted.", 409);
+  }
+  const linkPath = `/app/homeowner/community#request-${encodeURIComponent(request.id)}`;
+
   const rows = await db.serviceInterest.findMany({
-    where: { serviceKey, notifiedAt: null },
+    where: { serviceKey, communityId, notifiedAt: null, OR: [{ userId: null }, { user: { communityMemberships: { some: { communityId, status: "active", unitId: { not: null } } } } }] },
     orderBy: { createdAt: "asc" },
     take: LAUNCH_NOTICE_BATCH,
     select: { id: true, userId: true, email: true, user: { select: { email: true } } },
   });
   if (rows.length === 0) return { notified: 0, remaining: 0 };
 
-  const title = `${service.name} is now available`;
-  const body = `${service.name} has launched on Bundleen. You asked to hear when it did — open Bundleen to see it for your home.`;
+  const title = `${service.name} is gathering homes in ${community.name}`;
+  const body = `${service.name} is gathering homes in ${community.name}. View the request and its enrollment requirements in your community.`;
   const residentRows = rows.filter((row) => row.userId);
   const visitorRows = rows.filter((row) => !row.userId && row.email);
 
@@ -165,8 +201,8 @@ export async function sendServiceLaunchNotices(serviceKey: string): Promise<{ no
       kind: "account" as const,
       title,
       body,
-      linkPath: "/app/homeowner/dashboard",
-      dedupeKey: `service-launch:${serviceKey}:${row.userId}`,
+      linkPath,
+      dedupeKey: `service-launch:${serviceKey}:${communityId}:${row.userId}`,
     })),
   );
   const visitorOps = visitorRows.length
@@ -175,8 +211,8 @@ export async function sendServiceLaunchNotices(serviceKey: string): Promise<{ no
           data: visitorRows.map((row) => ({
             id: randomUUID(),
             kind: "notification_email",
-            dedupeKey: `email:service-launch:${serviceKey}:${row.email}`,
-            payload: { to: row.email as string, subject: title, text: `${body}\n\nOpen Bundleen: ${absoluteAppUrl("/")}` },
+            dedupeKey: `email:service-launch:${serviceKey}:${communityId}:${row.email}`,
+            payload: { to: row.email as string, subject: title, text: `${body} Sign in or register and verify your community membership to access the request.\n\nOpen Bundleen: ${absoluteAppUrl(linkPath)}` },
             updatedAt: new Date(),
           })),
           skipDuplicates: true,
@@ -194,6 +230,6 @@ export async function sendServiceLaunchNotices(serviceKey: string): Promise<{ no
   ]);
   if (visitorRows.length > 0) scheduleOutboxDrain();
 
-  const remaining = await db.serviceInterest.count({ where: { serviceKey, notifiedAt: null } });
+  const remaining = await db.serviceInterest.count({ where: { serviceKey, communityId, notifiedAt: null, OR: [{ userId: null }, { user: { communityMemberships: { some: { communityId, status: "active", unitId: { not: null } } } } }] } });
   return { notified: rows.length, remaining };
 }

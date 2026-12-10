@@ -46,7 +46,7 @@ export const visitorServiceInterestSchema = z.object({
 
 export type VisitorServiceInterestInput = z.infer<typeof visitorServiceInterestSchema>;
 
-export const serviceLaunchNoticeSchema = z.object({ serviceKey: z.string().min(1).max(64) }).strict();
+export const serviceLaunchNoticeSchema = z.object({ serviceKey: z.string().min(1).max(64), communityId: z.string().min(1).max(128), requestId: z.string().min(1).max(128) }).strict();
 
 export type ServiceInterestSummaryRow = {
   serviceKey: string;
@@ -55,6 +55,7 @@ export type ServiceInterestSummaryRow = {
   comingSoon: boolean;
   communityId: string | null;
   communityName: string | null;
+  launchRequests?: Array<{ id: string; title: string }>;
   count: number;
   /** Interested people not yet sent the launch notice. */
   waitingCount: number;

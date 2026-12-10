@@ -7,13 +7,14 @@ import type { ServiceInterestSummaryRow } from "@/lib/service-interest";
 
 /**
  * Interest in coming-soon services per community, newest first (#127). Once a
- * service is live in the catalog, one click sends everyone still waiting the
- * one-time launch notice.
+ * service is live in the catalog, an admin chooses an eligible request for one
+ * community and sends its launch notice.
  */
 export function ServiceInterestTable() {
   const [rows, setRows] = useState<ServiceInterestSummaryRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [requestIds, setRequestIds] = useState<Record<string, string>>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -27,14 +28,14 @@ export function ServiceInterestTable() {
 
   useEffect(() => { void load(); }, [load]);
 
-  const notify = async (serviceKey: string, serviceName: string) => {
+  const notify = async (serviceKey: string, serviceName: string, communityId: string) => {
     setBusyKey(serviceKey);
     setError(null);
     setSuccess(null);
     try {
       const result = await apiFetch<{ notified: number; remaining: number }>("/admin/service-interest/notify", {
         method: "POST",
-        body: JSON.stringify({ serviceKey }),
+        body: JSON.stringify({ serviceKey, communityId, requestId: requestIds[`${serviceKey}|${communityId}`]?.trim() }),
         cache: "no-store",
       });
       setSuccess(`${serviceName}: launch notice sent to ${result.notified}${result.remaining ? `, ${result.remaining} still to send — click again` : ""}.`);
@@ -46,8 +47,6 @@ export function ServiceInterestTable() {
     }
   };
 
-  const launchedWaiting = new Map<string, string>();
-  for (const row of rows ?? []) if (!row.comingSoon && row.waitingCount > 0) launchedWaiting.set(row.serviceKey, row.serviceName);
 
   return (
     <section className="space-y-4">
@@ -57,21 +56,6 @@ export function ServiceInterestTable() {
       </header>
       {error ? <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700">{error}</p> : null}
       {success ? <p role="status" className="rounded-xl bg-green-50 px-4 py-3 text-sm font-medium text-green-700">{success}</p> : null}
-      {launchedWaiting.size > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {[...launchedWaiting].map(([key, name]) => (
-            <button
-              key={key}
-              type="button"
-              className="h-9 rounded-lg bg-emerald-700 px-3 text-sm font-semibold text-white disabled:opacity-60"
-              disabled={busyKey !== null}
-              onClick={() => void notify(key, name)}
-            >
-              Send {name} launch notice
-            </button>
-          ))}
-        </div>
-      ) : null}
       {rows === null && !error ? <p className="text-sm text-slate-500">Loading…</p> : null}
       {rows && rows.length === 0 ? <p className="text-sm text-slate-500">No one has asked for a coming-soon service yet.</p> : null}
       {rows && rows.length > 0 ? (
@@ -95,6 +79,7 @@ export function ServiceInterestTable() {
                   <td className="px-4 py-2 text-slate-500">{new Date(row.latestAt).toLocaleDateString()}</td>
                   <td className="px-4 py-2 text-slate-500">
                     {row.comingSoon ? "Coming soon" : row.waitingCount > 0 ? `Launched · ${row.waitingCount} not yet notified` : "Launched · notified"}
+                    {!row.comingSoon && row.waitingCount > 0 && row.communityId && (row.launchRequests?.length ?? 0) > 0 ? <><select className="mt-2 block rounded border px-2 py-1" aria-label={`Open request for ${row.serviceName} in ${row.communityName}`} value={requestIds[`${row.serviceKey}|${row.communityId}`] ?? ""} onChange={(event) => setRequestIds(current => ({ ...current, [`${row.serviceKey}|${row.communityId}`]: event.target.value }))}><option value="">Choose an open request</option>{(row.launchRequests ?? []).map(request => <option key={request.id} value={request.id}>{request.title}</option>)}</select><button className="ml-2 underline disabled:opacity-60" disabled={busyKey !== null || !requestIds[`${row.serviceKey}|${row.communityId}`]?.trim()} onClick={() => void notify(row.serviceKey, row.serviceName, row.communityId!)}>Send launch notice to {row.communityName}</button></> : null}
                   </td>
                 </tr>
               ))}

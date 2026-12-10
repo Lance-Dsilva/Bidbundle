@@ -17,7 +17,7 @@ export async function POST(request: Request): Promise<NextResponse> {
   if (!parsed.success) return NextResponse.json({ error: "Choose a service." }, { status: 400 });
 
   try {
-    return NextResponse.json(await sendServiceLaunchNotices(parsed.data.serviceKey));
+    return NextResponse.json(await sendServiceLaunchNotices(parsed.data.serviceKey, parsed.data.communityId, parsed.data.requestId));
   } catch (error) {
     if (error instanceof ServiceInterestError) {
       return NextResponse.json({ error: error.message }, { status: error.status });

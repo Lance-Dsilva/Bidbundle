@@ -33,6 +33,7 @@ vi.mock("@/lib/server/db", () => {
   const tx = {
     communityAddressRequest: {
       findFirst: async () => state.request,
+      updateMany: async (args: Record<string, unknown>) => { state.updates.push(args); return { count: 1 }; },
       update: async (args: Record<string, unknown>) => { state.updates.push(args); return {}; },
     },
     communityUnit: {
@@ -113,7 +114,8 @@ describe("decideAddressRequest", () => {
     state.request = pending;
     expect(await decideAddressRequest("admin-1", "c1", "r1", "approve")).toEqual({ status: "approved", unitId: "new-unit" });
     expect(state.created[0]!.data).toMatchObject({ communityId: "c1", label: "12 Oak St, Unit 4", addressLine1: "12 Oak St", addressVerificationStatus: "verified" });
-    expect(state.updates[0]).toMatchObject({ where: { id: "r1" }, data: { status: "approved", unitId: "new-unit", reviewedByUserId: "admin-1" } });
+    expect(state.updates[0]).toMatchObject({ where: { id: "r1", communityId: "c1", status: "pending" }, data: { status: "approved", reviewedByUserId: "admin-1" } });
+    expect(state.updates[1]).toMatchObject({ data: { unitId: "new-unit" } });
   });
 
   it("declining records the decision only", async () => {
