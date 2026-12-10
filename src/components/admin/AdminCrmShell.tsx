@@ -55,6 +55,12 @@ const customerItems: NavItem[] = [
     match: (pathname) => pathname.startsWith("/app/admin/community-interest"),
   },
   {
+    label: "Service interest",
+    href: "/app/admin/service-interest",
+    icon: "bell",
+    match: (pathname) => pathname.startsWith("/app/admin/service-interest"),
+  },
+  {
     label: "HOA accounts",
     href: "/app/admin/communities?type=hoa",
     icon: "house",

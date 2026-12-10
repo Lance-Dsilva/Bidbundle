@@ -1,3 +1,4 @@
+import { chargeFeeConfig } from "@/lib/server/charge-fee-config";
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { validatePriceLadder, type PriceLadderTier } from "@/lib/price-ladder";
@@ -7,6 +8,8 @@ import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { normalizeServiceCategory, CATEGORY_LABELS } from "@/lib/service-categories";
 import type { PublicEnrollmentAvailability } from "@/lib/public-enrollment";
+import { countByStreet, serviceProgress, type ServiceProgress } from "@/lib/community-progress";
+import { COMING_SOON_SERVICES } from "@/lib/service-interest";
 
 export const validShareToken = (value: string) => /^[A-Za-z0-9_-]{32}$/.test(value);
 export const publicSharingEnabled = () => process.env.PUBLIC_REQUEST_SHARING === "1";
@@ -86,12 +89,50 @@ function serialize(row: PublicRow, path: string, legacyReview = false): PublicRe
   return { enrollmentAvailability: enrollmentAvailability(row, priceLadder, now, legacyReview), priceLadder, verifiedBidders, providerName: row.agreement ? (row.agreement.provider.providerProfile?.companyName?.trim() || "Community service provider") : null, service: category ? CATEGORY_LABELS[category] : "Community service", status: row.status, joinedHomes: row._count.participations, minimumHomes: row.minHomes, enrollmentClosesAt: row.enrollmentClosesAt?.toISOString() ?? null, path };
 }
 
-export async function getPublicCommunity(communityToken: string): Promise<{ name: string; requests: PublicRequestSummary[] } | null> {
+export type PublicCommunityService = PublicRequestSummary & { progress: ServiceProgress };
+export type PublicComingSoonService = { key: string; name: string; interested: number };
+export type PublicCommunity = { name: string; requests: PublicCommunityService[]; comingSoon: PublicComingSoonService[] };
+
+/** Joined homes per street for each listed request (#129). Only street names and counts are returned. */
+async function streetCounts(requestIds: readonly string[]) {
+  const byRequest = new Map<string, Array<string | null>>();
+  if (!requestIds.length) return byRequest;
+  const rows = await db.hoaRequestParticipation.findMany({
+    where: { requestId: { in: [...requestIds] }, response: "joined", unitId: { not: null } },
+    select: { requestId: true, unit: { select: { addressLine1: true } } },
+  });
+  for (const row of rows) (byRequest.get(row.requestId) ?? byRequest.set(row.requestId, []).get(row.requestId)!).push(row.unit?.addressLine1 ?? null);
+  return byRequest;
+}
+
+async function comingSoonInterest(communityId: string): Promise<PublicComingSoonService[]> {
+  const counts = await db.serviceInterest.groupBy({
+    by: ["serviceKey"],
+    where: { communityId, serviceKey: { in: COMING_SOON_SERVICES.map((service) => service.key) } },
+    _count: { _all: true },
+  });
+  const byKey = new Map(counts.map((row) => [row.serviceKey, row._count._all]));
+  return COMING_SOON_SERVICES.map((service) => ({ key: service.key, name: service.name, interested: byKey.get(service.key) ?? 0 }));
+}
+
+export async function getPublicCommunity(communityToken: string): Promise<PublicCommunity | null> {
   if (!publicSharingEnabled() || !validShareToken(communityToken)) return null;
-  const share = await db.communityPublicShare.findFirst({ where: { token: communityToken, community: { status: "active", type: "hoa" } }, select: { community: { select: { name: true, hoaRequests: { where: { kind: "optional_group", status: { in: [...PUBLIC_REQUEST_STATUSES] }, publicShare: { enabled: true } }, select: { ...publicSelect, publicShare: { select: { token: true } } }, orderBy: { createdAt: "desc" }, take: 100 } } } } });
+  const share = await db.communityPublicShare.findFirst({ where: { token: communityToken, community: { status: "active", type: "hoa" } }, select: { community: { select: { id: true, name: true, hoaRequests: { where: { kind: "optional_group", status: { in: [...PUBLIC_REQUEST_STATUSES] }, publicShare: { enabled: true } }, select: { ...publicSelect, publicShare: { select: { token: true } } }, orderBy: { createdAt: "desc" }, take: 100 } } } } });
   if (!share) return null;
-  const legacyReview = await legacyBillingReviewRequests(share.community.hoaRequests);
-  return { name: share.community.name, requests: share.community.hoaRequests.map(row => serialize(row, `/c/${communityToken}/r/${row.publicShare!.token}`, legacyReview.has(row.id))) };
+  const rows = share.community.hoaRequests;
+  const [legacyReview, streets, comingSoon] = await Promise.all([
+    legacyBillingReviewRequests(rows),
+    streetCounts(rows.map((row) => row.id)),
+    comingSoonInterest(share.community.id),
+  ]);
+  return {
+    name: share.community.name,
+    requests: rows.map((row) => {
+      const summary = serialize(row, `/c/${communityToken}/r/${row.publicShare!.token}`, legacyReview.has(row.id));
+      return { ...summary, progress: serviceProgress({ joinedHomes: summary.joinedHomes, minimumHomes: summary.minimumHomes, tiers: summary.priceLadder?.tiers ?? null, streets: countByStreet(streets.get(row.id) ?? []), pricing: row.poolTemplate ? undefined : { totalOccurrences: row.totalOccurrences, fees: chargeFeeConfig() } }) };
+    }),
+    comingSoon,
+  };
 }
 
 export async function getPublicRequest(communityToken: string, requestToken: string): Promise<PublicRequestSummary | null> {

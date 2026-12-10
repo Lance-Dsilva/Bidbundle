@@ -324,7 +324,6 @@ type UnitRow = {
   formattedAddress: string | null;
   addressVerificationStatus: UnitSummary["addressVerificationStatus"];
   occupancyStatus: UnitSummary["occupancyStatus"];
-  accessNotes: string | null;
   memberships: Array<{ user: { fullName: string; email: string } }>;
   invitations: Array<{ email: string }>;
 };
@@ -341,7 +340,6 @@ const unitListSelect = {
   formattedAddress: true,
   addressVerificationStatus: true,
   occupancyStatus: true,
-  accessNotes: true,
   memberships: {
     where: { status: "active" as const },
     select: { user: { select: { fullName: true, email: true } } },
@@ -377,7 +375,6 @@ function serializeUnit(row: UnitRow, hoaLocationReady: boolean): UnitSummary {
         row.latitude !== null &&
         row.longitude !== null,
     occupancyStatus: row.occupancyStatus,
-    accessNotes: row.accessNotes,
     residentName: row.memberships[0]?.user.fullName ?? null,
     residentEmail: row.memberships[0]?.user.email ?? null,
     pendingInviteEmail: row.invitations[0]?.email ?? null,
@@ -507,7 +504,6 @@ export async function createUnit(
           id: unitId,
           communityId: community.id,
           label: input.label,
-          accessNotes: input.accessNotes,
           ...addressData,
         },
       }),
@@ -601,7 +597,6 @@ export async function updateUnit(
 
   const data = {
     ...(input.label !== undefined ? { label: input.label } : {}),
-    ...(input.accessNotes !== undefined ? { accessNotes: input.accessNotes } : {}),
     ...(input.occupancyStatus !== undefined ? { occupancyStatus: input.occupancyStatus } : {}),
     ...(addressChanged ? await resolveUnitAddress(community, merged) : {}),
   };
@@ -726,7 +721,7 @@ function parseLotSize(value: string | null): string | null | undefined {
 }
 
 /** "4" becomes "Unit 4"; a value that already names itself ("Apt 4", "#4") is kept. */
-function unitLabelSuffix(unit: string): string {
+export function unitLabelSuffix(unit: string): string {
   return /^[a-z0-9-]+$/i.test(unit) && /\d/.test(unit) ? `Unit ${unit}` : unit;
 }
 

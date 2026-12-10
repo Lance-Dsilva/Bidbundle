@@ -10,6 +10,8 @@ import CommunityPage, { metadata as communityMetadata } from "@/app/c/[community
 const communityToken = "C".repeat(32), requestToken = "R".repeat(32);
 const params = Promise.resolve({ communitySlug: communityToken, requestToken });
 function summary(): PublicRequestSummary { return { enrollmentAvailability: "open", service: "Lawn care", status: "collecting_interest", joinedHomes: 2, minimumHomes: 5, enrollmentClosesAt: null, providerName: null, verifiedBidders: 1, path: `/c/${communityToken}/r/${requestToken}`, priceLadder: { guaranteedPerHomeCents: 12000, tiers: [{ minHomes: 1, perHomeCents: 12000 }, { minHomes: 10, perHomeCents: 10000 }] } }; }
+const noProgress = { homesToStart: null, currentPerHomeCents: null, nextPerHomeCents: null, homesToNextTier: null, streets: [] };
+function communityCard() { return { ...summary(), progress: noProgress }; }
 beforeEach(() => { vi.resetAllMocks(); m.request.mockResolvedValue(summary()); });
 it("renders the actual open page's enrollment CTA and accepted full-term price", async () => {
   const html = renderToStaticMarkup(await RequestPage({ params })); expect(html).toContain("Continue to enrollment"); expect(html).toContain("save a test card"); expect(html).toContain("$120.00"); expect(html).toContain("full service term");
@@ -33,7 +35,7 @@ it("keeps an awarded page available as read-only with provider/count information
 });
 it("continues to fail closed for revoked or unpublished public links", async () => { m.request.mockResolvedValue(null); await expect(RequestPage({ params })).rejects.toThrow("not found"); });
 it("renders each availability state on actual community cards while retaining service-summary links", async () => {
-  m.community.mockResolvedValue({ name: "Shared Community", requests: [summary(), { ...summary(), path: "/closed", enrollmentAvailability: "closed" }, { ...summary(), path: "/pending", enrollmentAvailability: "not_ready" }] });
+  m.community.mockResolvedValue({ name: "Shared Community", comingSoon: [], requests: [communityCard(), { ...communityCard(), path: "/closed", enrollmentAvailability: "closed" }, { ...communityCard(), path: "/pending", enrollmentAvailability: "not_ready" }] });
   const html = renderToStaticMarkup(await CommunityPage({ params })); expect(html).toContain("Enrollment open"); expect(html).toContain("Enrollment is closed"); expect(html).toContain("Enrollment is not open yet"); expect(html).toContain("View service");
 });
 it("keeps no-index and no-referrer metadata on the public page", () => { expect(metadata.robots).toEqual({ index: false, follow: false }); expect(metadata.referrer).toBe("no-referrer"); });
@@ -43,4 +45,18 @@ it.each([metadata, communityMetadata])("keeps shared-page previews generic and n
  expect(pageMetadata.openGraph).toMatchObject({images:[{url:"https://bundleen.com/share-preview.png",width:1200,height:630}]});
  expect(pageMetadata.twitter).toMatchObject({card:"summary_large_image"});
  const serialized=JSON.stringify(pageMetadata);expect(serialized).not.toContain(communityToken);expect(serialized).not.toContain(requestToken);expect(serialized).not.toContain("Lawn care");
+});
+
+it("shows live progress by street, the current tier price and coming-soon interest on the community page (#129)", async () => {
+  m.community.mockResolvedValue({ name: "Maple Ridge HOA", comingSoon: [{ key: "pet_waste", name: "Pet waste removal", interested: 4 }, { key: "solar_cleaning", name: "Solar panel cleaning", interested: 0 }], requests: [{ ...summary(), service: "Pool care", progress: { homesToStart: 2, currentPerHomeCents: 17000, nextPerHomeCents: 15500, homesToNextTier: 4, streets: [{ street: "Maple Ridge", homes: 2 }, { street: "Cedar Lane", homes: 1 }] } }] });
+  const html = renderToStaticMarkup(await CommunityPage({ params }));
+  expect(html).toContain("2 more homes to start pool care");
+  expect(html).toContain("Current full-term estimate $170 per home · 4 homes more → $155");
+  expect(html).toContain("Maple Ridge: 2 homes");
+  expect(html).toContain("Cedar Lane: 1 home");
+  expect(html).toContain("Join →");
+  expect(html).toContain("Share Maple Ridge HOA");
+  expect(html).toContain("4 neighbors interested");
+  expect(html).toContain("Be the first to show interest");
+  expect(html).toContain("I&#x27;m interested");
 });

@@ -166,7 +166,12 @@ describe("service catalog", () => {
     expect(within(catalog).getByRole("heading", { name: "Pest & mosquito control" })).toBeInTheDocument();
     expect(within(catalog).queryByRole("heading", { name: "Mosquito control" })).toBeNull();
     for (const item of items.filter((entry) => !launching.includes(entry))) expect(item).toHaveTextContent("Coming soon");
-    expect(catalog.querySelector("a,button,input,select,form")).toBeNull();
+    // #127: the only control is "I'm interested", on each coming-soon card.
+    expect(catalog.querySelector("a,input,select,form")).toBeNull();
+    for (const item of items) {
+      const buttons = within(item).queryAllByRole("button");
+      expect(buttons.map((button) => button.textContent)).toEqual(launching.includes(item) ? [] : ["I'm interested"]);
+    }
   });
 
   it("keeps the catalog off the resident and provider pages", () => {

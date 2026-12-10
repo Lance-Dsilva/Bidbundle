@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ request: vi.fn(), community: vi.fn(), counts: vi.fn() }));
-vi.mock("@/lib/server/db", () => ({ db: { requestPublicShare: { findFirst: m.request }, communityPublicShare: { findFirst: m.community }, hoaRequestParticipation: { groupBy: m.counts } } }));
+const m = vi.hoisted(() => ({ request: vi.fn(), community: vi.fn(), counts: vi.fn(), streets: vi.fn(), interest: vi.fn() }));
+vi.mock("@/lib/server/db", () => ({ db: { requestPublicShare: { findFirst: m.request }, communityPublicShare: { findFirst: m.community }, hoaRequestParticipation: { groupBy: m.counts, findMany: m.streets }, serviceInterest: { groupBy: m.interest } } }));
 import { getPublicRequest, getPublicCommunity } from "@/lib/server/public-request-sharing";
 const communityToken = "C".repeat(32), requestToken = "R".repeat(32), now = new Date("2026-11-28T12:00:00Z");
 function row() { return { id: "private_request_id", stripeTestEnrollmentRequired: true, category: "lawn", status: "collecting_interest", participantsLockedAt: null as Date | null, enrollmentClosesAt: null as Date | null,
@@ -12,6 +12,8 @@ beforeEach(() => {
   for (const [key, value] of Object.entries({ PUBLIC_REQUEST_SHARING: "1", STRIPE_TEST_PAYMENTS: "1", STRIPE_SECRET_KEY: "sk_test_fixture", NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_fixture" })) vi.stubEnv(key, value);
   m.request.mockResolvedValue({ request: row() });
   m.counts.mockResolvedValue([]);
+  m.streets.mockResolvedValue([]);
+  m.interest.mockResolvedValue([]);
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 it("announces open enrollment only from a supported accepted request snapshot", async () => {
@@ -85,4 +87,15 @@ it("batches legacy readiness counts across the community listing rather than que
   m.counts.mockResolvedValue([{ requestId: "legacy_a", _count: { _all: 1 } }]);
   const result = await getPublicCommunity(communityToken); expect(m.counts).toHaveBeenCalledOnce();
   expect(result?.requests.map(r => r.enrollmentAvailability)).toEqual(["not_ready", "open"]);
+});
+it("adds street counts and coming-soon interest to community cards without addresses (#129)", async () => {
+  m.community.mockResolvedValue({ community: { id: "community_1", name: "Shared community", hoaRequests: [{ ...row(), publicShare: { token: requestToken } }] } });
+  m.streets.mockResolvedValue([{ requestId: "private_request_id", unit: { addressLine1: "11804 Cedar Lane" } }, { requestId: "private_request_id", unit: { addressLine1: "11806 Cedar Lane" } }]);
+  m.interest.mockResolvedValue([{ serviceKey: "pet_waste", _count: { _all: 3 } }]);
+  const result = await getPublicCommunity(communityToken);
+  expect(result?.requests[0].progress).toMatchObject({ streets: [{ street: "Cedar Lane", homes: 2 }], currentPerHomeCents: 13200, homesToStart: 0 });
+  expect(result?.comingSoon.find((service) => service.key === "pet_waste")?.interested).toBe(3);
+  expect(m.interest.mock.calls[0][0].where.communityId).toBe("community_1");
+  expect(m.streets.mock.calls[0][0].where).toEqual({ requestId: { in: ["private_request_id"] }, response: "joined", unitId: { not: null } });
+  expect(JSON.stringify(result)).not.toMatch(/11804|11806|community_1|private_request_id/);
 });

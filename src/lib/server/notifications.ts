@@ -61,7 +61,7 @@ const MAX_OUTBOX_ATTEMPTS = 8;
 
 type BatchOp = Prisma.PrismaPromise<unknown>;
 
-function absoluteAppUrl(linkPath: string | null | undefined, origin?: "stripe_test"): string {
+export function absoluteAppUrl(linkPath: string | null | undefined, origin?: "stripe_test"): string {
   if (origin === "stripe_test") {
     const configured = process.env.STRIPE_TEST_APP_URL;
     if (!configured) throw new Error("Sandbox notification origin is not configured");

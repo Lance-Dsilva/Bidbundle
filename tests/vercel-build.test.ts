@@ -14,7 +14,7 @@ const scratchDirectories: string[] = [];
  * environment is deliberately built from scratch: no credentials, database,
  * inherited VERCEL_ENV or real package manager can reach these checks.
  */
-function runBuild(environment?: string, nextExit = 0, npmExit = 0, verification?: { preExit: number; postExit: number }) {
+function runBuild(environment?: string, nextExit = 0, npmExit = 0, verification?: { preExit: number; postExit: number }, keyExit = 0) {
   const cwd = mkdtempSync(join(tmpdir(), "bundleen-build-guard-"));
   scratchDirectories.push(cwd);
   const bin = join(cwd, "bin");
@@ -31,7 +31,7 @@ function runBuild(environment?: string, nextExit = 0, npmExit = 0, verification?
   // Shadow node too: verification tests observe orchestration only, never run
   // the verifier or open a database. The marker distinguishes pre/post calls.
   const node = join(bin, "node");
-  writeFileSync(node, `#!/bin/sh\nprintf '%s' 'node' >> "$GUARD_TEST_LOG"\nprintf ' <%s>' "$@" >> "$GUARD_TEST_LOG"\nprintf '\\n' >> "$GUARD_TEST_LOG"\nif [ -f "$GUARD_TEST_NODE_MARKER" ]; then exit ${verification?.postExit ?? 95}; fi\n: > "$GUARD_TEST_NODE_MARKER"\nexit ${verification?.preExit ?? 95}\n`);
+  writeFileSync(node, `#!/bin/sh\nprintf '%s' 'node' >> "$GUARD_TEST_LOG"\nprintf ' <%s>' "$@" >> "$GUARD_TEST_LOG"\nprintf '\\n' >> "$GUARD_TEST_LOG"\nif [ "$1" = "scripts/verify-access-notes-key.mjs" ]; then exit ${keyExit}; fi\nif [ -f "$GUARD_TEST_NODE_MARKER" ]; then exit ${verification?.postExit ?? 95}; fi\n: > "$GUARD_TEST_NODE_MARKER"\nexit ${verification?.preExit ?? 95}\n`);
   chmodSync(node, 0o755);
   // Either direct or npx-style Prisma execution becomes observable and fails.
   command(join(localBin, "prisma"), "prisma", 93);
@@ -64,36 +64,42 @@ describe("Vercel build environment safety", () => {
     expect(result.commands).toEqual(["next <build>"]);
   });
 
+  it("stops before migrations when the encryption key check fails", () => {
+    const result = runBuild("production", 0, 0, undefined, 32);
+    expect(result.status).toBe(32);
+    expect(result.commands).toEqual(["node <scripts/verify-access-notes-key.mjs>"]);
+  });
+
   it("production delegates to the unchanged migration-bearing package build", () => {
     const pkg = JSON.parse(readFileSync(resolve(ROOT, "package.json"), "utf8"));
     expect(pkg.scripts.build).toBe("prisma migrate deploy && next build");
     const result = runBuild("production");
     expect(result.status).toBe(0);
-    expect(result.commands).toEqual(["npm <run> <build>"]);
+    expect(result.commands).toEqual(["node <scripts/verify-access-notes-key.mjs>", "npm <run> <build>"]);
   });
 
   it("runs enabled production preflight, build and postflight in order", () => {
     const result = runBuild("production", 0, 0, { preExit: 0, postExit: 0 });
     expect(result.status).toBe(0);
-    expect(result.commands).toEqual(["node <scripts/verify-stripe-beta-release.mjs>", "npm <run> <build>", "node <scripts/verify-stripe-beta-release.mjs>"]);
+    expect(result.commands).toEqual(["node <scripts/verify-access-notes-key.mjs>", "node <scripts/verify-stripe-beta-release.mjs>", "npm <run> <build>", "node <scripts/verify-stripe-beta-release.mjs>"]);
   });
 
   it("stops before the production build when preflight fails", () => {
     const result = runBuild("production", 0, 0, { preExit: 31, postExit: 0 });
     expect(result.status).toBe(31);
-    expect(result.commands).toEqual(["node <scripts/verify-stripe-beta-release.mjs>"]);
+    expect(result.commands).toEqual(["node <scripts/verify-access-notes-key.mjs>", "node <scripts/verify-stripe-beta-release.mjs>"]);
   });
 
   it("does not run postflight after a failed production build", () => {
     const result = runBuild("production", 0, 41, { preExit: 0, postExit: 0 });
     expect(result.status).toBe(41);
-    expect(result.commands).toEqual(["node <scripts/verify-stripe-beta-release.mjs>", "npm <run> <build>"]);
+    expect(result.commands).toEqual(["node <scripts/verify-access-notes-key.mjs>", "node <scripts/verify-stripe-beta-release.mjs>", "npm <run> <build>"]);
   });
 
   it("fails the production build result when postflight rejects the applied schema", () => {
     const result = runBuild("production", 0, 0, { preExit: 0, postExit: 43 });
     expect(result.status).toBe(43);
-    expect(result.commands).toEqual(["node <scripts/verify-stripe-beta-release.mjs>", "npm <run> <build>", "node <scripts/verify-stripe-beta-release.mjs>"]);
+    expect(result.commands).toEqual(["node <scripts/verify-access-notes-key.mjs>", "node <scripts/verify-stripe-beta-release.mjs>", "npm <run> <build>", "node <scripts/verify-stripe-beta-release.mjs>"]);
   });
 
   it.each([undefined, "", "staging", "Preview", "preview ", "production\npreview"])("refuses absent or unrecognized environment %j before running any command", (environment) => {
@@ -112,6 +118,6 @@ describe("Vercel build environment safety", () => {
   it("propagates production package build failure without retrying another command", () => {
     const result = runBuild("production", 0, 41);
     expect(result.status).toBe(41);
-    expect(result.commands).toEqual(["npm <run> <build>"]);
+    expect(result.commands).toEqual(["node <scripts/verify-access-notes-key.mjs>", "npm <run> <build>"]);
   });
 });
