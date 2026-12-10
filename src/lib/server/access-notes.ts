@@ -34,30 +34,51 @@ export async function saveResidentAccessNotes(userId: string, notes: string | nu
   return "saved";
 }
 
+/** Eligibility is based on actual lifecycle changes, never the planned visit date.
+ * An ended agreement's updatedAt is deliberately conservative: an administrative
+ * edit may extend retention, but cannot erase notes before the actual end.
+ */
+export function staleAccessNotesWhere(cutoff: Date) {
+  return {
+    accessNotes: { not: null },
+    OR: [{ templateEnrollments: { some: {} } }, { visits: { some: {} } }],
+    templateEnrollments: { none: { OR: [
+      { status: "active", agreement: { status: "active" as const } },
+      { cancelledAt: { gte: cutoff } },
+      { joinedAt: { gte: cutoff } },
+      { agreement: { updatedAt: { gte: cutoff } } },
+    ] } },
+    visits: { none: { OR: [
+      { status: { in: ["unscheduled", "scheduled", "en_route", "in_progress", "blocked"] as Array<"unscheduled" | "scheduled" | "en_route" | "in_progress" | "blocked"> } },
+      { status: { not: "cancelled" as const }, occurrence: { agreement: { status: "active" as const } } },
+      { updatedAt: { gte: cutoff } },
+      { completedAt: { gte: cutoff } },
+      { statusChangedAt: { gte: cutoff } },
+      { occurrence: { closedAt: { gte: cutoff } } },
+      { occurrence: { agreement: { updatedAt: { gte: cutoff } } } },
+    ] } },
+  };
+}
+
 /**
- * Clears notes for homes whose last service ended more than 30 days ago: no
- * active enrollment, nothing cancelled within the window and no visit dated
- * inside it. Homes that never had a service keep their notes for the first one.
+ * Purge at most 200 homes. Short-lived lifecycle locks make the eligibility
+ * check and deletion atomic with resident edits and service starts/changes,
+ * including existing writers that do not use serializable transactions.
+ * Contention fails closed: the outbox records failure and retries next run.
  */
 export async function purgeStaleAccessNotes(now = new Date()): Promise<number> {
+  if (process.env.ACCESS_NOTES_RETENTION_ENABLED !== "true") return 0;
   const cutoff = new Date(now.getTime() - ACCESS_NOTES_RETENTION_DAYS * 24 * 60 * 60 * 1000);
-  const result = await db.communityUnit.updateMany({
-    where: {
-      accessNotes: { not: null },
-      OR: [{ templateEnrollments: { some: {} } }, { visits: { some: {} } }],
-      templateEnrollments: { none: { OR: [{ status: "active" }, { cancelledAt: { gte: cutoff } }] } },
-      visits: {
-        none: {
-          OR: [
-            { scheduledDate: { gte: cutoff } },
-            { scheduledDate: null, status: { in: ["unscheduled", "scheduled", "en_route", "in_progress", "blocked"] } },
-          ],
-        },
-      },
-    },
-    data: { accessNotes: null },
-  });
-  return result.count;
+  return db.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '100ms'");
+    await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '2s'");
+    await tx.$executeRawUnsafe('LOCK TABLE "CommunityUnit", "ServiceAgreement", "ServiceOccurrence", "ServiceTemplateEnrollment", "ServiceVisit" IN SHARE ROW EXCLUSIVE MODE');
+    const where = staleAccessNotesWhere(cutoff);
+    const homes = await tx.communityUnit.findMany({ where, select: { id: true }, orderBy: { id: "asc" }, take: 200 });
+    if (!homes.length) return 0;
+    const result = await tx.communityUnit.updateMany({ where: { ...where, id: { in: homes.map((home) => home.id) } }, data: { accessNotes: null } });
+    return result.count;
+  }, { timeout: 5000 });
 }
 
 /** Encrypts notes saved before encryption existed. A no-op until the key is set. */

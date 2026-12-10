@@ -14,8 +14,17 @@
 - An audited admin view of one home's notes was not added. It needs a new `AdminAuditAction` value, which means a migration. Admins currently have no view of notes at all.
 
 ## Retention
-`purgeStaleAccessNotes` runs daily and clears notes on a home when all of these hold:
-- the home has had at least one service;
-- it has no active enrollment;
-- it has no enrollment cancelled in the last 30 days;
-- it has no visit dated in the last 30 days or later, and no open undated visit.
+`purgeStaleAccessNotes` is opt-in maintenance; see the review repair notes below for the actual lifecycle and concurrency safeguards.
+
+## Review repair / remaining acceptance
+This is a partial implementation of #142, not a resolving change. The owner-added per-resident/per-service special-instructions field (storage, editing and provider visit display) and the audited admin single-home view still need implementation and their own tests. Do not close #142 on merge.
+
+Provider notes now require an active agreement and a non-cancelled visit. For template services they additionally require an active enrollment for that exact home and agreement; another home's enrollment does not grant access. The resident hub already queries only the session user's active memberships and each membership's current unit.
+
+Automatic retention is **disabled by default**. `ACCESS_NOTES_RETENTION_ENABLED=true` is an explicit maintenance activation, not a deployment default. Until activated, the 30-day deletion acceptance criterion is pending. Planned visit dates are never evidence that service ended: open visits are protected regardless of agreement state; actual completion/status changes, occurrence closure, and agreement changes inside the retention window protect the home. Ended agreements' later edits conservatively extend retention.
+
+Enabled cleanup processes at most 200 homes per transaction. It locks `CommunityUnit`, `ServiceAgreement`, `ServiceOccurrence`, `ServiceTemplateEnrollment`, and `ServiceVisit` in a fixed order with SHARE ROW EXCLUSIVE locks before checking eligibility and deleting, so resident edits and lifecycle writers cannot race deletion. Those locks temporarily block writes across these tables. Lock wait is limited to 100ms, each statement to 2 seconds and the transaction to 5 seconds. Contention aborts the transaction and is reported through `accessNotesFailed`; the next outbox run may retry. This cost is why activation remains an explicit operational gate.
+
+The optional PostgreSQL regression suite runs only with `ACCESS_NOTES_TEST_DATABASE_URL` pointing to a disposable localhost database named `review171`. It exercises actual Prisma filtering and concurrent service activation/resident-edit transactions. Never point it at a shared database. The local fixture schema is intentionally limited to the fields used by the retention query.
+
+All deployments sharing the database must use the same persistent encryption key. Backfill automatically converts at most 200 legacy plaintext notes per outbox run after the key exists, using compare-and-swap; do not rotate the key without a separately reviewed re-encryption plan.

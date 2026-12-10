@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   membershipWhere: null as unknown,
   unitUpdates: [] as Array<Record<string, unknown>>,
   updateMany: [] as Array<Record<string, unknown>>,
+  maintenance: [] as string[],
   legacy: [] as Array<{ id: string; accessNotes: string }>,
 }));
 
@@ -18,6 +19,13 @@ vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ userId: state.sess
 vi.mock("@/lib/server/hoa", () => ({ isHoaManager: async () => false, HoaWorkflowError: class extends Error {} }));
 vi.mock("@/lib/server/db", () => ({
   db: {
+    $transaction: async (run: (tx: unknown) => Promise<unknown>) => run({
+      $executeRawUnsafe: async (sql: string) => { state.maintenance.push(sql); },
+      communityUnit: {
+        findMany: async () => [{ id: "unit-1" }],
+        updateMany: async (args: Record<string, unknown>) => { state.updateMany.push(args); return { count: 1 }; },
+      },
+    }),
     user: { findUnique: async () => ({ id: "user-1", clerkUserId: state.session, email: "res@example.com", fullName: "Res", role: state.role, isVerified: true, adminAccess: null }) },
     communityMembership: {
       findFirst: async (args: { where: unknown }) => { state.membershipWhere = args.where; return state.membership; },
@@ -49,6 +57,7 @@ beforeEach(() => {
   state.unitUpdates = [];
   state.updateMany = [];
   state.legacy = [];
+  state.maintenance = [];
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -106,16 +115,20 @@ describe("resident notes", () => {
 });
 
 describe("retention and backfill", () => {
-  it("clears notes 30 days after the last service ends", async () => {
-    const now = new Date("2026-12-10T00:00:00Z");
-    expect(await purgeStaleAccessNotes(now)).toBe(1);
-    const [call] = state.updateMany as Array<{ where: Record<string, any>; data: unknown }>;
-    const cutoff = new Date("2026-11-10T00:00:00Z");
-    expect(call.data).toEqual({ accessNotes: null });
-    expect(call.where.accessNotes).toEqual({ not: null });
-    expect(call.where.templateEnrollments.none.OR).toEqual([{ status: "active" }, { cancelledAt: { gte: cutoff } }]);
-    expect(call.where.visits.none.OR[0]).toEqual({ scheduledDate: { gte: cutoff } });
-    expect(call.where.OR).toEqual([{ templateEnrollments: { some: {} } }, { visits: { some: {} } }]);
+  it("leaves cleanup disabled unless explicitly enabled", async () => {
+    vi.stubEnv("ACCESS_NOTES_RETENTION_ENABLED", "");
+    expect(await purgeStaleAccessNotes()).toBe(0);
+    expect(state.maintenance).toEqual([]);
+    expect(state.updateMany).toEqual([]);
+  });
+
+  it("bounds enabled cleanup and locks lifecycle writers before deleting", async () => {
+    vi.stubEnv("ACCESS_NOTES_RETENTION_ENABLED", "true");
+    expect(await purgeStaleAccessNotes(new Date("2026-12-10"))).toBe(1);
+    expect(state.maintenance[0]).toContain("lock_timeout = '100ms'");
+    expect(state.maintenance[1]).toContain("statement_timeout = '2s'");
+    expect(state.maintenance[2]).toContain('"ServiceVisit" IN SHARE ROW EXCLUSIVE MODE');
+    expect(state.updateMany[0]).toMatchObject({ where: { id: { in: ["unit-1"] } }, data: { accessNotes: null } });
   });
 
   it("encrypts legacy plain-text notes once a key is set", async () => {

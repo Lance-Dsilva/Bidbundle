@@ -152,7 +152,7 @@ export type OccurrenceViewRow = {
 export function serializeOccurrenceForViewer(
   row: OccurrenceViewRow,
   includeLocation: boolean,
-  options?: { includeAccessNotes?: boolean },
+  options?: { includeAccessNotes?: boolean; canReadVisitNotes?: (visit: VisitViewRow) => boolean },
 ): OccurrenceSummary {
   return {
     id: row.id,
@@ -163,7 +163,7 @@ export function serializeOccurrenceForViewer(
     schedulePublishedAt: row.schedulePublishedAt?.toISOString() ?? null,
     visits: [...row.visits]
       .sort((a, b) => (a.stopRank ?? 999) - (b.stopRank ?? 999))
-      .map((visit) => serializeVisitForViewer(visit, includeLocation, options)),
+      .map((visit) => serializeVisitForViewer(visit, includeLocation, { ...options, includeAccessNotes: Boolean(options?.includeAccessNotes) && (options?.canReadVisitNotes?.(visit) ?? true) })),
   };
 }
 

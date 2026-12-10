@@ -364,7 +364,7 @@ type AgreementRow = {
 
 const agreementInclude = {
   bid: { select: { priceTiers: { select: { minHomes: true, perHomeCents: true }, orderBy: { minHomes: "asc" } } } },
-  request: { select: { title: true } },
+  request: { select: { title: true, serviceTemplateKey: true } },
   community: { select: { name: true } },
   provider: {
     select: { fullName: true, providerProfile: { select: { companyName: true } } },
@@ -1662,13 +1662,22 @@ export async function getProviderHoaWorkspace(userId: string): Promise<ProviderH
       orderBy: { sequence: "asc" },
       include: { visits: { where: { OR: [{ recurringSubscriptionId: null }, { status: { not: "cancelled" } }] }, include: visitInclude } },
     });
+    const templateAgreements = new Set(agreements.filter((agreement) => agreement.request.serviceTemplateKey).map((agreement) => agreement.id));
+    const enrollments = templateAgreements.size ? await db.serviceTemplateEnrollment.findMany({
+      where: { agreementId: { in: [...templateAgreements] }, status: "active" },
+      select: { agreementId: true, unitId: true },
+    }) : [];
+    const enrolledHomes = new Set(enrollments.map((entry) => `${entry.agreementId}:${entry.unitId}`));
     // Access notes only while the service is active (#142).
     const activeAgreementIds = new Set(agreements.filter((agreement) => agreement.status === "active").map((agreement) => agreement.id));
     for (const occurrence of occurrences) {
       // These are the provider's *own* agreements, so they won the work and
       // need exact stops to perform it.
       (occurrencesByAgreement[occurrence.agreementId] ??= []).push(
-        serializeOccurrence(occurrence, true, { includeAccessNotes: activeAgreementIds.has(occurrence.agreementId) }),
+        serializeOccurrence(occurrence, true, {
+          includeAccessNotes: activeAgreementIds.has(occurrence.agreementId),
+          canReadVisitNotes: (visit) => visit.status !== "cancelled" && (!templateAgreements.has(occurrence.agreementId) || Boolean(visit.unitId && enrolledHomes.has(`${occurrence.agreementId}:${visit.unitId}`))),
+        }),
       );
     }
   }
@@ -2539,7 +2548,7 @@ async function requireProviderOccurrence(providerUserId: string, occurrenceId: s
           status: true,
           requestId: true,
           community: { select: { name: true, type: true } },
-          request: { select: { title: true } },
+          request: { select: { title: true, serviceTemplateKey: true } },
         },
       },
     },
