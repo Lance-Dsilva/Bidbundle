@@ -3,7 +3,7 @@ import "server-only";
 import { db } from "@/lib/server/db";
 import { serviceCategoryLabel } from "@/lib/service-categories";
 import { catalogService } from "@/lib/service-interest";
-import { sortByClosestToStart, summarizeLaunchCommunity, type LaunchCommunity } from "@/lib/launch-dashboard";
+import { sortByClosestToStart, summarizeLaunchCommunity, type LaunchCommunity, type LaunchInterest } from "@/lib/launch-dashboard";
 
 /** Requests that are still heading towards, or already delivering, a live service. */
 const LAUNCH_REQUEST_STATUSES = ["collecting_interest", "open_for_bids", "bidding_closed", "awarded", "scheduled", "in_progress"] as const;
@@ -50,7 +50,7 @@ export async function getLaunchDashboard(): Promise<{ communities: LaunchCommuni
         _count: { _all: true },
       })
     : [];
-  const interestByCommunity = new Map<string, Array<{ serviceKey: string; serviceName: string; count: number }>>();
+  const interestByCommunity = new Map<string, LaunchInterest[]>();
   for (const row of interestRows) {
     if (!row.communityId) continue;
     const entries = interestByCommunity.get(row.communityId) ?? [];
