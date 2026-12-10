@@ -467,6 +467,7 @@ model User {
   boardAuditEvents BoardAuditEvent[]
   templateEnrollments ServiceTemplateEnrollment[] @relation("ServiceTemplateEnrollmentPayer")
   editedHomeDetails CommunityUnitHomeDetail[] @relation("CommunityUnitHomeDetailEditor")
+  serviceInterests ServiceInterest[]
 }
 
 /// Email allow-list for the private Bundleen operations portal.
@@ -575,6 +576,7 @@ model Community {
   boardPolicy CommunityBoardPolicy?
   boardRounds BoardReviewRound[]
   boardAuditEvents BoardAuditEvent[]
+  serviceInterests ServiceInterest[]
 }
 
 /// Legal and onboarding detail for one official HOA. Exactly one row per
@@ -681,6 +683,9 @@ model CommunityUnit {
   @@index([communityId, addressVerificationStatus])
   homeDetails         CommunityUnitHomeDetail[]
   templateEnrollments ServiceTemplateEnrollment[]
+  serviceInterests    ServiceInterest[]
+
+  @@index([postalCode])
 }
 
 /// Homeowner residency in a community.
@@ -3585,4 +3590,30 @@ model ChattyLease {
   workspace String @id
   owner String
   expiresAt DateTime
+}
+
+/// "I'm interested" in a coming-soon service (#127). A signed-in resident's
+/// interest is tied to their account, home and community; a visitor leaves an
+/// email and address, matched to a community when the address is on file.
+/// `notifiedAt` is set once the launch notice is queued, so each person hears
+/// about a launch once.
+model ServiceInterest {
+  id           String         @id @default(cuid())
+  /// Key from `src/content/marketing/service-catalog.json`.
+  serviceKey   String
+  communityId  String?
+  community    Community?     @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  unitId       String?
+  unit         CommunityUnit? @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  userId       String?
+  user         User?          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email        String?
+  addressLine1 String?
+  postalCode   String?
+  notifiedAt   DateTime?
+  createdAt    DateTime       @default(now())
+
+  @@unique([serviceKey, userId])
+  @@unique([serviceKey, email])
+  @@index([serviceKey, communityId, createdAt])
 }

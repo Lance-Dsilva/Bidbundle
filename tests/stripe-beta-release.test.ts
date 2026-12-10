@@ -1,4 +1,4 @@
-const serviceTemplateMigrations=[...(await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname)).keys()].filter(name=>name.startsWith('20261208')).sort();
+const serviceTemplateMigrations=[...(await migrationManifest(new URL('../prisma/migrations',import.meta.url).pathname)).keys()].filter(name=>name>='20261208').sort();
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import {it,expect,vi} from 'vitest';

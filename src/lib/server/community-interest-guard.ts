@@ -9,28 +9,52 @@ export const COMMUNITY_INTEREST_UNAVAILABLE = "We could not receive your communi
 
 /** Anonymous intake protection only; no contact field can confer authority. */
 export async function guardCommunityInterest(request: Request): Promise<CommunityInterestGuardFailure | null> {
+  return guardAnonymousIntake(request, {
+    limit: "communityInterest",
+    identifier: "community-interest-v1",
+    crossSite: "Submit community interest from this site.",
+    unavailable: COMMUNITY_INTEREST_UNAVAILABLE,
+  });
+}
+
+export const SERVICE_INTEREST_UNAVAILABLE = "We could not save your interest. Please try again shortly.";
+
+/** The same protection for anonymous "I'm interested" sign-ups (#127). */
+export async function guardServiceInterest(request: Request): Promise<CommunityInterestGuardFailure | null> {
+  return guardAnonymousIntake(request, {
+    limit: "serviceInterest",
+    identifier: "service-interest-v1",
+    crossSite: "Submit your interest from this site.",
+    unavailable: SERVICE_INTEREST_UNAVAILABLE,
+  });
+}
+
+async function guardAnonymousIntake(
+  request: Request,
+  options: { limit: "communityInterest" | "serviceInterest"; identifier: string; crossSite: string; unavailable: string },
+): Promise<CommunityInterestGuardFailure | null> {
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
   if ((origin !== null && origin !== new URL(request.url).origin) ||
       (site !== null && site !== "same-origin" && site !== "none")) {
-    return { status: 403, error: "Submit community interest from this site." };
+    return { status: 403, error: options.crossSite };
   }
   if (!isRedisConfigured()) {
     // Like existing guards, bare local development may run without Redis.
     // Production and every Vercel environment, including Preview, fail closed.
-    return requiresRateLimiter() ? { status: 503, error: COMMUNITY_INTEREST_UNAVAILABLE } : null;
+    return requiresRateLimiter() ? { status: 503, error: options.unavailable } : null;
   }
   if (!process.env.RATE_LIMIT_IDENTIFIER_SECRET?.trim()) {
-    return { status: 503, error: COMMUNITY_INTEREST_UNAVAILABLE };
+    return { status: 503, error: options.unavailable };
   }
   try {
-    const decision = await consumeRateLimit("communityInterest", buildIdentifier(["community-interest-v1", getRequestIp(request)]));
+    const decision = await consumeRateLimit(options.limit, buildIdentifier([options.identifier, getRequestIp(request)]));
     return decision.success ? null : {
       status: 429,
       error: "Too many submissions. Please try again later.",
       retryAfterSeconds: decision.retryAfterSeconds,
     };
   } catch {
-    return { status: 503, error: COMMUNITY_INTEREST_UNAVAILABLE };
+    return { status: 503, error: options.unavailable };
   }
 }
