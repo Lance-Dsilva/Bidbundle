@@ -11,6 +11,7 @@ case "${VERCEL_ENV:-}" in
     exec ./node_modules/.bin/next build
     ;;
   production)
+    node scripts/verify-access-notes-key.mjs
     if [ "${VERIFY_STRIPE_BETA_RELEASE:-}" = "1" ]; then
       node scripts/verify-stripe-beta-release.mjs
     fi
