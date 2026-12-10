@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
   batches: [] as Op[][],
   /** Audit rows written outside a `$transaction` batch. */
   auditWrites: [] as Op[],
+  /** Home details written by an import. */
+  homeDetailWrites: [] as Array<Record<string, unknown>>,
 }));
 
 function op(model: string, action: string) {
@@ -29,12 +31,21 @@ vi.mock("@/lib/server/db", () => ({
     community: { findUnique: async () => state.community },
     hoaProfile: { findUnique: async () => state.profile },
     communityUnit: {
-      findMany: async () => state.existingUnits,
+      findMany: async (args?: { where?: { id?: { in?: string[] } } }) => {
+        const ids = args?.where?.id?.in;
+        return ids ? ids.map((id) => ({ id })) : state.existingUnits;
+      },
       findUnique: async () => null,
       findUniqueOrThrow: async () => state.existingUnits[0] ?? null,
       create: op("communityUnit", "create"),
       createMany: op("communityUnit", "createMany"),
       update: op("communityUnit", "update"),
+    },
+    communityUnitHomeDetail: {
+      createMany: async (args: Record<string, unknown>) => {
+        state.homeDetailWrites.push(args);
+        return { count: (args.data as unknown[]).length };
+      },
     },
     adminAuditLog: {
       create: (args: Record<string, unknown>) => {
@@ -103,6 +114,7 @@ beforeEach(() => {
   };
   state.batches = [];
   state.auditWrites = [];
+  state.homeDetailWrites = [];
   geocoder.search.mockReset();
   geocoder.search.mockResolvedValue([candidate()]);
 });
@@ -129,7 +141,7 @@ describe("CSV header", () => {
   it("names the expected header when there is no label or address column", async () => {
     await expect(
       importUnits("admin-1", "hoa-1", { csv: "street\n11801 Cedar Lane", commit: false }),
-    ).rejects.toThrow(/address,unit,locality,region,postalCode or label,addressLine1,locality,region,postalCode/);
+    ).rejects.toThrow(/address,unit,locality,region,postalCode,lotSize or label,addressLine1,locality,region,postalCode/);
   });
 });
 
@@ -355,5 +367,94 @@ describe("commit", () => {
     expect(result.createCount).toBe(0);
     expect(result.duplicateCount).toBe(2);
     expect(state.batches).toHaveLength(0);
+  });
+});
+
+describe("lot size column (#143)", () => {
+  it("reads square feet into the lot_size home detail answers", async () => {
+    const result = await importUnits("admin-1", "hoa-1", {
+      csv: [
+        "address,unit,locality,region,postalCode,lotSize",
+        "12 Oak St,,Austin,TX,78758,7500",
+        '14 Oak St,,Austin,TX,78758,"9,000 sq ft"',
+        "16 Oak St,,Austin,TX,78758,",
+        "18 Oak St,,Austin,TX,78758,big",
+      ].join("\n"),
+      commit: false,
+    });
+
+    expect(result.createCount).toBe(3);
+    expect(result.invalidCount).toBe(1);
+    expect(result.lotSizeCount).toBe(2);
+    expect(result.rows.find((row) => row.line === 5)?.problem).toMatch(/Lot size/);
+    // A dry run writes nothing.
+    expect(state.homeDetailWrites).toHaveLength(0);
+  });
+
+  it("saves lot sizes for new homes without overwriting an answer on file", async () => {
+    await importUnits("admin-1", "hoa-1", {
+      csv: "address,locality,region,postalCode,lotSize\n12 Oak St,Austin,TX,78758,7500\n14 Oak St,Austin,TX,78758,12000\n16 Oak St,Austin,TX,78758,",
+      commit: true,
+    });
+
+    const unitIds = new Map(
+      (state.batches[0]!.find((entry) => entry.action === "createMany")!.args.data as Array<Record<string, string>>)
+        .map((row) => [row.addressLine1, row.id]),
+    );
+    expect(state.homeDetailWrites).toHaveLength(1);
+    expect(state.homeDetailWrites[0]!.skipDuplicates).toBe(true);
+    expect(state.homeDetailWrites[0]!.data).toEqual([
+      { unitId: unitIds.get("12 Oak St"), detailKey: "lot_size", answerKey: "under_8000_sqft", updatedByUserId: "admin-1" },
+      { unitId: unitIds.get("14 Oak St"), detailKey: "lot_size", answerKey: "over_8000_sqft", updatedByUserId: "admin-1" },
+    ]);
+  });
+
+  it("adds lot sizes to homes already on file when the file is re-imported", async () => {
+    state.existingUnits = [{ id: "unit-12", label: "12 Oak Street", addressLine1: "12 Oak Street" }];
+
+    const result = await importUnits("admin-1", "hoa-1", {
+      csv: "address,lotSize\n12 oak st,9000",
+      commit: true,
+    });
+
+    expect(result.createCount).toBe(0);
+    expect(result.committed).toBe(true);
+    expect(state.batches).toHaveLength(0);
+    expect(state.homeDetailWrites[0]!.data).toEqual([
+      { unitId: "unit-12", detailKey: "lot_size", answerKey: "over_8000_sqft", updatedByUserId: "admin-1" },
+    ]);
+  });
+});
+
+describe("neighborhood address lists (#143)", () => {
+  beforeEach(() => {
+    state.community = { id: "nbhd-1", name: "Cedar Park", type: "neighborhood", status: "active" };
+    state.profile = null;
+  });
+
+  it("imports homes that each carry a full address", async () => {
+    const result = await importUnits("admin-1", "nbhd-1", {
+      csv: "address,unit,locality,region,postalCode\n12 Oak St,,Austin,TX,78758\n12 Oak St,4,Austin,TX,78758",
+      commit: true,
+    });
+
+    expect(result.committed).toBe(true);
+    expect(result.createCount).toBe(2);
+    expect(result.geocodedCount).toBe(2);
+  });
+
+  it("rejects a row with no address of its own to locate", async () => {
+    const result = await importUnits("admin-1", "nbhd-1", {
+      csv: "address,unit,locality,region,postalCode\n12 Oak St,,Austin,,78758",
+      commit: false,
+    });
+
+    expect(result.invalidCount).toBe(1);
+    expect(result.rows[0]!.problem).toMatch(/Neighborhood homes need an address/);
+  });
+
+  it("rejects a label-only file", async () => {
+    const result = await importUnits("admin-1", "nbhd-1", { csv: "label\nHome 1", commit: false });
+    expect(result.invalidCount).toBe(1);
   });
 });
