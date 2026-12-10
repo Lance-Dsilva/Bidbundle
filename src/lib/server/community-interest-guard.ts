@@ -29,9 +29,21 @@ export async function guardServiceInterest(request: Request): Promise<CommunityI
   });
 }
 
+export const ADDRESS_REQUEST_UNAVAILABLE = "We could not send your request. Please try again shortly.";
+
+/** The same protection for "request to be added" (#143). */
+export async function guardAddressRequest(request: Request): Promise<CommunityInterestGuardFailure | null> {
+  return guardAnonymousIntake(request, {
+    limit: "addressRequest",
+    identifier: "address-request-v1",
+    crossSite: "Send your request from this site.",
+    unavailable: ADDRESS_REQUEST_UNAVAILABLE,
+  });
+}
+
 async function guardAnonymousIntake(
   request: Request,
-  options: { limit: "communityInterest" | "serviceInterest"; identifier: string; crossSite: string; unavailable: string },
+  options: { limit: "communityInterest" | "serviceInterest" | "addressRequest"; identifier: string; crossSite: string; unavailable: string },
 ): Promise<CommunityInterestGuardFailure | null> {
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");

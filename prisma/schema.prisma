@@ -468,6 +468,8 @@ model User {
   templateEnrollments ServiceTemplateEnrollment[] @relation("ServiceTemplateEnrollmentPayer")
   editedHomeDetails CommunityUnitHomeDetail[] @relation("CommunityUnitHomeDetailEditor")
   serviceInterests ServiceInterest[]
+  addressRequests         CommunityAddressRequest[] @relation("AddressRequestRequester")
+  reviewedAddressRequests CommunityAddressRequest[] @relation("AddressRequestReviewer")
 }
 
 /// Email allow-list for the private Bundleen operations portal.
@@ -548,6 +550,10 @@ model Community {
   /// neighborhoods default to the standard community radius.
   radiusMiles Float?
 
+  /// Admin-imported GeoJSON MultiPolygon ([longitude, latitude] rings). An
+  /// address inside it but not on the address list can ask to be added (#143).
+  boundary Json?
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -577,6 +583,7 @@ model Community {
   boardRounds BoardReviewRound[]
   boardAuditEvents BoardAuditEvent[]
   serviceInterests ServiceInterest[]
+  addressRequests  CommunityAddressRequest[]
 }
 
 /// Legal and onboarding detail for one official HOA. Exactly one row per
@@ -684,6 +691,7 @@ model CommunityUnit {
   homeDetails         CommunityUnitHomeDetail[]
   templateEnrollments ServiceTemplateEnrollment[]
   serviceInterests    ServiceInterest[]
+  addressRequests     CommunityAddressRequest[]
 
   @@index([postalCode])
 }
@@ -3616,4 +3624,38 @@ model ServiceInterest {
   @@unique([serviceKey, userId])
   @@unique([serviceKey, email])
   @@index([serviceKey, communityId, createdAt])
+}
+
+/// A home inside a community's boundary that is not on its address list yet
+/// asks to be added; an admin approves or declines (#143). One request per
+/// address per community. Never holds a resident name.
+model CommunityAddressRequest {
+  id               String         @id @default(cuid())
+  communityId      String
+  community        Community      @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  /// `addressMatchKey` of the street and unit, so formatting cannot duplicate.
+  addressKey       String
+  addressLine1     String
+  unit             String?
+  locality         String
+  region           String
+  postalCode       String
+  formattedAddress String
+  latitude         Float
+  longitude        Float
+  /// Optional, so an admin can reply. Not shown outside the admin queue.
+  email            String?
+  requesterUserId  String?
+  requester        User?          @relation("AddressRequestRequester", fields: [requesterUserId], references: [id], onDelete: SetNull)
+  /// pending | approved | declined
+  status           String         @default("pending")
+  unitId           String?
+  createdUnit      CommunityUnit? @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  reviewedByUserId String?
+  reviewedBy       User?          @relation("AddressRequestReviewer", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  reviewedAt       DateTime?
+  createdAt        DateTime       @default(now())
+
+  @@unique([communityId, addressKey])
+  @@index([communityId, status, createdAt])
 }

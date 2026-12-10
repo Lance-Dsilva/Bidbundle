@@ -33,6 +33,7 @@ import {
 } from "@/components/admin/CentreAddressFields";
 import { HoaManagerInvitationPanel } from "@/components/admin/HoaManagerInvitationPanel";
 import { HoaOnboardingPanel } from "@/components/admin/HoaOnboardingPanel";
+import { CommunityAddressRequestsPanel } from "@/components/admin/CommunityAddressRequestsPanel";
 import { ProviderPolicyEditor } from "@/components/hoa/ProviderPolicyEditor";
 import { VendorSourcingPanel } from "@/components/admin/VendorSourcingPanel";
 import { PriceLadderPilotPanel } from "@/components/admin/PriceLadderPilotPanel";
@@ -171,6 +172,13 @@ export function CommunityDetailWorkspace({ initialDetail, revenueShareEnabled = 
           <HoaOnboardingPanel communityId={community.id} />
         </SectionCard>
       )}
+
+      <SectionCard
+        title="Boundary and requests to be added"
+        subtitle="Import the community boundary. Homes inside it that are missing from the address list can ask to be added; approve to add them."
+      >
+        <CommunityAddressRequestsPanel key={`address-requests-${community.id}`} communityId={community.id} />
+      </SectionCard>
 
       {community.type === "hoa" && <ProviderPolicyEditor key={community.id} communityId={community.id} />}
       {community.type === "hoa" && <VendorSourcingPanel key={`vendors-${community.id}`} communityId={community.id} />}
