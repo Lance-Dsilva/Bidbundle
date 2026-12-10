@@ -129,7 +129,7 @@ describe("qualified examples and planned terms", () => {
     expect(terms).toHaveTextContent(/before|will be/);
     if (name === "HOA") expect(terms).toHaveTextContent(/Reserve-fund revenue sharing is planned/);
     if (name === "resident") expect(terms).toHaveTextContent(/payments after completed visits and a redo-or-refund policy are planned/);
-    if (name === "provider") expect(terms).toHaveTextContent(/planned with no lead fees and a 10% platform fee only on paid work/);
+    if (name === "provider") { expect(terms).toHaveTextContent(/planned with no lead fees and nothing taken out of your price: residents pay Bundleen’s fee on top, so the fee is never deducted from your quoted price/); expect(terms).not.toHaveTextContent(/10% platform fee/); }
   });
 
   it.each(AUDIENCES)("makes no fabricated numeric proof or operational promises on the $name page", ({ Page }) => {
