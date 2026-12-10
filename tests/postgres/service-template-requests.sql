@@ -154,3 +154,5 @@ SELECT expect_err('fee settings cannot change on cancel', $q$UPDATE "ServiceTemp
 -- #128: yard details are shared home details too.
 SELECT expect_ok('save a yard detail', $q$INSERT INTO "CommunityUnitHomeDetail"("unitId","detailKey","answerKey") VALUES ('u1','shrubs','from_6_to_10')$q$);
 SELECT expect_err('a yard answer that does not exist', $q$INSERT INTO "CommunityUnitHomeDetail"("unitId","detailKey","answerKey") VALUES ('u1','lawn_size','huge')$q$, 'known_detail');
+-- #128: home size is a shared home detail.
+SELECT expect_ok('save the home size', $q$INSERT INTO "CommunityUnitHomeDetail"("unitId","detailKey","answerKey") VALUES ('u1','home_size','from_3000_sqft')$q$);

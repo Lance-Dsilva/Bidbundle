@@ -239,3 +239,45 @@ it("lists every question's base answer first, so 'over the first choice' holds (
   template.priceQuestions[0].answers.reverse();
   expect(serviceTemplateSchema.safeParse(template).success).toBe(false);
 });
+
+describe("pest & mosquito control template (#128, owner decisions 2026-12-08)", () => {
+  const pest = () => structuredClone(getServiceTemplate("pest_control")!);
+
+  it("is one service for pests and mosquitoes, priced per visit, for pest control providers", () => {
+    expect(pest()).toMatchObject({
+      serviceKey: "pest_control", displayName: "Pest & mosquito control", category: "pest_control",
+      frequency: { cadence: "resident_choice", season: "year_round" }, priceUnit: "per_home_per_visit",
+    });
+    expect(pest().providerRequirements).toEqual([
+      "California Structural Pest Control Board company registration (Branch 2, General Pest)", "Business license", "General liability insurance",
+    ]);
+  });
+
+  it("lets the homeowner choose every 3 months, every 2 months or monthly", () => {
+    const frequency = pest().priceQuestions[0];
+    expect(frequency).toMatchObject({ key: "frequency", kind: "service_detail" });
+    expect(frequency.answers.map((a) => [a.key, a.label])).toEqual([["quarterly", "Every 3 months"], ["every_2_months", "Every 2 months"], ["monthly", "Monthly"]]);
+  });
+
+  it("prices by home size, saved to the home, and offers mosquito treatment as an add-on", () => {
+    expect(pest().priceQuestions.slice(1).map((q) => [q.key, q.kind, q.label, q.answers.map((a) => a.label)])).toEqual([
+      ["home_size", "home_detail", "Home size", ["Under 3,000 sq ft", "3,000 sq ft or more"]],
+      ["mosquito", "service_detail", "Add mosquito treatment for the yard", ["No", "Yes"]],
+    ]);
+  });
+
+  it("includes free return visits and says what is not covered", () => {
+    expect(pest().scope).toContain("Free return visit between scheduled visits if covered household pests come back (not mosquitoes)");
+    expect(pest().scope).toContain("Treat inside when you ask and someone is home to let the provider in");
+    expect(pest().notIncluded).toEqual(expect.arrayContaining(["Termites", "Bed bugs", "Rats and mice", "Fumigation"]));
+  });
+});
+
+it("asks for proof photos of outside areas only, since HOA staff can see visit photos (#128)", () => {
+  for (const template of SERVICE_TEMPLATES) {
+    for (const proof of template.proofPerVisit.filter((line) => /photo/i.test(line))) {
+      if (template.serviceKey === "pest_control") expect(proof).toMatch(/outside the home/);
+      expect(proof).not.toMatch(/\binside\b|interior/i);
+    }
+  }
+});
