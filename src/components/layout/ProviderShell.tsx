@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { roleLine, ViewerIdentity } from "@/components/layout/ViewerIdentity";
-import { BundleenAiWidget } from "@/components/ai/BundleenAiWidget";
+import { BundleenAiShell } from "@/components/ai/BundleenAiHost";
 import {
   ProviderSessionProvider,
   useProviderSession,
@@ -147,7 +147,7 @@ function ProviderChrome({
         <Link className={pathname === "/app/provider/messages" ? "is-active" : ""} href="/app/provider/messages"><Icon name="chat" size={20} /><span>Messages</span></Link>
       </nav>
 
-      <BundleenAiWidget />
+      <BundleenAiShell />
     </div>
   );
 }

@@ -114,11 +114,24 @@ export async function getManagedRequestShare(userId: string, requestId: string) 
   return summary;
 }
 
-export function canonicalShareUrl(path: string): string {
+/** Links in flyers and announcements use the configured app URL, never a request's Host header. */
+function publicSharingOrigin(): URL {
   const origin = new URL(process.env.BUNDLEEN_APP_URL ?? "https://bundleen.com");
   if (origin.protocol !== "https:" || origin.username || origin.password || origin.search || origin.hash || origin.pathname !== "/") throw new Error("Invalid public sharing origin.");
+  return origin;
+}
+
+export function canonicalShareUrl(path: string): string {
+  const origin = publicSharingOrigin();
   if (!/^\/c\/[A-Za-z0-9_-]{32}\/r\/[A-Za-z0-9_-]{32}$/.test(path)) throw new Error("Invalid public sharing path.");
   return new URL(path, origin).toString();
+}
+
+/** The community's public page (`/c/<token>`), linked from the announcement kit (#124). */
+export function canonicalCommunityUrl(communityToken: string): string {
+  const origin = publicSharingOrigin();
+  if (!validShareToken(communityToken)) throw new Error("Invalid public sharing path.");
+  return new URL(`/c/${communityToken}`, origin).toString();
 }
 
 /** Resolve only for an authenticated resident already matched to an active

@@ -75,12 +75,15 @@ export function Navbar() {
             </Link>
           </Show>
           <Show when="signed-in">
-            <Link
+            {/* Plain <a>, not <Link>: /auth/continue is a route handler that
+                may write on first admin sign-in, so it must not be prefetched
+                or soft-navigated (#104). */}
+            <a
               href="/auth/continue"
               className="hidden h-9 items-center px-4 text-[13px] font-medium text-white/70 transition-colors hover:text-white sm:inline-flex"
             >
               Dashboard
-            </Link>
+            </a>
             <UserButton />
           </Show>
         </div>

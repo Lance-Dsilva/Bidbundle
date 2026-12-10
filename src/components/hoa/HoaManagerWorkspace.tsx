@@ -1,4 +1,5 @@
 "use client";
+import { matchesRequestFilter, type RequestFilter } from "@/lib/ai-navigation";
 import Link from "next/link";
 import { RecurringPlanProposal } from "@/components/recurring-plans/RecurringPlanProposal";
 import { HoaRevenueSharePanel } from "@/components/hoa/HoaRevenueSharePanel";
@@ -14,6 +15,7 @@ import { ConfirmAction } from "@/components/ui/ConfirmAction";
 import { BidPrice, LegacyBidNotice } from "@/components/ui/BidPrice";
 import { VerifiedProviderBadge } from "@/components/ui/VerifiedProviderBadge";
 import { ProviderPolicyEditor } from "@/components/hoa/ProviderPolicyEditor";
+import { RequestDraftPreview } from "./RequestDraftPreview";
 import { PoolTemplateFields } from "@/components/hoa/PoolTemplateFields";
 import { PoolBidComparison } from "@/components/hoa/PoolBidComparison";
 import { poolTemplateSchema, POOL_TIER_LABELS, type PoolTemplate, type PoolTierCounts } from "@/lib/pool-bid-template";
@@ -75,8 +77,8 @@ function dateLabel(iso: string | null): string {
   return iso ? new Date(iso).toLocaleDateString() : "—";
 }
 
-export function HoaManagerWorkspace({ dashboard, sharingEnabled = false, revenueShareEnabled = false, recurringPlansEnabled = false }: { dashboard: HoaManagerDashboard; sharingEnabled?: boolean; revenueShareEnabled?: boolean; recurringPlansEnabled?: boolean }) {
-  const community = dashboard.communities[0];
+export function HoaManagerWorkspace({ dashboard, communityId, status, sharingEnabled = false, revenueShareEnabled = false, recurringPlansEnabled = false }: { dashboard: HoaManagerDashboard; communityId?: string; status?: RequestFilter; sharingEnabled?: boolean; revenueShareEnabled?: boolean; recurringPlansEnabled?: boolean }) {
+  const community = communityId ? dashboard.communities.find((row) => row.id === communityId) : dashboard.communities[0];
 
   if (!community) {
     return (
@@ -89,10 +91,10 @@ export function HoaManagerWorkspace({ dashboard, sharingEnabled = false, revenue
     );
   }
 
-  return <CommunityWorkspace community={community} sharingEnabled={sharingEnabled} revenueShareEnabled={revenueShareEnabled} recurringPlansEnabled={recurringPlansEnabled} />;
+  return <CommunityWorkspace key={community.id} community={community} status={status} sharingEnabled={sharingEnabled} revenueShareEnabled={revenueShareEnabled} recurringPlansEnabled={recurringPlansEnabled} />;
 }
 
-function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, recurringPlansEnabled }: { community: HoaManagerCommunity; sharingEnabled: boolean; revenueShareEnabled: boolean; recurringPlansEnabled: boolean }) {
+function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEnabled, recurringPlansEnabled }: { community: HoaManagerCommunity; status?: RequestFilter; sharingEnabled: boolean; revenueShareEnabled: boolean; recurringPlansEnabled: boolean }) {
   const router = useRouter();
   const [invite, setInvite] = useState(IDLE);
   const [unitState, setUnitState] = useState(IDLE);
@@ -132,6 +134,7 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
   const invitableUnits = community.units.filter(
     (unit) => unit.occupancyStatus === "vacant" && !unit.pendingInviteEmail,
   );
+  const visibleRequests = community.requests.filter((row) => matchesRequestFilter(row.status, status));
   const openRequests = community.requests.filter((item) =>
     ["collecting_interest", "open_for_bids"].includes(item.status),
   ).length;
@@ -299,7 +302,7 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
   };
 
   return (
-    <div className="space-y-7">
+    <div id="ai-hoa-context" data-community-id={community.id} className="space-y-7">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="text-[11px] font-bold uppercase tracking-[0.15em] text-[#0f8f83]">
@@ -316,7 +319,7 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
         <a href="/app/board" className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-teal-900">Board review & approvals</a>
       </header>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div id={`ai-hoa-overview-${community.id}`} className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Homes on roster" value={community.units.length} />
         <Stat label="Occupied homes" value={occupied} />
         <Stat label="Open requests" value={openRequests} />
@@ -453,6 +456,7 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
           to join. When residents choose, collect their interest and confirm participants before bidding.
         </p>
         <form className="mt-5" onSubmit={submitRequest}>
+          <RequestDraftPreview communityId={community.id} disabled={requestState.busy} />
           <fieldset className="grid min-w-0 gap-3 md:grid-cols-2" disabled={requestState.busy}>
             <Field name="title" label="Request title" placeholder="Biweekly gardening" />
             <label>
@@ -535,14 +539,17 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
           </fieldset>
         </form>
 
-        <div className="mt-6 space-y-4">
-          {community.requests.length === 0 ? (
-            <Empty text="No HOA service requests yet." />
+        <div id={`ai-hoa-requests-${community.id}-${status ?? "all"}`} className="mt-6 space-y-4">
+          <h3 className="font-semibold">{status === "open" ? "Open requests" : status ? `Requests · ${STATUS_LABEL[status]}` : "Service requests"}</h3>
+          {status && <Link className="text-sm underline" href={`/app/hoa/dashboard?community=${encodeURIComponent(community.id)}#requests`}>See all requests</Link>}
+          {visibleRequests.length === 0 ? (
+            <Empty text={status ? "No requests match this status." : "No HOA service requests yet."} />
           ) : (
-            community.requests.map((item) => (
+            visibleRequests.map((item) => (
               <RequestCard
                 key={item.id}
                 sharingEnabled={sharingEnabled}
+                communityId={community.id}
                 request={item}
                 bids={community.bidsByRequest[item.id] ?? []}
                 busy={requestState.busy || awardState.busy}
@@ -558,7 +565,7 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
       {/* ── Agreements & schedule ─────────────────────────────────────── */}
       <section id="schedule" className="scroll-mt-6 rounded-2xl border border-[#dce7e4] bg-white p-5 shadow-sm sm:p-6">
         <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0f8f83]">Awarded work</p>
-        <h2 className="mt-1 text-xl font-bold text-[#102a43]">Agreements & schedule</h2>
+        <h2 id={`ai-hoa-schedule-${community.id}`} className="mt-1 text-xl font-bold text-[#102a43]">Agreements & schedule</h2>
         {community.agreements.length === 0 ? (
           <Empty text="No awarded agreements yet." />
         ) : (
@@ -713,6 +720,7 @@ function CommunityWorkspace({ community, sharingEnabled, revenueShareEnabled, re
 }
 
 function RequestCard({
+  communityId,
   sharingEnabled,
   request,
   bids,
@@ -721,6 +729,7 @@ function RequestCard({
   onAward,
 }: {
   sharingEnabled: boolean;
+  communityId: string;
   request: HoaRequestSummary;
   bids: BidSummary[];
   busy: boolean;
@@ -788,6 +797,8 @@ function RequestCard({
 
       {["collecting_interest", "open_for_bids"].includes(request.status) && <VendorReferralForm requestId={request.id} />}
       {sharingEnabled && request.kind === "optional_group" && request.status !== "draft" && <RequestShareControls requestId={request.id} />}
+      <div id={`ai-hoa-bids-${communityId}-${request.id}`}>
+      {!request.poolTemplate && bids.length === 0 && <p className="mt-3 text-sm">No bids yet.</p>}
       {request.poolTemplate ? <PoolBidComparison template={request.poolTemplate} bids={bids} tierCounts={request.tierCounts} managerView busy={busy} canAward={["open_for_bids", "bidding_closed"].includes(request.status) && !accepted} onAward={(bid) => void onAward(request.id, bid.id)} /> : null}
       {!request.poolTemplate && bids.length > 0 ? (
         <div className="mt-4 rounded-xl bg-[#f6faf9] p-3">
@@ -838,6 +849,7 @@ function RequestCard({
           ) : null}
         </div>
       ) : null}
+      </div>
     </article>
   );
 }

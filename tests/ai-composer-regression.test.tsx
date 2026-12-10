@@ -2,6 +2,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiChatMessage, AiChatStatus } from "@/hooks/useBundleenAi";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/hooks/useBundleenVoice", () => ({ useBundleenVoice: () => ({ start: vi.fn(), stop: vi.fn(), status: "idle" }) }));
 const state = vi.hoisted(() => ({ messages: [] as AiChatMessage[], status: "idle" as AiChatStatus, error: null as string | null, send: vi.fn(), retry: vi.fn(), clear: vi.fn() }));
 vi.mock("@/hooks/useBundleenAi", () => ({ useBundleenAi: () => ({ ...state, sources: [] }) }));
 import { BundleenAiPanel } from "@/components/ai/BundleenAiPanel";
@@ -58,18 +60,18 @@ describe("mobile AI message composer", () => {
 
 describe("launcher cannot overlap an open AI sheet", () => {
   it.each([true, false])("hides the launcher while open and restores focus after Escape on mobile=%s", async mobile => {
-    installMatchMediaStub(mobile); render(<BundleenAiWidget />); const launcher = screen.getByRole("button", { name: "Open Bundleen AI" });
-    fireEvent.click(launcher); const dialog = await screen.findByRole("dialog");
-    expect(launcher).not.toBeVisible(); expect(screen.queryByRole("button", { name: "Open Bundleen AI" })).not.toBeInTheDocument();
+    installMatchMediaStub(mobile); render(<BundleenAiWidget />); const launcher = screen.getByRole("button", { name: "Talk to Bundleen AI" });
+    fireEvent.click(screen.getByRole("button", { name: "Text" })); const dialog = await screen.findByRole("dialog");
+    expect(launcher).not.toBeVisible(); expect(screen.queryByRole("button", { name: "Talk to Bundleen AI" })).not.toBeInTheDocument();
     if (mobile) expect(dialog).toHaveAttribute("aria-modal", "true");
     else expect(dialog).not.toHaveAttribute("aria-modal", "true");
     fireEvent.keyDown(document, { key: "Escape" });
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument()); await waitFor(() => expect(screen.getByRole("button", { name: "Open Bundleen AI" })).toHaveFocus());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument()); await waitFor(() => expect(screen.getByRole("button", { name: "Talk to Bundleen AI" })).toHaveFocus());
     expect(launcher).toBeVisible(); expect(document.body.style.overflow).toBe("");
   });
   it("closes through the in-panel control without leaving focus on a hidden launcher", async () => {
-    render(<BundleenAiWidget />); fireEvent.click(screen.getByRole("button", { name: "Open Bundleen AI" }));
+    render(<BundleenAiWidget />); fireEvent.click(screen.getByRole("button", { name: "Text" }));
     fireEvent.click(await screen.findByRole("button", { name: "Close Bundleen AI chat" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument()); await waitFor(() => expect(screen.getByRole("button", { name: "Open Bundleen AI" })).toHaveFocus());
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument()); await waitFor(() => expect(screen.getByRole("button", { name: "Talk to Bundleen AI" })).toHaveFocus());
   });
 });

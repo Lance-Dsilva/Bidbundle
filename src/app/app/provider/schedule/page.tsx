@@ -104,7 +104,7 @@ export default function ProviderSchedulePage() {
 
   return (
     <div className="mx-auto w-full max-w-4xl px-4 py-6">
-      <header className="mb-4">
+      <header id="ai-provider-schedule" className="mb-4">
         <h1 className="text-lg font-semibold" style={{ color: "var(--ink-900)" }}>
           Schedule
         </h1>

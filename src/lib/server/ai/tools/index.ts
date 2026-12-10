@@ -10,6 +10,8 @@ import { getProviderPipeline } from "@/lib/server/ai/tools/provider-pipeline";
 import { getRequestBids } from "@/lib/server/ai/tools/request-bids";
 import { getServiceRequests } from "@/lib/server/ai/tools/service-requests";
 import { getServiceSchedule } from "@/lib/server/ai/tools/service-schedule";
+import { prepareHoaRequest } from "./prepare-hoa-request";
+import { showWorkspace } from "./show-workspace";
 import { searchBundleenHelp } from "@/lib/server/ai/tools/help-search";
 import type { ToolDefinition, ToolResult } from "@/lib/server/ai/tools/types";
 
@@ -30,6 +32,8 @@ export const AI_TOOLS: ToolDefinition<any>[] = [
   getServiceSchedule,
   getProviderPipeline,
   searchBundleenHelp,
+  showWorkspace,
+  prepareHoaRequest,
 ];
 
 const TOOLS_BY_NAME = new Map(AI_TOOLS.map((tool) => [tool.name, tool]));
