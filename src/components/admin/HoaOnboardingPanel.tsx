@@ -285,7 +285,6 @@ export function HoaOnboardingPanel({ communityId }: { communityId: string }) {
           locality: optional("locality"),
           region: optional("region"),
           postalCode: optional("postalCode"),
-          accessNotes: optional("accessNotes"),
           ...((unit.occupancyStatus === "vacant" || unit.occupancyStatus === "inactive")
             ? { occupancyStatus: String(data.get("occupancyStatus")) }
             : {}),
@@ -538,7 +537,6 @@ export function HoaOnboardingPanel({ communityId }: { communityId: string }) {
                             <UnitEditField label="City" name="locality" defaultValue={unit.locality ?? ""} />
                             <UnitEditField label="State / region" name="region" defaultValue={unit.region ?? ""} />
                             <UnitEditField label="Postal code" name="postalCode" defaultValue={unit.postalCode ?? ""} />
-                            <UnitEditField label="Access notes" name="accessNotes" defaultValue={unit.accessNotes ?? ""} />
                             {unit.occupancyStatus === "vacant" || unit.occupancyStatus === "inactive" ? (
                               <label className="block">
                                 <span className="mb-1 block text-[11px] font-semibold" style={{ color: "var(--ink-700)" }}>Inventory status</span>
@@ -704,7 +702,7 @@ function UnitEditField({
       <input
         className="h-9 w-full rounded-lg border px-2.5 text-xs outline-none"
         defaultValue={defaultValue}
-        maxLength={name === "accessNotes" ? 500 : name === "label" ? 120 : 160}
+        maxLength={name === "label" ? 120 : 160}
         name={name}
         required={required}
         style={{ borderColor: "var(--line)", background: "var(--paper)" }}

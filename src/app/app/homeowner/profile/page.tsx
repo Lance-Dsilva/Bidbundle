@@ -3,6 +3,7 @@
 import { SignOutButton } from "@clerk/nextjs";
 import { useEffect, useState, type CSSProperties } from "react";
 
+import { HomeAccessNotesCard } from "@/components/homeowner/HomeAccessNotesCard";
 import { AvatarField } from "@/components/profile/AvatarField";
 import { Icon } from "@/components/ui/Icon";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
@@ -459,6 +460,8 @@ export default function HomeownerProfilePage() {
               ))}
             </div>
           </div>
+
+          <HomeAccessNotesCard />
 
           <div style={{ ...cardStyle, padding: "20px 22px" }}>
             <div style={{ ...eyebrowStyle, marginBottom: 10 }}>Quick links</div>

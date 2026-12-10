@@ -2,6 +2,7 @@ import "server-only";
 
 import type { OccurrenceSummary, VisitSummary } from "@/lib/hoa-types";
 import type { Prisma } from "@/generated/prisma/client";
+import { openAccessNotes } from "@/lib/server/access-notes-crypto";
 import { visitPhotoRef } from "@/lib/server/visit-photos";
 
 /**
@@ -120,7 +121,7 @@ export function serializeVisitForViewer(
     accessNotes:
       includeLocation && options?.includeAccessNotes
         ? isUnit
-          ? (row.unit?.accessNotes ?? null)
+          ? openAccessNotes(row.unit?.accessNotes, row.unitId)
           : row.serviceAccessNotes
         : null,
     stopRank: row.stopRank,

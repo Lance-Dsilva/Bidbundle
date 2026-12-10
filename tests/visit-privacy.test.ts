@@ -185,3 +185,19 @@ describe("occurrence views", () => {
     expect(view.visits.every((visit) => visit.accessNotes !== null)).toBe(true);
   });
 });
+
+describe("encrypted access notes (#142)", () => {
+  it("decrypts a sealed note only for a viewer allowed to see notes", async () => {
+    const { randomBytes } = await import("node:crypto");
+    const { sealAccessNotes } = await import("@/lib/server/access-notes-crypto");
+    process.env.ACCESS_NOTES_ENCRYPTION_KEY = randomBytes(32).toString("base64");
+    try {
+      const row = unitVisit();
+      row.unit = { ...row.unit!, accessNotes: sealAccessNotes("Gate 9001", row.unitId!) };
+      expect(serializeVisitForViewer(row, true, { includeAccessNotes: true }).accessNotes).toBe("Gate 9001");
+      expect(serializeVisitForViewer(row, true).accessNotes).toBeNull();
+    } finally {
+      delete process.env.ACCESS_NOTES_ENCRYPTION_KEY;
+    }
+  });
+});

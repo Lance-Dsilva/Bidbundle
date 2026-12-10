@@ -129,7 +129,6 @@ const unitFields = {
   locality: boundedText(80),
   region: boundedText(80),
   postalCode: boundedText(12),
-  accessNotes: boundedText(MAX_ACCESS_NOTES_LENGTH),
 };
 
 export const unitCreateSchema = z.object(unitFields).strict();
@@ -498,3 +497,15 @@ export const reviewCreateSchema = z
 export type ReviewCreateInput = z.infer<typeof reviewCreateSchema>;
 
 export const emptyMutationSchema = z.object({}).strict();
+
+/** A resident's own access notes (#142). Blank clears them. */
+export const residentAccessNotesSchema = z
+  .object({
+    accessNotes: z
+      .union([z.string().trim().max(MAX_ACCESS_NOTES_LENGTH, `Keep access notes under ${MAX_ACCESS_NOTES_LENGTH} characters.`), z.null()])
+      .optional()
+      .transform((value) => value || null),
+  })
+  .strict();
+
+export const MAX_ACCESS_NOTES_BODY_BYTES = 4 * 1024;

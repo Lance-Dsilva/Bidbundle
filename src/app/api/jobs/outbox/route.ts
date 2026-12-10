@@ -1,4 +1,5 @@
 import { purgeExpiredAnonymousAnalytics } from "@/lib/server/anonymous-analytics";
+import { purgeStaleAccessNotes, sealLegacyAccessNotes } from "@/lib/server/access-notes";
 import { deliverOptionalProductAnalytics } from "@/lib/server/product-analytics";
 import { runRecurringFinancialWorker } from "@/lib/server/recurring-financial-worker";
 import { runRecurringPlanLifecycle } from "@/lib/server/recurring-plans";
@@ -69,8 +70,10 @@ async function drain(request: Request): Promise<NextResponse> {
     try { recurringFinancial = await runRecurringFinancialWorker(); } catch { recurringFinancial = {prepared:0,reconciled:0,transferred:0,refunded:0,failed:1}; }
     let analyticsCleanupFailed=false;
     try { await purgeExpiredAnonymousAnalytics(); } catch { analyticsCleanupFailed=true; }
+    let accessNotesFailed = false;
+    try { await sealLegacyAccessNotes(); await purgeStaleAccessNotes(); } catch { accessNotesFailed = true; }
     const analytics = await deliverOptionalProductAnalytics();
-    return NextResponse.json({ analyticsCleanupFailed, analytics, recurringPlans, recurringFinancial, hoaStatements, hoaStatementsFailed, qualityResolutionsFailed, ...result, remindersQueued, reconciled, credentials, stripeTest, stripeRefundsFailed });
+    return NextResponse.json({ accessNotesFailed, analyticsCleanupFailed, analytics, recurringPlans, recurringFinancial, hoaStatements, hoaStatementsFailed, qualityResolutionsFailed, ...result, remindersQueued, reconciled, credentials, stripeTest, stripeRefundsFailed });
   } catch (error) {
     console.error("[outbox] drain failed", {
       name: error instanceof Error ? error.name : "UnknownError",
