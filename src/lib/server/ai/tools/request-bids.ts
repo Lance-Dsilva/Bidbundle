@@ -8,7 +8,7 @@ import { communityHref, resolveCommunityAccess } from "@/lib/server/ai/scope";
 import { AiToolError } from "@/lib/server/ai/errors";
 import type { ToolDefinition } from "@/lib/server/ai/tools/types";
 
-const inputSchema = z.object({ requestId: z.string().trim().min(1).max(64) }).strict();
+const inputSchema = z.object({ requestId: z.string().trim().min(1).max(64), communityId: z.string().min(1).max(64).optional() }).strict();
 type Input = z.infer<typeof inputSchema>;
 
 export const getRequestBids: ToolDefinition<Input> = {
@@ -26,8 +26,8 @@ export const getRequestBids: ToolDefinition<Input> = {
   inputSchema,
   async run(scope, input) {
     const request = await db.hoaServiceRequest.findUnique({
-      where: { id: input.requestId },
-      select: { id: true, title: true, communityId: true, poolTemplate: true, awardedAt: true },
+      where: { id: input.requestId, ...(input.communityId ? { communityId: input.communityId } : {}) },
+      select: { id: true, title: true, communityId: true, poolTemplate: true, awardedAt: true, status: true },
     });
     if (!request) throw new AiToolError("That service request does not exist.", 404);
 
@@ -66,6 +66,7 @@ export const getRequestBids: ToolDefinition<Input> = {
     }
 
     const access = await resolveCommunityAccess(scope, request.communityId);
+    if (!access.isManagerOrAdmin && request.status === "draft") throw new AiToolError("That service request is unavailable.", 403);
     const hideNames = parsePoolTemplate(request.poolTemplate)?.hideProviderNamesUntilAward &&
       !request.awardedAt && !access.isManagerOrAdmin;
 

@@ -33,6 +33,9 @@ vi.mock("@/lib/server/db", () => ({
         state.communities[where.id] ? { id: where.id, name: state.communities[where.id].name } : null,
     },
     communityStaffAssignment: {
+      findMany: async ({ where }: { where: { userId: string; status: string; role: { in: string[] } } }) =>
+        state.staffAssignments.filter((a) => a.userId === where.userId && a.status === where.status && where.role.in.includes(a.role))
+          .map((a) => ({ community: { ...state.communities[a.communityId], hoaProfile: null } })),
       findFirst: async ({
         where,
       }: {
@@ -73,19 +76,19 @@ vi.mock("@/lib/server/db", () => ({
         state.units.filter((u) => u.communityId === where.communityId).length,
     },
     hoaServiceRequest: {
-      findUnique: async ({ where }: { where: { id: string } }) => {
-        const request = state.requests.find((r) => r.id === where.id);
-        return request ? { id: request.id, title: request.title, communityId: request.communityId } : null;
+      findUnique: async ({ where }: { where: { id: string; communityId?: string } }) => {
+        const request = state.requests.find((r) => r.id === where.id && (!where.communityId || r.communityId === where.communityId));
+        return request ? { id: request.id, title: request.title, communityId: request.communityId, status: request.status } : null;
       },
       findMany: async ({
         where,
         take,
       }: {
-        where: { communityId: string; status?: string };
+        where: { communityId: string; status?: string | { in: string[] }; NOT?: { status: string } };
         take: number;
       }) =>
         state.requests
-          .filter((r) => r.communityId === where.communityId && (!where.status || r.status === where.status))
+          .filter((r) => r.communityId === where.communityId && r.status !== where.NOT?.status && (!where.status || (typeof where.status === "string" ? r.status === where.status : where.status.in.includes(r.status))))
           .slice(0, take),
       groupBy: async ({ where }: { where: { communityId: string } }) => {
         const counts = new Map<string, number>();
@@ -114,6 +117,7 @@ vi.mock("@/lib/server/db", () => ({
   },
 }));
 
+const { resolveAiNavigation } = await import("@/lib/ai-navigation");
 const { runTool } = await import("@/lib/server/ai/tools");
 const { AiToolError } = await import("@/lib/server/ai/errors");
 
@@ -273,5 +277,56 @@ describe("get_request_bids — role isolation", () => {
     await expect(
       runTool("get_request_bids", admin, JSON.stringify({ requestId: "missing" })),
     ).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe("show_workspace — scoped navigation", () => {
+  const manager = { userId: "mgr-1", role: "hoa_staff" as const, isAdmin: false };
+  const open = { id: "req-open", communityId: "community-1", title: "Roof", category: "roofing", kind: "optional_group", status: "open_for_bids", createdAt: new Date(), biddingClosesAt: null, startDate: null };
+  beforeEach(() => {
+    state.staffAssignments = [{ userId: manager.userId, communityId: "community-1", role: "hoa_team", status: "active" }];
+    state.requests = [open, { ...open, id: "draft", title: "Internal draft", status: "draft" }, { ...open, id: "neighbor", communityId: "community-2", title: "Other HOA" }];
+  });
+  it("discovers the caller's assignment, applies the dashboard's open filter and returns the exact target", async () => {
+    const result = await runTool("show_workspace", manager, JSON.stringify({ view: "hoa-requests", status: "open" }));
+    expect(result.data).toMatchObject({ communityId: "community-1", requests: [{ id: "req-open", title: "Roof" }] });
+    expect(resolveAiNavigation(result.action)).toEqual({ href: "/app/hoa/dashboard?community=community-1&status=open", target: "ai-hoa-requests-community-1-open" });
+  });
+  it("resolves bid comparisons from the active dashboard selection and never selects a different community's request", async () => {
+    const context = { communityId: "community-1", requestId: open.id };
+    const result = await runTool("show_workspace", { ...manager, context }, '{"view":"hoa-bids"}');
+    expect(result.data).toMatchObject({ title: "Roof", bids: [] });
+    expect(resolveAiNavigation(result.action)?.target).toBe("ai-hoa-bids-community-1-req-open");
+    await expect(runTool("show_workspace", { ...manager, context }, '{"view":"hoa-bids","requestId":"neighbor"}')).rejects.toMatchObject({ status: 404 });
+    await expect(runTool("show_workspace", { ...manager, context: { communityId: "community-2" } }, '{"view":"hoa-requests"}')).rejects.toMatchObject({ status: 403 });
+  });
+  it("returns permitted choices without navigation when more than one request or assignment is possible", async () => {
+    const result = await runTool("show_workspace", manager, '{"view":"hoa-bids"}');
+    expect(result.data).toHaveProperty("chooseRequest");
+    expect(result.action).toBeUndefined();
+    state.communities["community-2"] = { id: "community-2", name: "Other" };
+    state.staffAssignments.push({ ...state.staffAssignments[0], communityId: "community-2" });
+    const choices = await runTool("show_workspace", manager, '{"view":"hoa-requests"}');
+    expect(choices.data).toHaveProperty("chooseCommunity");
+    expect(choices.action).toBeUndefined();
+  });
+  it("blocks resident draft reads, staff navigation by residents, and forged routing arguments", async () => {
+    const rows = await runTool("get_service_requests", homeowner, '{"communityId":"community-1"}');
+    expect(JSON.stringify(rows.data)).not.toContain("Internal draft");
+    await expect(runTool("get_request_bids", homeowner, '{"requestId":"draft"}')).rejects.toMatchObject({ status: 403 });
+    await expect(runTool("show_workspace", homeowner, '{"view":"hoa-requests","communityId":"community-1"}')).rejects.toMatchObject({ status: 403 });
+    await expect(runTool("show_workspace", manager, '{"view":"hoa-requests","href":"https://example.com"}')).rejects.toMatchObject({ status: 400 });
+    expect(resolveAiNavigation({ view: "hoa-bids", communityId: "community-1", requestId: "../admin" })).toBeNull();
+  });
+});
+
+describe("HOA request wording proposals", () => {
+  const proposal = { communityId: "community-1", title: "Landscaping", description: "Trim the common-area hedges." };
+  it("requires an active staff assignment, including for residents with dual roles", async () => {
+    await expect(runTool("prepare_hoa_request", homeowner, JSON.stringify(proposal))).rejects.toThrow(AiToolError);
+    state.staffAssignments.push({ userId: homeowner.userId, communityId: "community-1", role: "hoa_manager", status: "active" });
+    const result = await runTool("prepare_hoa_request", homeowner, JSON.stringify(proposal));
+    expect(result.action).toMatchObject({ view: "hoa-draft", communityId: proposal.communityId, draft: { title: proposal.title, description: proposal.description } });
+    await expect(runTool("prepare_hoa_request", homeowner, JSON.stringify({ ...proposal, communityId: "another-hoa" }))).rejects.toThrow(AiToolError);
   });
 });

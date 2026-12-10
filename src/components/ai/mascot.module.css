@@ -1,0 +1,20 @@
+.anchor { position: fixed; right: 8px; top: 60%; width: 64px; height: 64px; z-index: 85; }
+.anchor[hidden] { display: none; }
+.mascot { display: grid; place-items: center; width: 100%; height: 100%; border: 0; padding: 0; background: transparent; border-radius: 50%; cursor: grab; user-select: none; touch-action: none; }
+.mascot:active { cursor: grabbing; }
+.mascot img { pointer-events: none; display: block; object-fit: contain; width: 100%; height: 100%; filter: drop-shadow(0 3px 4px rgba(31,26,20,.25)); }
+.mascot:focus-visible, .controls button:focus-visible, .restore:focus-visible { outline: 3px solid var(--teal-600); outline-offset: 2px; }
+.tray { position: absolute; top: 100%; visibility: hidden; }
+.tray[data-above="true"] { top: auto; bottom: 100%; }
+.anchor:hover .tray, .anchor:focus-within .tray, .tray[data-active="true"] { visibility: visible; }
+@media (any-pointer: coarse), (hover: none) { .tray { visibility: visible; } }
+.controls { display: flex; width: 174px; max-width: calc(100vw - 16px); background: var(--bg-card,white); color: var(--ink-900); border: 1px solid var(--border-warm); border-radius: 14px; padding: 2px; box-shadow: 0 4px 12px #1f1a1426; }
+.controls button, .restore { min-height: 44px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; color: var(--ink-900); }
+.controls button { flex: 1; border-radius: 10px; border: none; background: transparent; }
+.controls button:hover { background: var(--cream-100); }
+.restore { position: fixed; right: 8px; top: 60%; z-index: 85; background: var(--bg-card,white); padding: 0 12px; border: 1px solid var(--border-warm); border-radius: 12px; }
+.status { position: absolute; bottom: 100%; width: 174px; padding: 6px 8px; background: var(--ink-900,#211c18); color: white; border-radius: 8px; font-size: 12px; }
+.status[data-above-tray="true"] { bottom: calc(100% + 50px); }
+.status:empty { display: none; }
+.status[data-below="true"] { bottom: auto; top: calc(100% + 50px); }
+.highlight { outline: 3px solid var(--teal-600,#08776b); outline-offset: 3px; scroll-margin: 6rem; }

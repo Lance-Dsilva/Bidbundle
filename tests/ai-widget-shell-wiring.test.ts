@@ -18,10 +18,14 @@ function countOccurrences(haystack: string, needle: string): number {
 }
 
 describe("global Bundleen AI widget wiring", () => {
-  it.each(SHELLS)("%s mounts exactly one <BundleenAiWidget /> and imports it", (path) => {
+  it("mounts the persistent assistant host in the shared app layout", () => {
+    expect(read("src/app/app/layout.tsx")).toContain("<BundleenAiHost>{children}</BundleenAiHost>");
+  });
+
+  it.each(SHELLS)("%s registers its protected shell with the shared assistant host", (path) => {
     const source = read(path);
-    expect(source).toMatch(/import\s*\{\s*BundleenAiWidget\s*\}\s*from\s*"@\/components\/ai\/BundleenAiWidget"/);
-    expect(countOccurrences(source, "<BundleenAiWidget")).toBe(1);
+    expect(countOccurrences(source, "<BundleenAiShell")).toBe(1);
+    expect(source).not.toContain("<BundleenAiWidget");
   });
 
   it.each(SHELLS)("%s renders no removed dashboard right-rail markup", (path) => {
