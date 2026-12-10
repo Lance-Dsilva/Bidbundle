@@ -3,6 +3,7 @@
 import { useEffect, type CSSProperties } from "react";
 import Link from "next/link";
 
+import { ComingSoonServices } from "@/components/homeowner/ComingSoonServices";
 import { CategoryTile } from "@/components/ui/CategoryArt";
 import { Icon } from "@/components/ui/Icon";
 import { PageSkeleton } from "@/components/ui/Skeleton";
@@ -452,6 +453,8 @@ export default function HomeownerDashboard() {
           ))}
         </div>
       </article>
+
+      <ComingSoonServices />
     </>
   );
 }

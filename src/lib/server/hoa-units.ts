@@ -726,7 +726,7 @@ function parseLotSize(value: string | null): string | null | undefined {
 }
 
 /** "4" becomes "Unit 4"; a value that already names itself ("Apt 4", "#4") is kept. */
-function unitLabelSuffix(unit: string): string {
+export function unitLabelSuffix(unit: string): string {
   return /^[a-z0-9-]+$/i.test(unit) && /\d/.test(unit) ? `Unit ${unit}` : unit;
 }
 
