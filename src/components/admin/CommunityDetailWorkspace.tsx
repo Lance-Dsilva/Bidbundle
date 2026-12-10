@@ -33,6 +33,7 @@ import {
 } from "@/components/admin/CentreAddressFields";
 import { HoaManagerInvitationPanel } from "@/components/admin/HoaManagerInvitationPanel";
 import { HoaOnboardingPanel } from "@/components/admin/HoaOnboardingPanel";
+import { NeighborhoodAddressListPanel } from "@/components/admin/NeighborhoodAddressListPanel";
 import { ProviderPolicyEditor } from "@/components/hoa/ProviderPolicyEditor";
 import { VendorSourcingPanel } from "@/components/admin/VendorSourcingPanel";
 import { PriceLadderPilotPanel } from "@/components/admin/PriceLadderPilotPanel";
@@ -162,6 +163,15 @@ export function CommunityDetailWorkspace({ initialDetail, revenueShareEnabled = 
           />
         )}
       </SectionCard>
+
+      {community.type === "neighborhood" && (
+        <SectionCard
+          title="Home address list"
+          subtitle="Every home address in this neighborhood, used for instant prices by address. Addresses only, never resident names."
+        >
+          <NeighborhoodAddressListPanel communityId={community.id} />
+        </SectionCard>
+      )}
 
       {community.type === "hoa" && (
         <SectionCard

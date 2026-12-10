@@ -27,6 +27,7 @@ import type {
   UnitUpdateInput,
 } from "@/lib/validation/hoa";
 import { MAX_UNIT_LABEL_LENGTH, MAX_UNITS_PER_IMPORT } from "@/lib/validation/hoa";
+import { HOME_DETAILS } from "@/lib/service-templates/schema";
 
 /**
  * HOA profile and unit inventory. Callers are already authorized as either a
@@ -34,6 +35,19 @@ import { MAX_UNIT_LABEL_LENGTH, MAX_UNITS_PER_IMPORT } from "@/lib/validation/ho
  * still re-verifies the community is a real HOA so a stray neighborhood id
  * can never grow units.
  */
+
+/**
+ * Communities whose home address list an admin can load: every HOA, and
+ * neighborhoods, which have no HOA address for homes to inherit (#143).
+ */
+async function requireAddressListCommunity(communityId: string) {
+  const community = await db.community.findUnique({
+    where: { id: communityId },
+    select: { id: true, name: true, type: true, status: true },
+  });
+  if (!community) throw new HoaWorkflowError("That community does not exist.", 404);
+  return community;
+}
 
 async function requireHoaCommunity(communityId: string) {
   const community = await db.community.findUnique({
@@ -384,7 +398,7 @@ async function hoaLocationReady(communityId: string): Promise<boolean> {
 }
 
 export async function listUnits(communityId: string): Promise<UnitSummary[]> {
-  await requireHoaCommunity(communityId);
+  await requireAddressListCommunity(communityId);
   const [rows, ready] = await Promise.all([
     db.communityUnit.findMany({
       where: { communityId },
@@ -684,10 +698,32 @@ export async function removeUnusedUnit(
  * and addresses, not coordinates, and asking for coordinates is how wrong
  * locations get typed in.
  */
-const IMPORT_HEADER = ["label", "addressline1", "address", "unit", "locality", "region", "postalcode"] as const;
+const IMPORT_HEADER = [
+  "label", "addressline1", "address", "unit", "locality", "region", "postalcode", "lotsize", "lotsizesqft",
+] as const;
 
 const EXPECTED_HEADERS =
-  "Expected header: address,unit,locality,region,postalCode or label,addressLine1,locality,region,postalCode";
+  "Expected header: address,unit,locality,region,postalCode,lotSize or label,addressLine1,locality,region,postalCode";
+
+/** Lot size splits at the `lot_size` home detail's 8,000 sq ft line (#118). */
+const LOT_SIZE_SPLIT_SQFT = 8000;
+const LOT_SIZE_ANSWERS = HOME_DETAILS.lot_size.answers.map(([key]) => key) as string[];
+
+/**
+ * An optional lot size in square feet ("7500", "7,500 sq ft") or a `lot_size`
+ * answer key. Returns the answer key, `null` when blank, or `undefined` when
+ * the value cannot be read.
+ */
+function parseLotSize(value: string | null): string | null | undefined {
+  if (!value) return null;
+  const key = value.trim().toLowerCase();
+  if (LOT_SIZE_ANSWERS.includes(key)) return key;
+  const match = /^(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:sq\.?\s*ft\.?|sqft|square feet|ft2)?$/.exec(key);
+  if (!match) return undefined;
+  const squareFeet = Number(match[1].replace(/,/g, ""));
+  if (squareFeet <= 0) return undefined;
+  return squareFeet < LOT_SIZE_SPLIT_SQFT ? "under_8000_sqft" : "over_8000_sqft";
+}
 
 /** "4" becomes "Unit 4"; a value that already names itself ("Apt 4", "#4") is kept. */
 function unitLabelSuffix(unit: string): string {
@@ -734,10 +770,15 @@ type ParsedImportRow = {
   postalCode: string | null;
   /** Formatting-tolerant address key; `null` when the row has no address. */
   addressKey: string | null;
+  /** `lot_size` home detail answer; `null` when the row has none. */
+  lotSize: string | null;
   problem: string | null;
 };
 
-function parseImportCsv(csv: string): { rows: ParsedImportRow[]; headerProblem: string | null } {
+function parseImportCsv(
+  csv: string,
+  options: { requireFullAddress: boolean } = { requireFullAddress: false },
+): { rows: ParsedImportRow[]; headerProblem: string | null } {
   const lines = csv
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -789,21 +830,32 @@ function parseImportCsv(csv: string): { rows: ParsedImportRow[]; headerProblem: 
           : addressLine1
         : "";
 
+    const lotSize = parseLotSize(cell("lotsizesqft") ?? cell("lotsize"));
+    const locality = cell("locality");
+    const region = cell("region");
+    const postalCode = cell("postalcode");
+
     let problem: string | null = null;
     if (!label) problem = hasLabelColumn ? "Missing label." : "Missing address.";
     else if (label.length > MAX_UNIT_LABEL_LENGTH) problem = "Label is too long.";
     else if (addressLine1 && addressLine1.length > 160) problem = "Street address is too long.";
+    // A neighborhood has no HOA address for a home to inherit, so each home
+    // needs a full address of its own to be located.
+    else if (options.requireFullAddress && !(addressLine1 && locality && region && postalCode)) {
+      problem = "Neighborhood homes need an address, locality, region and postal code.";
+    } else if (lotSize === undefined) problem = "Lot size must be square feet, for example 7500.";
 
     rows.push({
       line: lineNumber + 1,
       label,
       addressLine1,
-      locality: cell("locality"),
-      region: cell("region"),
-      postalCode: cell("postalcode"),
+      locality,
+      region,
+      postalCode,
       // Labelled files keep label-only matching: their homes often share one
       // building address and differ only by label.
       addressKey: hasLabelColumn ? null : addressMatchKey(addressLine1, unit),
+      lotSize: lotSize ?? null,
       problem,
     });
   }
@@ -820,9 +872,11 @@ export async function importUnits(
   communityId: string,
   input: UnitImportInput,
 ): Promise<UnitImportResult> {
-  const community = await requireHoaCommunity(communityId);
+  const community = await requireAddressListCommunity(communityId);
 
-  const { rows, headerProblem } = parseImportCsv(input.csv);
+  const { rows, headerProblem } = parseImportCsv(input.csv, {
+    requireFullAddress: community.type === "neighborhood",
+  });
   if (headerProblem) throw new HoaWorkflowError(headerProblem, 400);
   if (rows.length === 0) throw new HoaWorkflowError("The file has no data rows.", 400);
   if (rows.length > MAX_UNITS_PER_IMPORT) {
@@ -831,16 +885,18 @@ export async function importUnits(
 
   const existing = await db.communityUnit.findMany({
     where: { communityId: community.id },
-    select: { label: true, addressLine1: true },
+    select: { id: true, label: true, addressLine1: true },
   });
-  const existingLabels = new Set(existing.map((unit) => unit.label.toLowerCase()));
+  const existingLabels = new Map(existing.map((unit) => [unit.label.toLowerCase(), unit.id]));
   // A unit named in an existing label ("Unit 4", "12 Oak St, Apt 4") belongs to
   // that home's address, so re-importing it as address + unit columns matches.
-  const existingAddressKeys = new Set(
-    existing
-      .map((unit) => addressMatchKey(unit.addressLine1, unitFromLabel(unit.label)))
-      .filter((key): key is string => key !== null),
-  );
+  const existingAddressKeys = new Map<string, string>();
+  for (const unit of existing) {
+    const key = addressMatchKey(unit.addressLine1, unitFromLabel(unit.label));
+    if (key !== null && !existingAddressKeys.has(key)) existingAddressKeys.set(key, unit.id);
+  }
+  /** Lot sizes for homes already on file, keyed by unit id. */
+  const existingLotSizes = new Map<string, string>();
 
   const seenInFile = new Set<string>();
   const seenAddressKeys = new Set<string>();
@@ -861,6 +917,8 @@ export async function importUnits(
     } else if (existingLabels.has(key) || (row.addressKey !== null && existingAddressKeys.has(row.addressKey))) {
       seenInFile.add(key);
       if (row.addressKey) seenAddressKeys.add(row.addressKey);
+      const unitId = existingLabels.get(key) ?? existingAddressKeys.get(row.addressKey ?? "");
+      if (row.lotSize && unitId && !existingLotSizes.has(unitId)) existingLotSizes.set(unitId, row.lotSize);
       preview.push({
         line: row.line,
         label: row.label,
@@ -883,12 +941,20 @@ export async function importUnits(
       (row) => row.status === "already_exists" || row.status === "duplicate_in_file",
     ).length,
     invalidCount: preview.filter((row) => row.status === "invalid").length,
+    lotSizeCount: toCreate.filter((row) => row.lotSize).length + existingLotSizes.size,
     rows: preview,
   };
 
   // A dry run validates and reports without writing a row and without a single
   // geocoding call. Previewing a 500-line file must cost nothing externally.
-  if (!input.commit || toCreate.length === 0) return result;
+  if (!input.commit) return result;
+  if (toCreate.length === 0) {
+    if (existingLotSizes.size > 0) {
+      await saveImportedLotSizes(actorUserId, existingLotSizes);
+      return { ...result, committed: true };
+    }
+    return result;
+  }
 
   // Rows are written first, then geocoded in bounded batches. Writing first
   // means a provider outage halfway through leaves a complete roster whose
@@ -928,6 +994,14 @@ export async function importUnits(
       }),
     }),
   ]);
+
+  await saveImportedLotSizes(
+    actorUserId,
+    new Map([
+      ...existingLotSizes,
+      ...rowsWithIds.filter((row) => row.lotSize).map((row) => [row.id, row.lotSize as string] as const),
+    ]),
+  );
 
   // An import milestone is the committed write, not a preview, requested row
   // count or a later geocoding outcome. Duplicate races can insert zero rows.
@@ -970,6 +1044,30 @@ export async function importUnits(
   }
 
   return { ...result, committed: true, ...geocoded };
+}
+
+/**
+ * Saves imported lot sizes as each home's `lot_size` detail (#118), so services
+ * priced by lot size can quote the home without asking. An answer already on
+ * file, such as one the resident gave, is never overwritten.
+ */
+async function saveImportedLotSizes(actorUserId: string, lotSizes: ReadonlyMap<string, string>) {
+  if (lotSizes.size === 0) return;
+  // A home lost to a concurrent duplicate insert has no row to attach to.
+  const present = await db.communityUnit.findMany({
+    where: { id: { in: [...lotSizes.keys()] } },
+    select: { id: true },
+  });
+  if (present.length === 0) return;
+  await db.communityUnitHomeDetail.createMany({
+    data: present.map(({ id }) => ({
+      unitId: id,
+      detailKey: "lot_size",
+      answerKey: lotSizes.get(id) as string,
+      updatedByUserId: actorUserId,
+    })),
+    skipDuplicates: true,
+  });
 }
 
 /**

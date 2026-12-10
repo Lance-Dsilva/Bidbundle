@@ -137,6 +137,8 @@ export type UnitImportResult = {
   createCount: number;
   duplicateCount: number;
   invalidCount: number;
+  /** Homes with a lot size in this file. A lot size already on file is kept. */
+  lotSizeCount?: number;
   rows: UnitImportPreviewRow[];
   /** Homes whose own address was resolved. Absent on a dry run. */
   geocodedCount?: number;

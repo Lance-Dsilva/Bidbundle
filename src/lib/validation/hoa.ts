@@ -147,9 +147,10 @@ export const unitUpdateSchema = z
 export type UnitUpdateInput = z.infer<typeof unitUpdateSchema>;
 
 /**
- * Idempotent CSV import. Header row: `address,unit,locality,region,postalCode`
- * (labels built from address + unit) or `label,addressLine1,locality,region,postalCode`
- * (label required). Homes are de-duplicated by label and by formatting-tolerant address. There are no coordinate columns:
+ * Idempotent CSV import. Header row: `address,unit,locality,region,postalCode,lotSize`
+ * (labels built from address + unit; lot size in square feet is optional) or
+ * `label,addressLine1,locality,region,postalCode` (label required). Neighborhood
+ * rows need a full address of their own. Homes are de-duplicated by label and by formatting-tolerant address. There are no coordinate columns:
  * a row with its own address is geocoded server-side after the commit.
  * `commit: false` returns the dry-run summary without writing or geocoding.
  */

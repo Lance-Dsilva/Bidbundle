@@ -616,12 +616,12 @@ export function HoaOnboardingPanel({ communityId }: { communityId: string }) {
 
         <div className="mt-4 rounded-lg p-3" style={{ background: "var(--canvas)" }}>
           <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--muted)" }}>
-            CSV import (address,unit,locality,region,postalCode or label,addressLine1,locality,region,postalCode)
+            CSV import (address,unit,locality,region,postalCode,lotSize or label,addressLine1,locality,region,postalCode)
           </p>
           <p className="mt-1 text-xs" style={{ color: "var(--muted)" }}>
             Addresses only, no resident names. Homes with their own address are located automatically;
             homes without one use the HOA address. The same home written differently (St/Street, Apt/#)
-            is imported once.
+            is imported once. Lot size (square feet) is optional and never replaces a lot size already on file.
           </p>
           <textarea
             className="mt-2 min-h-24 w-full rounded-lg border p-3 font-mono text-xs outline-none"
@@ -653,6 +653,7 @@ export function HoaOnboardingPanel({ communityId }: { communityId: string }) {
               <span className="self-center text-xs" style={{ color: "var(--muted)" }}>
                 Dry run: {importPreview.createCount} new · {importPreview.duplicateCount} duplicates ·{" "}
                 {importPreview.invalidCount} invalid
+                {importPreview.lotSizeCount ? ` · ${importPreview.lotSizeCount} with lot size` : ""}
               </span>
             ) : null}
           </div>
