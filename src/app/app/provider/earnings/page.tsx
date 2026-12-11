@@ -5,8 +5,7 @@ import Link from "next/link";
 
 import { EmptyState } from "@/components/ui/EmptyState";
 import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
-import { paymentCopy } from "@/lib/payment-mode-copy";
-import { stripeMode } from "@/lib/server/stripe-mode";
+import { paymentCopy, publicPaymentMode } from "@/lib/payment-mode-copy";
 import { useProviderEarnings } from "@/hooks/useProviderEarnings";
 
 /**
@@ -66,9 +65,9 @@ export default function ProviderEarningsPage() {
         </p>
       </header>
 
-      {earnings.payments && <section className="mb-6 space-y-3" aria-label={paymentCopy(stripeMode()).providerActivityLabel}>
-        <h2 className="font-semibold">{paymentCopy(stripeMode()).providerActivityHeading} <SandboxBetaBadge /></h2>
-        <p className="text-sm">{paymentCopy(stripeMode()).providerActivityNote}</p>
+      {earnings.payments && <section className="mb-6 space-y-3" aria-label={paymentCopy(publicPaymentMode()).providerActivityLabel}>
+        <h2 className="font-semibold">{paymentCopy(publicPaymentMode()).providerActivityHeading} <SandboxBetaBadge /></h2>
+        <p className="text-sm">{paymentCopy(publicPaymentMode()).providerActivityNote}</p>
         <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[
           ["Transferred to Stripe", earnings.payments.transferredCents - earnings.payments.reversedCents],
           ["Pending transfer", earnings.payments.awaitingTransferCents],
@@ -77,7 +76,7 @@ export default function ProviderEarningsPage() {
         ].map(([label, amount]) => <div key={label} className="p-4" style={card}><dt className="text-sm">{label}</dt><dd className="font-semibold">{fmt(Number(amount))}</dd></div>)}</dl>
         <p className="text-sm">Resident charges: {fmt(earnings.payments.chargedCents)} · Resident refunds: {fmt(earnings.payments.refundedCents)} · Provider transfer reversals: {fmt(earnings.payments.reversedCents)}. Bundleen’s fee is added on top of your price and is never taken from it; fees are shown before refund adjustments.</p>
         {earnings.payments.reviewPaymentCount > 0 && <p className="text-sm text-amber-800">{earnings.payments.reviewPaymentCount} payments need billing review and are excluded from pending transfers.</p>}
-        <Link className="inline-flex min-h-11 items-center underline" href="/app/provider/earnings/payments">{paymentCopy(stripeMode()).providerHistoryLink}</Link>
+        <Link className="inline-flex min-h-11 items-center underline" href="/app/provider/earnings/payments">{paymentCopy(publicPaymentMode()).providerHistoryLink}</Link>
       </section>}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

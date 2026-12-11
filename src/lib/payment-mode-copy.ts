@@ -16,7 +16,7 @@ export function paymentCopy(mode: PaymentMode) {
   return {
     card: live ? "card" : "test card",
     residentBillingNote: live
-      ? "Live payments: your saved card is charged after each completed visit. Every charge and refund is listed here."
+      ? "Live payments: your saved card is charged after each completed visit, less any neighbor credit."
       : "Sandbox testing only. Use a Stripe test card. No real payment is collected.",
     visitPaymentHeading: live ? "Review your payment" : "Review your test payment",
     visitPaymentNote: live
@@ -40,11 +40,19 @@ export function paymentCopy(mode: PaymentMode) {
       : "Sandbox only. This does not enable real payments.",
     payoutsActive: live ? "Payouts active" : "Sandbox payouts active",
     payoutSetupStart: live ? "Set up payouts" : "Set up test payouts",
-    refundNote: live ? "This refund returns real money to the resident’s card." : "Sandbox refund only. No real money is moved.",
+    refundNote: live ? "This refund returns real money to the original payer; any neighbor credit is restored separately." : "Sandbox refund only. No real money is moved.",
     cardSaved: live ? "Card saved" : "Test card saved",
     cardUnavailable: live ? "Card setup is not available yet." : "Sandbox card setup is not available yet.",
     continueToCard: live ? "Continue to card details" : "Continue to test card",
     paymentSucceeded: live ? "Your payment succeeded." : "Your test payment succeeded.",
+    payoutRegionNote: live ? "Payouts currently support US-based businesses." : "This sandbox setup currently supports US-based businesses.",
+    historyLabel: live ? "Payment history" : "Test payment history",
+    historyEmpty: live ? "No payments recorded yet." : "No test payments recorded.",
+    receiptLink: live ? "View Stripe receipt" : "View Stripe test receipt",
+    adminRefundConfirm: live
+      ? "I confirm this refund of real money and its matching provider transfer reversal."
+      : "I confirm this sandbox refund and its matching provider transfer reversal.",
+    adminRefundButton: live ? "Request refund" : "Request test refund",
     chargeNoun: live ? "charge" : "test charge",
     paymentNoun: live ? "payment" : "test payment",
   };

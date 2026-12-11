@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { paymentCopy, publicPaymentMode } from "@/lib/payment-mode-copy";
@@ -75,5 +77,32 @@ describe("live-mode payment screens", () => {
     expect(await screen.findByRole("heading", { name: /Payout setup/ })).toBeInTheDocument();
     expect(await screen.findByText(/Payouts active/)).toBeInTheDocument();
     expect(container.textContent).not.toMatch(TEST_WORDING);
+  });
+
+  it("payout onboarding and admin refunds use live wording", async () => {
+    const { StripeTestPayoutSetup } = await liveModule(() => import("@/components/provider/StripeTestPayoutSetup"));
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ enabled: true, status: "not_connected" }) }));
+    const setup = render(<StripeTestPayoutSetup />);
+    expect(await screen.findByText(/Payouts currently support US-based businesses/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Set up payouts" })).toBeInTheDocument();
+    expect(setup.container.textContent).not.toMatch(TEST_WORDING);
+  });
+
+  it("admin refund confirmation names a real refund in live mode", async () => {
+    const { AdminPaymentRefund } = await liveModule(() => import("@/components/billing/AdminPaymentRefund"));
+    const { container } = render(<AdminPaymentRefund visitId="v" amountCents={1000} refundedCents={0} operations={[]} eligible />);
+    expect(screen.getByText("I confirm this refund of real money and its matching provider transfer reversal.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Request refund" })).toBeInTheDocument();
+    expect(container.textContent).not.toMatch(TEST_WORDING);
+  });
+});
+
+describe("mode source", () => {
+  it("no client component reads the server-only Stripe mode: STRIPE_MODE is undefined in the browser, so it would always show test wording", () => {
+    const files: string[] = [];
+    const walk = (dir: string) => { for (const name of readdirSync(dir)) { const path = join(dir, name); if (statSync(path).isDirectory()) walk(path); else if (/\.tsx?$/.test(name)) files.push(path); } };
+    walk(join(process.cwd(), "src"));
+    const offenders = files.filter((file) => { const text = readFileSync(file, "utf8"); return /^["']use client["']/.test(text.trimStart()) && text.includes("@/lib/server/stripe-mode"); });
+    expect(offenders).toEqual([]);
   });
 });

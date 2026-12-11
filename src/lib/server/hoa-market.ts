@@ -1,10 +1,10 @@
-import { paymentCopy } from "@/lib/payment-mode-copy";
-import { stripeMode } from "@/lib/server/stripe-mode";
 import { captureTierUnlocks } from "@/lib/server/product-analytics-tiers";
 import { requireStripeTestAwardPayouts } from "@/lib/server/stripe-test-connect";
 import { buildStripeTestChargeIntent } from "@/lib/stripe-test-charge-intent";
 import { allocateVisitCents } from "@/lib/visit-billing";
 import "server-only";
+import { paymentCopy } from "@/lib/payment-mode-copy";
+import { stripeMode } from "@/lib/server/stripe-mode";
 import { assertBoardAwardReady, boardWorkflowError } from "@/lib/server/board-review";
 import { captureJoinedProductEvent } from "@/lib/server/product-analytics-enrollment";
 import { notifyPriceLadderUnlock } from "@/lib/server/price-ladder";

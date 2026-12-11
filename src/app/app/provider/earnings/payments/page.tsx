@@ -14,5 +14,5 @@ export default async function ProviderPaymentHistory({ searchParams }: { searchP
   const history = await listProviderTestPayments(user.id, typeof after === "string" ? after : undefined);
   return <div className="space-y-5"><Link href="/app/provider/earnings">Back to earnings</Link><h1 className="bb-page-heading">{paymentCopy(stripeMode()).providerHistoryHeading} <SandboxBetaBadge /></h1>
     <p>{paymentCopy(stripeMode()).providerHistoryNote}</p>
-    <PaymentHistory history={history} audience="provider" baseHref="/app/provider/earnings/payments" /></div>;
+    <PaymentHistory mode={stripeMode()} history={history} audience="provider" baseHref="/app/provider/earnings/payments" /></div>;
 }
