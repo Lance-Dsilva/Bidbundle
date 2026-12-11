@@ -7,7 +7,7 @@ import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 
 function enabled() {
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1") throw new HoaWorkflowError("Sandbox payment history is unavailable.", 404);
+  if (process.env.STRIPE_TEST_PAYMENTS !== "1") throw new HoaWorkflowError("Payment history is unavailable.", 404);
 }
 const historySelect = {
   observedChargeRefundedCents: true, observedProviderReversedCents: true, reconciliationHoldReason: true,
@@ -94,7 +94,7 @@ export async function getResidentTestReceipt(payerUserId: string, visitId: strin
   const payment = await db.stripeTestPayment.findFirst({ where: { visitId, residentUserId: payerUserId } });
   if (!payment?.stripeChargeId || !payment.stripePaymentIntentId) throw new HoaWorkflowError("Receipt not found.", 404);
   const key = process.env.STRIPE_SECRET_KEY;
-  if (!isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox receipts are unavailable.", 503);
+  if (!isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Receipts are unavailable.", 503);
   const stripe = new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
   const charge = await stripe.charges.retrieve(payment.stripeChargeId);
   if (charge.id !== payment.stripeChargeId || charge.livemode !== stripeLivemode() || !charge.paid ||

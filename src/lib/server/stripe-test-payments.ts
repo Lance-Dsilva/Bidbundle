@@ -17,7 +17,7 @@ import { MAX_HOA_SHARE_BPS } from "@/lib/fee-on-top-amounts";
 
 function client() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox charges are unavailable.", 503);
+  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Charges are unavailable.", 503);
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 
@@ -39,7 +39,7 @@ export async function prepareStripeTestPayment(visitId: string) {
     if (agreement.currency !== "usd" || visit.allocatedVisitCents === null || visit.allocatedVisitCents < 50) throw new HoaWorkflowError("This visit requires billing review before charging.", 409);
     const provider = agreement.provider;
     if (provider.role !== "provider" || provider.providerProfile?.accountStatus !== "active" ||
-        provider.providerProfile.stripeTestPayoutStatus !== "active" || !provider.providerProfile.stripeTestAccountId) throw new HoaWorkflowError("The provider must finish sandbox payout setup before charging.", 409);
+        provider.providerProfile.stripeTestPayoutStatus !== "active" || !provider.providerProfile.stripeTestAccountId) throw new HoaWorkflowError("The provider must finish payout setup before charging.", 409);
     const key = { agreementId: agreement.id, payerUserId: visit.billingPayerUserId, unitId: visit.unitId };
     await lockConsent(tx, key);
     const exactConsent = await tx.visitBillingConsent.findUnique({ where: { agreementId_payerUserId_unitId: key }, include: { testCard: true } });
@@ -102,7 +102,7 @@ export async function chargeStripeTestVisit(visitId: string) {
       metadata: { bundleenVisitId: visitId },
       // Deliberately no confirm:true. A network/DB failure cannot lose an already charged intent.
     }, { idempotencyKey: `create_visit_${visitId}` });
-    if (intent.livemode !== stripeLivemode() || intent.status !== "requires_confirmation") throw new HoaWorkflowError("Unexpected sandbox payment state.", 409);
+    if (intent.livemode !== stripeLivemode() || intent.status !== "requires_confirmation") throw new HoaWorkflowError("Unexpected payment state.", 409);
     await db.stripeTestPayment.updateMany({ where: { visitId, stripePaymentIntentId: null }, data: { stripePaymentIntentId: intent.id } });
     payment = await db.stripeTestPayment.findUniqueOrThrow({ where: { visitId } });
   }
@@ -119,7 +119,7 @@ export async function chargeStripeTestVisit(visitId: string) {
     const recovery = attempts[0];
     const intent = await stripe.paymentIntents.retrieve(current.stripePaymentIntentId);
     if (intent.livemode !== stripeLivemode() || intent.amount !== paymentCashCents(current) || intent.currency !== current.currency ||
-        (current.receiptEmail && intent.receipt_email !== current.receiptEmail) || intent.customer !== current.customerId || intent.metadata.bundleenVisitId !== visitId || (intent.payment_method !== current.paymentMethodId && !attempts.some(attempt => attempt.paymentMethodId === intent.payment_method) && !(intent.payment_method === null && intent.status === "requires_payment_method"))) throw new HoaWorkflowError("Sandbox payment identity does not match.", 409);
+        (current.receiptEmail && intent.receipt_email !== current.receiptEmail) || intent.customer !== current.customerId || intent.metadata.bundleenVisitId !== visitId || (intent.payment_method !== current.paymentMethodId && !attempts.some(attempt => attempt.paymentMethodId === intent.payment_method) && !(intent.payment_method === null && intent.status === "requires_payment_method"))) throw new HoaWorkflowError("Payment identity does not match.", 409);
     if (intent.status === "succeeded") {
       const hold=await referralPaymentChargeHold(stripe,intent,current);
       await tx.stripeTestPayment.update({ where: { visitId }, data: { status: "succeeded", stripeChargeId: typeof intent.latest_charge === "string" ? intent.latest_charge : intent.latest_charge?.id ?? null, failureCode: null,...(hold?{reconciliationHoldReason:hold}: {}) } });
@@ -170,7 +170,7 @@ export async function chargeStripeTestVisit(visitId: string) {
     }
       if (confirmed.livemode !== stripeLivemode() || confirmed.id !== current.stripePaymentIntentId || confirmed.amount !== paymentCashCents(current) ||
           confirmed.currency !== current.currency || (current.receiptEmail && confirmed.receipt_email !== current.receiptEmail) || confirmed.customer !== current.customerId || confirmed.metadata.bundleenVisitId !== visitId ||
-          (confirmed.payment_method !== (recovery?.paymentMethodId ?? current.paymentMethodId) && !(confirmed.payment_method === null && confirmed.status === "requires_payment_method"))) throw new HoaWorkflowError("Sandbox payment identity does not match.", 409);
+          (confirmed.payment_method !== (recovery?.paymentMethodId ?? current.paymentMethodId) && !(confirmed.payment_method === null && confirmed.status === "requires_payment_method"))) throw new HoaWorkflowError("Payment identity does not match.", 409);
     const hold=confirmed.status==="succeeded"?await referralPaymentChargeHold(stripe,confirmed,current):null;
     await tx.stripeTestPayment.update({ where: { visitId }, data: {
       ...(hold?{reconciliationHoldReason:hold}:{}),

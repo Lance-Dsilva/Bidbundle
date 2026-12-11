@@ -27,3 +27,14 @@ it("does not queue for disabled or successful payments", async () => {
   vi.stubEnv("STRIPE_TEST_PAYMENTS", "0"); await notifyStripeTestPaymentProblem("visit"); expect(m.payment).not.toHaveBeenCalled();
   vi.stubEnv("STRIPE_TEST_PAYMENTS", "1"); m.payment.mockResolvedValue({ status: "succeeded" }); await notifyStripeTestPaymentProblem("visit"); expect(m.enqueue).not.toHaveBeenCalled();
 });
+it("says sandbox and test in test mode, and never in live mode (#43)", async () => {
+  await notifyStripeTestPaymentProblem("visit");
+  const testRows = JSON.stringify(m.enqueue.mock.calls[0][0].map((row: { title: string; body: string }) => [row.title, row.body]));
+  expect(testRows).toMatch(/sandbox payment needs attention/i); expect(testRows).toMatch(/test card/);
+  vi.stubEnv("STRIPE_MODE", "live"); m.enqueue.mockClear();
+  await notifyStripeTestPaymentProblem("visit");
+  const [payer, admin] = m.enqueue.mock.calls[0][0] as Array<{ title: string; body: string }>;
+  expect(payer).toMatchObject({ title: "Your payment needs attention", body: "Your payment did not complete. Sign in to review it and try another card." });
+  expect(admin.title).toBe("Payment needs attention");
+  expect(JSON.stringify([payer.title, payer.body, admin.title, admin.body])).not.toMatch(/sandbox|test/i);
+});

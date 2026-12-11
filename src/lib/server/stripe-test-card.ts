@@ -27,7 +27,7 @@ export async function startStripeTestCardSetup(
       idempotencyKey: idempotencyKey("bundleen-test-customer", [payerUserId]),
     });
     if (customer.livemode !== stripeLivemode()) {
-      throw new HoaWorkflowError("Stripe sandbox card setup is unavailable.", 503);
+      throw new HoaWorkflowError("Card setup is unavailable.", 503);
     }
     await db.user.updateMany({
       where: { id: payerUserId, stripeTestCustomerId: null },
@@ -37,7 +37,7 @@ export async function startStripeTestCardSetup(
       where: { id: payerUserId }, select: { stripeTestCustomerId: true },
     });
     customerId = saved.stripeTestCustomerId;
-    if (!customerId) throw new HoaWorkflowError("Stripe sandbox card setup is unavailable.", 503);
+    if (!customerId) throw new HoaWorkflowError("Card setup is unavailable.", 503);
   }
 
   const intent = await stripe.setupIntents.create({
@@ -53,7 +53,7 @@ export async function startStripeTestCardSetup(
     idempotencyKey: idempotencyKey("bundleen-test-card", [customerId, agreementId, offer.termsToken, offer.acceptedAt, attemptId]),
   });
   if (intent.livemode !== stripeLivemode() || intent.customer !== customerId || !intent.client_secret) {
-    throw new HoaWorkflowError("Stripe sandbox card setup is unavailable.", 503);
+    throw new HoaWorkflowError("Card setup is unavailable.", 503);
   }
 
   // Recheck authority before disclosing a client secret after network calls.
@@ -75,14 +75,14 @@ export async function verifyStripeTestCardSetup(
     where: { id: payerUserId }, select: { stripeTestCustomerId: true },
   });
   const customerId = payer.stripeTestCustomerId;
-  if (!customerId) throw new HoaWorkflowError("No Stripe sandbox card setup was found.", 404);
+  if (!customerId) throw new HoaWorkflowError("No card setup was found.", 404);
 
   const intent = await stripe.setupIntents.retrieve(setupIntentId, { expand: ["payment_method"] });
   if (intent.livemode !== stripeLivemode() || intent.customer !== customerId ||
       intent.metadata?.bundleenAgreementId !== agreementId ||
       intent.metadata.bundleenTermsToken !== offer.termsToken ||
       intent.metadata.bundleenConsentAt !== offer.acceptedAt) {
-    throw new HoaWorkflowError("No Stripe sandbox card setup was found.", 404);
+    throw new HoaWorkflowError("No card setup was found.", 404);
   }
 
   const method = intent.payment_method;
@@ -103,7 +103,7 @@ export async function verifyStripeTestCardSetup(
 function createStripeTestClient(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY;
   if (process.env.STRIPE_TEST_CARD_SETUP !== "1" || !isStripeSecretKeyForMode(key)) {
-    throw new HoaWorkflowError("Stripe sandbox card setup is unavailable.", 503);
+    throw new HoaWorkflowError("Card setup is unavailable.", 503);
   }
   return new Stripe(key);
 }

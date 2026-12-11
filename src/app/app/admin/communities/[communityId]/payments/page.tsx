@@ -5,6 +5,8 @@ import { db } from "@/lib/server/db";
 import { AdminPaymentRefund } from "@/components/billing/AdminPaymentRefund";
 import { PaymentHistory } from "@/components/billing/PaymentHistory";
 import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
+import { paymentCopy } from "@/lib/payment-mode-copy";
+import { stripeMode } from "@/lib/server/stripe-mode";
 import { listAdminTestPayments } from "@/lib/server/stripe-test-payment-history";
 export const dynamic = "force-dynamic";
 export default async function CommunityPayments({ params, searchParams }: { params: Promise<{ communityId: string }>; searchParams: Promise<{ requestId?: string; after?: string }> }) {
@@ -19,7 +21,7 @@ export default async function CommunityPayments({ params, searchParams }: { para
     select: { reconciliationHoldReason: true, visitId: true, status: true, amountCents: true, amountRefundedCents: true, updatedAt: true, refunds: { orderBy: { createdAt: "desc" }, select: { id: true, state: true, amountCents: true } } } }) : [];
   const baseHref = `/app/admin/communities/${encodeURIComponent(communityId)}/payments`;
   return <div className="space-y-5"><Link href={`/app/admin/communities/${encodeURIComponent(communityId)}`}>Back to community</Link>
-    <h1 className="bb-page-heading">Test payments and refunds <SandboxBetaBadge /></h1><p>Sandbox only. No real payment is collected. Shows 50 payments per page. Refunds and provider reversals are tracked separately until both finish.</p>
+    <h1 className="bb-page-heading">{paymentCopy(stripeMode()).adminPaymentsHeading} <SandboxBetaBadge /></h1><p>{paymentCopy(stripeMode()).adminPaymentsNote} Shows 50 payments per page. Refunds and provider reversals are tracked separately until both finish.</p>
     <form className="flex flex-wrap items-end gap-3"><label className="flex flex-col gap-1" htmlFor="payment-request-filter">Filter by request ID<input id="payment-request-filter" name="requestId" defaultValue={requestId ?? ""} className="min-h-11 rounded-lg border border-slate-300 px-3" /></label><button className="min-h-11 rounded-lg border border-slate-300 px-4" type="submit">Filter</button>{requestId && <Link className="inline-flex min-h-11 items-center underline" href={baseHref}>All requests</Link>}</form>
     <PaymentHistory history={history} audience="admin" baseHref={requestId ? `${baseHref}?requestId=${encodeURIComponent(requestId)}` : baseHref} />
     {canRefund && payments.length > 0 && <h2 className="text-lg font-semibold">Refund controls</h2>}

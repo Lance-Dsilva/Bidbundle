@@ -9,18 +9,18 @@ import { z } from "zod";
 function stripeClient() {
   const key = process.env.STRIPE_SECRET_KEY;
   if (process.env.STRIPE_TEST_CONNECT !== "1" || !isStripeSecretKeyForMode(key)) {
-    throw new HoaWorkflowError("Sandbox payout setup is unavailable.", 503);
+    throw new HoaWorkflowError("Payout setup is unavailable.", 503);
   }
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 function returnUrl() {
   const raw = process.env.STRIPE_TEST_APP_URL;
-  if (!raw) throw new HoaWorkflowError("Sandbox payout setup is unavailable.", 503);
+  if (!raw) throw new HoaWorkflowError("Payout setup is unavailable.", 503);
   let url: URL;
-  try { url = new URL(raw); } catch { throw new HoaWorkflowError("Sandbox payout setup is unavailable.", 503); }
+  try { url = new URL(raw); } catch { throw new HoaWorkflowError("Payout setup is unavailable.", 503); }
   if (url.username || url.password || url.search || url.hash ||
       (url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname)))) {
-    throw new HoaWorkflowError("Sandbox payout setup is unavailable.", 503);
+    throw new HoaWorkflowError("Payout setup is unavailable.", 503);
   }
   return new URL("/app/provider/profile", url.origin).toString();
 }
@@ -34,7 +34,7 @@ async function ownedAccount(stripe: Stripe, accountId: string, userId: string) {
   // v2 accounts remain readable through this documented v1 representation.
   const account = await stripe.accounts.retrieve(accountId);
   if (account.id !== accountId || account.metadata?.bundleenProviderUserId !== userId) {
-    throw new HoaWorkflowError("Sandbox payout account could not be verified.", 409);
+    throw new HoaWorkflowError("Payout account could not be verified.", 409);
   }
   return account;
 }
@@ -42,7 +42,7 @@ export async function startStripeTestOnboarding(userId: string, businessCountry?
   const stripe = stripeClient(); const returnTo = returnUrl();
   let accountId = (await profile(userId)).stripeTestAccountId;
   if (!accountId) {
-    if (businessCountry !== "US") throw new HoaWorkflowError("Confirm that your business is based in the United States before starting sandbox payout setup.", 400);
+    if (businessCountry !== "US") throw new HoaWorkflowError("Confirm that your business is based in the United States before starting payout setup.", 400);
     const provider = await db.user.findUnique({ where: { id: userId }, select: { email: true, role: true, isVerified: true } });
     const contactEmail = z.email().max(254).safeParse(provider?.email.trim().toLowerCase());
     if (!provider?.isVerified || provider.role !== "provider" || !contactEmail.success) throw new HoaWorkflowError("A verified provider email is required before payout setup.", 409);
@@ -65,12 +65,12 @@ export async function startStripeTestOnboarding(userId: string, businessCountry?
       idempotencyKey: `bundleen-test-connect-v2:${createHash("sha256").update(userId).digest("hex")}`,
     });
     if (account.object !== "v2.core.account" || !/^acct_[A-Za-z0-9]+$/.test(account.id) || account.livemode !== stripeLivemode() || account.metadata?.bundleenProviderUserId !== userId) {
-      throw new HoaWorkflowError("Sandbox payout account could not be verified.", 409);
+      throw new HoaWorkflowError("Payout account could not be verified.", 409);
     }
     await db.providerProfile.updateMany({ where: { userId, accountStatus: "active", stripeTestAccountId: null }, data: { stripeTestAccountId: account.id, stripeTestPayoutStatus: "pending" } });
     accountId = (await profile(userId)).stripeTestAccountId;
   }
-  if (!accountId) throw new HoaWorkflowError("Sandbox payout setup is unavailable.", 503);
+  if (!accountId) throw new HoaWorkflowError("Payout setup is unavailable.", 503);
   await ownedAccount(stripe, accountId, userId);
   if ((await profile(userId)).stripeTestAccountId !== accountId) throw new HoaWorkflowError("Provider account changed. Please retry.", 409);
   // Existing account IDs are reused; never recreate an account to change API
@@ -79,13 +79,13 @@ export async function startStripeTestOnboarding(userId: string, businessCountry?
     type: "account_onboarding", account_onboarding: { return_url: returnTo, refresh_url: returnTo },
   } });
   if (link.object !== "v2.core.account_link" || link.account !== accountId || link.livemode !== stripeLivemode()) {
-    throw new HoaWorkflowError("Sandbox payout setup is unavailable.", 503);
+    throw new HoaWorkflowError("Payout setup is unavailable.", 503);
   }
   // Do not trust a caller-supplied redirect or expose a link after suspension/account replacement.
   if ((await profile(userId)).stripeTestAccountId !== accountId) throw new HoaWorkflowError("Provider account changed. Please retry.", 409);
   const url = new URL(link.url);
   if (url.protocol !== "https:" || url.hostname !== "connect.stripe.com" || url.username || url.password) {
-    throw new HoaWorkflowError("Sandbox payout setup is unavailable.", 503);
+    throw new HoaWorkflowError("Payout setup is unavailable.", 503);
   }
   return { url: link.url };
 }
@@ -112,7 +112,7 @@ export async function refreshStripeTestPayouts(userId: string) {
 export async function requireStripeTestAwardPayouts(userId: string): Promise<string> {
   const result = await verifyStripeTestPayouts(userId);
   if (result.status !== "active" || !result.accountId) {
-    throw new HoaWorkflowError("This provider must finish sandbox payout setup before this request can be awarded.", 409);
+    throw new HoaWorkflowError("This provider must finish payout setup before this request can be awarded.", 409);
   }
   return result.accountId;
 }

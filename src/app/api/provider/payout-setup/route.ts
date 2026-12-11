@@ -13,7 +13,7 @@ export async function GET() {
   const gate = await requireProviderUser(); if (!gate.ok) return protect(gate.response);
   if (process.env.STRIPE_TEST_CONNECT !== "1") return protect(Response.json({ enabled: false }));
   try { return protect(Response.json({ enabled: true, ...await refreshStripeTestPayouts(gate.user.id) })); }
-  catch (error) { return protect(hoaErrorResponse("sandbox payouts", error)); }
+  catch (error) { return protect(hoaErrorResponse("payouts", error)); }
 }
 export async function POST(request: Request) {
   if (request.headers.get("origin") !== new URL(request.url).origin || request.headers.get("sec-fetch-site") === "cross-site") return protect(Response.json({ error: "Invalid request origin." }, { status: 403 }));
@@ -22,5 +22,5 @@ export async function POST(request: Request) {
   const parsed = schema.safeParse(body.value);
   if (!parsed.success) return protect(Response.json({ error: "Confirm the supported business country before continuing." }, { status: 400 }));
   try { return protect(Response.json(await startStripeTestOnboarding(gate.user.id, parsed.data.businessCountry))); }
-  catch (error) { return protect(hoaErrorResponse("sandbox payouts", error)); }
+  catch (error) { return protect(hoaErrorResponse("payouts", error)); }
 }
