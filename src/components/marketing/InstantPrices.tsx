@@ -52,6 +52,8 @@ export function InstantPrices() {
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (inFlight.current) return;
+    setResult(null);
+    setError(null);
     const data = new FormData(event.currentTarget);
     const parsed = instantPriceLookupSchema.safeParse({
       addressLine1: String(data.get("addressLine1") ?? ""),

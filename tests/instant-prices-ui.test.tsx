@@ -66,6 +66,16 @@ describe("instant prices page (#117)", () => {
     expect(html).toMatch(/<button type="submit" disabled=""/);
   });
 
+  it("clears the previous community when the next address is invalid", async () => {
+    fetchMock.mockImplementation(() => reply(200, { status: "matched", communityName: "Oak HOA", services: [] }));
+    render(<InstantPrices />);
+    lookUp();
+    await screen.findByRole("heading", { name: "You're in Oak HOA" });
+    lookUp("99 Elm St", "926");
+    expect(await screen.findByText("Enter a 5-digit ZIP code.")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "You're in Oak HOA" })).toBeNull();
+  });
+
   it("checks the ZIP code before sending anything", async () => {
     render(<InstantPrices />);
     lookUp("12 Oak St", "926");
