@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToString } from "react-dom/server";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 import { InstantPrices } from "@/components/marketing/InstantPrices";
@@ -57,6 +58,12 @@ describe("instant prices page (#117)", () => {
     expect(await screen.findByRole("heading", { name: "We'll let you know when Bundleen reaches you" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "ask to have your home added" })).toHaveAttribute("href", "/request-address");
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
+  });
+
+  it("never submits the address natively before hydration", () => {
+    const html = renderToString(<InstantPrices />);
+    expect(html).toMatch(/<form[^>]*method="post"/);
+    expect(html).toMatch(/<button type="submit" disabled=""/);
   });
 
   it("checks the ZIP code before sending anything", async () => {

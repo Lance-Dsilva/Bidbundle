@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { CommunityInterestForm } from "@/components/marketing/CommunityInterestForm";
 import { ServiceInterestButton } from "@/components/marketing/ServiceInterestButton";
@@ -44,6 +44,9 @@ export function InstantPrices() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<InstantPriceResult | null>(null);
+  // Before hydration a native submit would put the address in the URL and access logs.
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const inFlight = useRef(false);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -81,7 +84,7 @@ export function InstantPrices() {
 
   return (
     <div>
-      <form onSubmit={(event) => void submit(event)} noValidate aria-label="Find prices for my address" aria-busy={pending} className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-[1fr_7rem_8rem_auto] sm:items-end">
+      <form method="post" onSubmit={(event) => void submit(event)} noValidate aria-label="Find prices for my address" aria-busy={pending} className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-5 sm:grid-cols-[1fr_7rem_8rem_auto] sm:items-end">
         <label className="grid gap-1 text-sm font-semibold text-slate-700">
           Street address
           <input name="addressLine1" autoComplete="address-line1" className={input} aria-invalid={Boolean(fields.addressLine1)} aria-describedby={fields.addressLine1 ? "prices-addressLine1-error" : undefined} />
@@ -97,7 +100,7 @@ export function InstantPrices() {
           <input name="postalCode" autoComplete="postal-code" inputMode="numeric" className={input} aria-invalid={Boolean(fields.postalCode)} aria-describedby={fields.postalCode ? "prices-postalCode-error" : undefined} />
           {fieldError("postalCode")}
         </label>
-        <button type="submit" disabled={pending} className="min-h-11 rounded-xl bg-teal-700 px-5 font-semibold text-white disabled:opacity-60">
+        <button type="submit" disabled={pending || !hydrated} className="min-h-11 rounded-xl bg-teal-700 px-5 font-semibold text-white disabled:opacity-60">
           {pending ? "Finding prices…" : "See prices"}
         </button>
       </form>
