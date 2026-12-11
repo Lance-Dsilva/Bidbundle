@@ -2,8 +2,9 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { addressMatchKey, unitFromLabel } from "@/lib/address-match";
+import { addressMatchKey } from "@/lib/address-match";
 import { db } from "@/lib/server/db";
+import { effectiveHomeAddressSelect, matchesHomeAddress, zip5 } from "@/lib/server/effective-home-address";
 import { absoluteAppUrl, buildPreferenceAwareNotificationOps, scheduleOutboxDrain } from "@/lib/server/notifications";
 import {
   catalogService,
@@ -60,15 +61,22 @@ const MAX_POSTAL_CODE_CANDIDATES = 5_000;
  */
 async function matchAddress(addressLine1: string, postalCode: string) {
   const key = addressMatchKey(addressLine1);
-  if (!key) return null;
+  const postal = zip5(postalCode);
+  if (!key || !postal) return null;
   const units = await db.communityUnit.findMany({
-    where: { postalCode, addressLine1: { not: null }, community: { status: "active" } },
-    select: { id: true, communityId: true, addressLine1: true, label: true },
-    take: MAX_POSTAL_CODE_CANDIDATES,
+    where: {
+      community: { status: "active" },
+      OR: [
+        { postalCode: { startsWith: postal } },
+        { community: { type: "hoa", hoaProfile: { postalCode: { startsWith: postal } } } },
+      ],
+    },
+    select: effectiveHomeAddressSelect,
+    take: MAX_POSTAL_CODE_CANDIDATES + 1,
   });
   // A truncated scan cannot establish uniqueness across the postal code.
-  if (units.length >= MAX_POSTAL_CODE_CANDIDATES) return null;
-  const matches = units.filter((candidate) => addressMatchKey(candidate.addressLine1, unitFromLabel(candidate.label)) === key);
+  if (units.length > MAX_POSTAL_CODE_CANDIDATES) return null;
+  const matches = units.filter((candidate) => matchesHomeAddress(candidate, key, postalCode));
   // Never assign a visitor to an arbitrary home when address lists overlap.
   const unit = matches.length === 1 ? matches[0] : null;
   return unit ? { communityId: unit.communityId, unitId: unit.id } : null;
