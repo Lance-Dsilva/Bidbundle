@@ -26,7 +26,7 @@ export default async function ResidentBillingPage({ searchParams }: { searchPara
   const { after } = await searchParams;
   const history = paymentsEnabled ? await listResidentTestPayments(user.id, typeof after === "string" ? after : undefined) : null;
   const visits = setupEnabled ? await db.serviceVisit.findMany({
-    where: { billingPayerUserId: user.id, occurrence: { agreement: { status: "active", request: { kind: "optional_group", stripeTestEnrollmentRequired: false } } } },
+    where: { billingPayerUserId: user.id, occurrence: { agreement: { stripeMode: stripeMode(), status: "active", request: { kind: "optional_group", stripeTestEnrollmentRequired: false } } } },
     select: { occurrence: { select: { agreementId: true, agreement: { select: { request: { select: { title: true } } } } } } },
     distinct: ["occurrenceId"],
   }) : [];
@@ -35,7 +35,7 @@ export default async function ResidentBillingPage({ searchParams }: { searchPara
     try {
       const offer = await getVisitBillingOffer(user.id, agreementId);
       const initialCard = offer.acceptedAt ? await db.stripeTestCard.findFirst({
-        where: { agreementId, payerUserId: user.id, consent: { termsToken: offer.termsToken } },
+        where: { stripeMode: stripeMode(), agreementId, payerUserId: user.id, consent: { termsToken: offer.termsToken } },
         select: { brand: true, last4: true },
       }) : null;
       return { agreementId, title: agreement.request.title, offer, initialCard };
