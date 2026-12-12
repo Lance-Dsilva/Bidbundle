@@ -1,3 +1,4 @@
+import { stripePaymentsReady } from "@/lib/server/stripe-payment-readiness";
 import { notFound } from "next/navigation";
 import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
 import { paymentCopy } from "@/lib/payment-mode-copy";
@@ -13,6 +14,10 @@ import { listResidentTestPayments } from "@/lib/server/stripe-test-payment-histo
 export const dynamic = "force-dynamic";
 
 export default async function ResidentBillingPage({ searchParams }: { searchParams: Promise<{ after?: string }> }) {
+  if (stripeMode() === "live" && !stripePaymentsReady()) {
+    await requireRole(["homeowner"], "/app/homeowner/billing");
+    return <section><h1>Service payments</h1><p role="status">Payments are being set up. Card setup and payments will be available soon.</p></section>;
+  }
   const setupEnabled = process.env.STRIPE_TEST_CARD_SETUP === "1";
   const paymentsEnabled = process.env.STRIPE_TEST_PAYMENTS === "1";
   if (!setupEnabled && !paymentsEnabled) notFound();

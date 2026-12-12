@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
-const live = { STRIPE_MODE:'live', NEXT_PUBLIC_STRIPE_MODE:'live', STRIPE_SECRET_KEY:'sk_live_fixture', NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:'pk_live_fixture', STRIPE_WEBHOOK_SECRET:'whsec_platform', STRIPE_CONNECT_WEBHOOK_SECRET:'whsec_connect' };
+const live = { STRIPE_PAYMENTS_ENABLED:'1', STRIPE_MODE:'live', NEXT_PUBLIC_STRIPE_MODE:'live', STRIPE_SECRET_KEY:'sk_live_fixture', NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:'pk_live_fixture', STRIPE_WEBHOOK_SECRET:'whsec_platform', STRIPE_CONNECT_WEBHOOK_SECRET:'whsec_connect' };
 function check(env: Record<string,string | undefined>) {
  return spawnSync(process.execPath,['scripts/verify-stripe-mode.mjs'],{encoding:'utf8',env:{NODE_ENV:'test',...env}});
 }
@@ -16,3 +16,6 @@ describe('Stripe release mode guard',()=>{
   const result=check(env);expect(result.status).toBe(1);expect(result.stdout+result.stderr).not.toContain('privatevalue');
  });
 });
+
+it('allows an explicitly disabled live setup with no credentials',()=>expect(check({STRIPE_MODE:'live',NEXT_PUBLIC_STRIPE_MODE:'live',STRIPE_PAYMENTS_ENABLED:'0'}).status).toBe(0));
+it('blocks disabled live mode with a sandbox feature still enabled',()=>expect(check({STRIPE_MODE:'live',NEXT_PUBLIC_STRIPE_MODE:'live',STRIPE_PAYMENTS_ENABLED:'0',STRIPE_TEST_PAYMENTS:'1'}).status).toBe(1));
