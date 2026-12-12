@@ -1,0 +1,16 @@
+import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+const live = { STRIPE_MODE:'live', NEXT_PUBLIC_STRIPE_MODE:'live', STRIPE_SECRET_KEY:'sk_live_fixture', NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:'pk_live_fixture', STRIPE_WEBHOOK_SECRET:'whsec_platform', STRIPE_CONNECT_WEBHOOK_SECRET:'whsec_connect' };
+function check(env: Record<string,string>) {
+ return spawnSync(process.execPath,['scripts/verify-stripe-mode.mjs'],{encoding:'utf8',env});
+}
+describe('Stripe release mode guard',()=>{
+ it('allows inactive default test mode with no keys',()=>expect(check({}).status).toBe(0));
+ it('allows matching live configuration',()=>expect(check(live).status).toBe(0));
+ it('allows active matching test configuration',()=>expect(check({STRIPE_TEST_PAYMENTS:'1',STRIPE_SECRET_KEY:'rk_test_fixture',NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:'pk_test_fixture'}).status).toBe(0));
+ it.each(['STRIPE_MODE','NEXT_PUBLIC_STRIPE_MODE','STRIPE_SECRET_KEY','NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY','STRIPE_WEBHOOK_SECRET','STRIPE_CONNECT_WEBHOOK_SECRET'])('blocks missing live %s',name=>{expect(check({...live,[name]:''}).status).toBe(1);});
+ it.each(['RECURRING_PLANS','RECURRING_TEST_PAYMENTS','HOA_REVENUE_SHARE','STRIPE_TEST_CHECKOUT_TRIAL','VERIFY_STRIPE_BETA_RELEASE'])('blocks live with %s',name=>expect(check({...live,[name]:'1'}).status).toBe(1));
+ it.each([{STRIPE_MODE:'LIVE'},{NEXT_PUBLIC_STRIPE_MODE:'live'},{STRIPE_TEST_PAYMENTS:'1'},{STRIPE_SECRET_KEY:'sk_live_fixture'},{...live,STRIPE_SECRET_KEY:'sk_test_privatevalue'},{...live,NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:'pk_test_privatevalue'}])('fails closed without disclosing values',env=>{
+  const result=check(env as Record<string,string>);expect(result.status).toBe(1);expect(result.stdout+result.stderr).not.toContain('privatevalue');
+ });
+});

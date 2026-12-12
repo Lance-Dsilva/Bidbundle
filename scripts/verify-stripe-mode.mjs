@@ -1,0 +1,31 @@
+import { pathToFileURL } from 'node:url';
+
+// Configuration validation only: never contact Stripe or print secret values.
+export function verifyStripeMode(env = process.env) {
+  for (const name of ['STRIPE_MODE', 'NEXT_PUBLIC_STRIPE_MODE']) {
+    if (env[name] && !['test', 'live'].includes(env[name])) throw new Error(`${name} must be test or live.`);
+  }
+  const mode = env.STRIPE_MODE || 'test';
+  if ((env.NEXT_PUBLIC_STRIPE_MODE || 'test') !== mode) throw new Error('Server and browser Stripe modes must match; rebuild after changing public configuration.');
+  const active = mode === 'live' || ['STRIPE_TEST_CONNECT', 'STRIPE_TEST_CARD_SETUP', 'STRIPE_TEST_PAYMENTS', 'STRIPE_TEST_TRANSFERS', 'STRIPE_TEST_REFUNDS', 'STRIPE_TEST_WEBHOOK_INTAKE', 'STRIPE_TEST_CHECKOUT_TRIAL', 'RECURRING_TEST_PAYMENTS'].some(name => env[name] === '1');
+  const keyRules = [
+    ['STRIPE_SECRET_KEY', new RegExp(`^(sk|rk)_${mode}_[A-Za-z0-9]+$`)],
+    ['NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', new RegExp(`^pk_${mode}_[A-Za-z0-9]+$`)],
+  ];
+  for (const [name, pattern] of keyRules) {
+    if ((active || env[name]) && !pattern.test(env[name] || '')) throw new Error(`${name} must match the configured Stripe mode.`);
+  }
+  if (mode === 'live') {
+    for (const name of ['STRIPE_WEBHOOK_SECRET', 'STRIPE_CONNECT_WEBHOOK_SECRET']) {
+      if (!/^whsec_[A-Za-z0-9]+$/.test(env[name] || '')) throw new Error(`${name} is required for live mode.`);
+    }
+    for (const name of ['RECURRING_PLANS', 'RECURRING_TEST_PAYMENTS', 'HOA_REVENUE_SHARE', 'STRIPE_TEST_CHECKOUT_TRIAL', 'VERIFY_STRIPE_BETA_RELEASE']) {
+      if (env[name] === '1') throw new Error(`${name} must be disabled before live activation.`);
+    }
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try { verifyStripeMode(); console.log('Stripe mode configuration verified.'); }
+  catch (error) { console.error(`Release blocked: ${error.message}`); process.exitCode = 1; }
+}

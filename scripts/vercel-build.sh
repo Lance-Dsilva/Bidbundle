@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -eu
 
+# Check browser/server mode before compilation or any migration.
+node scripts/verify-stripe-mode.mjs
+
 if [ "${VERIFY_AI_RATE_LIMIT:-}" = "1" ]; then
   node --conditions=react-server scripts/verify-ai-rate-limit.mjs
 fi
