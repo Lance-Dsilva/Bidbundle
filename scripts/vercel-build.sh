@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -eu
 
+case "${VERCEL_ENV:-}" in
+  preview|development|production) ;;
+  *) printf '%s\n' 'Build refused: VERCEL_ENV must be preview, development, or production.' >&2; exit 1 ;;
+esac
+
 # Check browser/server mode before compilation or any migration.
 node scripts/verify-stripe-mode.mjs
 
@@ -14,8 +19,8 @@ case "${VERCEL_ENV:-}" in
     exec ./node_modules/.bin/next build
     ;;
   production)
-    node scripts/verify-database-release.mjs
     node scripts/verify-access-notes-key.mjs
+    node scripts/verify-database-release.mjs
     if [ "${VERIFY_STRIPE_BETA_RELEASE:-}" = "1" ]; then
       node scripts/verify-stripe-beta-release.mjs
     fi
