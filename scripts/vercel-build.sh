@@ -14,6 +14,7 @@ case "${VERCEL_ENV:-}" in
     exec ./node_modules/.bin/next build
     ;;
   production)
+    node scripts/verify-database-release.mjs
     node scripts/verify-access-notes-key.mjs
     if [ "${VERIFY_STRIPE_BETA_RELEASE:-}" = "1" ]; then
       node scripts/verify-stripe-beta-release.mjs
@@ -22,6 +23,7 @@ case "${VERCEL_ENV:-}" in
       node --conditions=react-server scripts/verify-visit-photo-storage.mjs
     fi
     npm run build
+    node scripts/verify-database-release.mjs --postflight
     # Recheck the applied history/catalog before publishing the built app.
     if [ "${VERIFY_STRIPE_BETA_RELEASE:-}" = "1" ]; then
       node scripts/verify-stripe-beta-release.mjs
