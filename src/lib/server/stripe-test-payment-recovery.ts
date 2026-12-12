@@ -1,3 +1,6 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { paymentCashCents } from "@/lib/referral-credit-amounts";
@@ -10,11 +13,12 @@ import { chargeStripeTestVisit } from "@/lib/server/stripe-test-payments";
 
 function client() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Payment recovery is unavailable.", 503);
+  if (!stripeFeatureEnabled("PAYMENTS") || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Payment recovery is unavailable.", 503);
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 async function ownedPayment(payerId: string, visitId: string) {
   const payment = await db.stripeTestPayment.findUnique({ where: { visitId } });
+    if (payment) requireStripeRecordMode(payment);
   // The original payer retains responsibility after moving out. A current unit
   // occupant gains no access to that payer's payment or client secret.
   if (!payment || payment.residentUserId !== payerId || !payment.stripePaymentIntentId) throw new HoaWorkflowError("Payment not found.", 404);
@@ -32,6 +36,7 @@ async function verifiedIntent(stripe: Stripe, payment: StripeTestPayment, reader
   return intent;
 }
 export async function getStripeTestPaymentRecovery(payerId: string, visitId: string) {
+  requireSandboxStripeStorage();
   const stripe = client(); const payment = await ownedPayment(payerId, visitId);
   const intent = await verifiedIntent(stripe, payment);
   // Recheck owner/identity immediately before returning a secret, even though
@@ -41,6 +46,7 @@ export async function getStripeTestPaymentRecovery(payerId: string, visitId: str
     ...(intent.status === "requires_action" && intent.client_secret ? { clientSecret: intent.client_secret } : {}) };
 }
 export async function startStripeTestPaymentRecovery(payerId: string, visitId: string, attemptId: string) {
+  requireSandboxStripeStorage();
   const stripe = client(); const payment = await ownedPayment(payerId, visitId);
   const intent = await verifiedIntent(stripe, payment);
   if (intent.status !== "requires_payment_method") throw new HoaWorkflowError("Refresh this payment before trying another card.", 409);
@@ -52,6 +58,7 @@ export async function startStripeTestPaymentRecovery(payerId: string, visitId: s
   return { clientSecret: setup.client_secret };
 }
 export async function retryStripeTestPayment(payerId: string, visitId: string, attemptId: string, setupIntentId: string) {
+  requireSandboxStripeStorage();
   const stripe = client(); const payment = await ownedPayment(payerId, visitId);
   const setup = await stripe.setupIntents.retrieve(setupIntentId, { expand: ["payment_method"] });
   const method = setup.payment_method;
@@ -64,6 +71,7 @@ export async function retryStripeTestPayment(payerId: string, visitId: string, a
     await tx.$queryRaw`SELECT "id" FROM "ServiceVisit" WHERE "id" = ${visitId} FOR UPDATE`;
     await tx.$queryRaw`SELECT "visitId" FROM "StripeTestPayment" WHERE "visitId" = ${visitId} FOR UPDATE`;
     const current = await tx.stripeTestPayment.findUniqueOrThrow({ where: { visitId } });
+    if (current) requireStripeRecordMode(current);
     if (current.residentUserId !== payerId || current.stripePaymentIntentId !== payment.stripePaymentIntentId) throw new HoaWorkflowError("Payment not found.", 404);
     if (current.reconciliationHoldReason) throw new HoaWorkflowError("Payment requires financial reconciliation.", 409);
     const existing = await tx.stripeTestPaymentAttempt.findUnique({ where: { id: attemptId } });

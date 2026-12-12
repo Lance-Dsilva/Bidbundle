@@ -1,3 +1,4 @@
+import { stripeMode } from "@/lib/server/stripe-mode";
 import "server-only";
 import Stripe from "stripe";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
@@ -13,7 +14,7 @@ export type SandboxTrialStatus = "open" | "paid" | "pending" | "expired";
 export type SandboxTrialRequest = { requestId: string; requestedAt: number; signature: string };
 
 export function sandboxTrialEnabled() {
-  return process.env.STRIPE_TEST_CHECKOUT_TRIAL === "1" &&
+  return stripeMode() === "test" && process.env.STRIPE_TEST_CHECKOUT_TRIAL === "1" &&
     /^(sk|rk)_test_[A-Za-z0-9]+$/.test(process.env.STRIPE_SECRET_KEY ?? "");
 }
 function signingKey() {

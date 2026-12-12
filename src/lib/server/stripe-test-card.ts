@@ -1,3 +1,6 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { customerField } from "@/lib/server/stripe-provenance";
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 
@@ -16,27 +19,28 @@ export async function startStripeTestCardSetup(
   agreementId: string,
   attemptId: string,
 ): Promise<{ clientSecret: string }> {
+  requireSandboxStripeStorage();
   const stripe = createStripeTestClient();
   const offer = await getAcceptedOffer(payerUserId, agreementId);
   const payer = await db.user.findUniqueOrThrow({
-    where: { id: payerUserId }, select: { stripeTestCustomerId: true },
+    where: { id: payerUserId }, select: { stripeTestCustomerId: true, stripeLiveCustomerId: true },
   });
-  let customerId = payer.stripeTestCustomerId;
+  let customerId = payer[customerField()];
   if (!customerId) {
     const customer = await stripe.customers.create({}, {
-      idempotencyKey: idempotencyKey("bundleen-test-customer", [payerUserId]),
+      idempotencyKey: idempotencyKey(`bundleen-${stripeLivemode() ? "live" : "test"}-customer`, [payerUserId]),
     });
     if (customer.livemode !== stripeLivemode()) {
       throw new HoaWorkflowError("Card setup is unavailable.", 503);
     }
     await db.user.updateMany({
-      where: { id: payerUserId, stripeTestCustomerId: null },
-      data: { stripeTestCustomerId: customer.id },
+      where: { id: payerUserId, [customerField()]: null },
+      data: { [customerField()]: customer.id },
     });
     const saved = await db.user.findUniqueOrThrow({
-      where: { id: payerUserId }, select: { stripeTestCustomerId: true },
+      where: { id: payerUserId }, select: { stripeTestCustomerId: true, stripeLiveCustomerId: true },
     });
-    customerId = saved.stripeTestCustomerId;
+    customerId = saved[customerField()];
     if (!customerId) throw new HoaWorkflowError("Card setup is unavailable.", 503);
   }
 
@@ -69,12 +73,13 @@ export async function verifyStripeTestCardSetup(
   agreementId: string,
   setupIntentId: string,
 ): Promise<{ brand: string; last4: string }> {
+  requireSandboxStripeStorage();
   const stripe = createStripeTestClient();
   const offer = await getAcceptedOffer(payerUserId, agreementId);
   const payer = await db.user.findUniqueOrThrow({
-    where: { id: payerUserId }, select: { stripeTestCustomerId: true },
+    where: { id: payerUserId }, select: { stripeTestCustomerId: true, stripeLiveCustomerId: true },
   });
-  const customerId = payer.stripeTestCustomerId;
+  const customerId = payer[customerField()];
   if (!customerId) throw new HoaWorkflowError("No card setup was found.", 404);
 
   const intent = await stripe.setupIntents.retrieve(setupIntentId, { expand: ["payment_method"] });
@@ -102,7 +107,7 @@ export async function verifyStripeTestCardSetup(
 
 function createStripeTestClient(): Stripe {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_CARD_SETUP !== "1" || !isStripeSecretKeyForMode(key)) {
+  if (!stripeFeatureEnabled("CARD_SETUP") || !isStripeSecretKeyForMode(key)) {
     throw new HoaWorkflowError("Card setup is unavailable.", 503);
   }
   return new Stripe(key);

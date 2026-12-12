@@ -1,3 +1,6 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import Stripe from "stripe";
@@ -7,7 +10,7 @@ import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 
 function enabled() {
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1") throw new HoaWorkflowError("Payment history is unavailable.", 404);
+  if (!stripeFeatureEnabled("PAYMENTS")) throw new HoaWorkflowError("Payment history is unavailable.", 404);
 }
 const historySelect = {
   observedChargeRefundedCents: true, observedProviderReversedCents: true, reconciliationHoldReason: true,
@@ -32,6 +35,7 @@ function serialize(row: HistoryRow) {
   };
 }
 async function page(where: Prisma.StripeTestPaymentWhereInput, after?: string) {
+  where = { ...where, stripeMode: stripeLivemode() ? "live" : "test" };
   if (after && !await db.stripeTestPayment.findFirst({ where: { ...where, visitId: after }, select: { visitId: true } })) {
     throw new HoaWorkflowError("Payment history page not found.", 404);
   }
@@ -43,12 +47,15 @@ async function page(where: Prisma.StripeTestPaymentWhereInput, after?: string) {
 }
 /** Scope to the immutable original payer, never the current unit occupant. */
 export async function listResidentTestPayments(payerUserId: string, after?: string) {
+  requireSandboxStripeStorage();
   enabled(); return page({ residentUserId: payerUserId }, after);
 }
 export async function listProviderTestPayments(providerUserId: string, after?: string) {
+  requireSandboxStripeStorage();
   enabled(); return page({ providerUserId }, after);
 }
 export async function listAdminTestPayments(actorUserId: string, communityId: string, requestId?: string, after?: string) {
+  requireSandboxStripeStorage();
   enabled();
   const actor = await db.user.findUnique({ where: { id: actorUserId }, include: { adminAccess: true } });
   // Ordinary staff grants are not financial-administrator access.
@@ -66,6 +73,7 @@ export type ProviderTestPaymentTotals = {
 };
 /** All persisted payments, not only the visible page or the 200 agreement limit. */
 export async function getProviderTestPaymentTotals(providerUserId: string): Promise<ProviderTestPaymentTotals> {
+  requireSandboxStripeStorage();
   enabled();
   const [row] = await db.$queryRaw<Array<Record<Exclude<keyof ProviderTestPaymentTotals, "currency">, bigint>>>`
     SELECT COUNT(*)::bigint AS "paymentCount",
@@ -78,7 +86,7 @@ export async function getProviderTestPaymentTotals(providerUserId: string): Prom
         THEN "providerAmountCents" - FLOOR("providerAmountCents"::numeric * "amountRefundedCents" / "amountCents") ELSE 0 END),0)::bigint AS "awaitingTransferCents",
       COALESCE(SUM(CASE WHEN "status" IN ('pending','failed','requires_action') THEN "providerAmountCents" ELSE 0 END),0)::bigint AS "uncollectedCents",
       COALESCE(SUM(CASE WHEN "status" IN ('succeeded','partially_refunded','refunded','disputed') THEN "platformFeeCents" ELSE 0 END),0)::bigint AS "grossFeeCents"
-    FROM "StripeTestPayment" WHERE "providerUserId" = ${providerUserId}
+    FROM "StripeTestPayment" WHERE "providerUserId" = ${providerUserId} AND "stripeMode" = ${stripeLivemode() ? "live" : "test"}
   `;
   const values = Object.fromEntries(Object.entries(row).map(([key, value]) => {
     const number = Number(value);
@@ -90,8 +98,10 @@ export async function getProviderTestPaymentTotals(providerUserId: string): Prom
 
 /** The receipt is read from the exact owned charge, not accepted from the browser. */
 export async function getResidentTestReceipt(payerUserId: string, visitId: string) {
+  requireSandboxStripeStorage();
   enabled();
   const payment = await db.stripeTestPayment.findFirst({ where: { visitId, residentUserId: payerUserId } });
+    if (payment) requireStripeRecordMode(payment);
   if (!payment?.stripeChargeId || !payment.stripePaymentIntentId) throw new HoaWorkflowError("Receipt not found.", 404);
   const key = process.env.STRIPE_SECRET_KEY;
   if (!isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Receipts are unavailable.", 503);

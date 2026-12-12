@@ -1,3 +1,4 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
 import { requireProviderMutation, requireProviderUser, hoaErrorResponse, readHoaBody } from "@/lib/server/hoa-api";
 import { refreshStripeTestPayouts, startStripeTestOnboarding } from "@/lib/server/stripe-test-connect";
 import { z } from "zod";
@@ -11,7 +12,7 @@ function protect(response: Response) {
 }
 export async function GET() {
   const gate = await requireProviderUser(); if (!gate.ok) return protect(gate.response);
-  if (process.env.STRIPE_TEST_CONNECT !== "1") return protect(Response.json({ enabled: false }));
+  if (!stripeFeatureEnabled("CONNECT")) return protect(Response.json({ enabled: false }));
   try { return protect(Response.json({ enabled: true, ...await refreshStripeTestPayouts(gate.user.id) })); }
   catch (error) { return protect(hoaErrorResponse("payouts", error)); }
 }

@@ -150,8 +150,8 @@ async function savedReference() { m.cards.mockResolvedValue([oldCard]); const of
 it("offers only opaque descriptions from the current payer customer", async () => {
   const reference = await savedReference();
   expect(reference).toMatch(/^[a-f0-9]{64}$/);
-  expect(m.cards).toHaveBeenLastCalledWith(expect.objectContaining({ where: { customerId: "cus_owned", consent: { payerUserId: "payer" } } }));
-  expect(m.exactCards).toHaveBeenLastCalledWith(expect.objectContaining({ where: { customerId: "cus_owned", payerUserId: "payer" } }));
+  expect(m.cards).toHaveBeenLastCalledWith(expect.objectContaining({ where: { stripeMode: "test", customerId: "cus_owned", consent: { payerUserId: "payer" } } }));
+  expect(m.exactCards).toHaveBeenLastCalledWith(expect.objectContaining({ where: { stripeMode: "test", customerId: "cus_owned", payerUserId: "payer" } }));
   expect(JSON.stringify((await getEnrollmentBillingOffer("payer", "request")).savedCards)).not.toMatch(/pm_owned|seti_old|cus_owned/);
 });
 it("reuses the owned card through a fresh consent-bound off-session setup without joining or charging", async () => {
@@ -301,3 +301,27 @@ describe("join start milestone",()=>{
  it("does not capture an acceptance transaction failure",async()=>{m.readConsent.mockResolvedValueOnce(null);m.createConsent.mockRejectedValueOnce(new Error("rollback"));await expect(startEnrollmentBilling("payer","request","consent",accepted.termsToken)).rejects.toThrow("rollback");expect(m.analyticsEvent).not.toHaveBeenCalled();});
 });
 it("captures capped enrollment tier recipients after commit independently of joining payer",async()=>{vi.stubEnv("PRODUCT_ANALYTICS_ENABLED","1");vi.stubEnv("POSTHOG_PROJECT_KEY","phc_fixture");vi.stubEnv("POSTHOG_HOST","https://us.i.posthog.com");m.analyticsConsent.mockResolvedValue({allowed:true,version:"product-analytics-v1",epoch:"grant",grantedAt:new Date("2026-01-01")});m.notify.mockResolvedValue([{userId:"neighbor",requestId:"request",communityId:"community",commitmentId:"c",minHomes:2,createdAt:new Date("2026-01-03")}]);await confirmEnrollmentBilling("payer","request","consent","seti_owned");expect(m.analyticsEvent.mock.calls[0][0].create).toMatchObject({event:"tier_unlocked",userId:"neighbor"});expect(m.order[0]).toBe("commit");});
+
+it("enrolls with live identities while preserving unrelated sandbox identities", async () => {
+  vi.stubEnv("STRIPE_MODE", "live"); vi.stubEnv("NEXT_PUBLIC_STRIPE_MODE", "live");
+  vi.stubEnv("STRIPE_PAYMENTS_ENABLED", "1"); vi.stubEnv("STRIPE_TEST_PAYMENTS", "0");
+  vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_fixture"); vi.stubEnv("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "pk_live_fixture");
+  vi.stubEnv("STRIPE_WEBHOOK_SECRET", "whsec_fixture"); vi.stubEnv("STRIPE_CONNECT_WEBHOOK_SECRET", "whsec_fixture");
+  m.request.mockResolvedValue({ ...request, stripeMode: "live" });
+  m.payer.mockResolvedValue({ ...payer, stripeLiveCustomerId: "cus_live_owned" });
+  const offer = await getEnrollmentBillingOffer("payer", "request");
+  expect(offer.termsToken).not.toBe(accepted.termsToken);
+  const liveConsent = { ...accepted, stripeMode: "live", termsToken: offer.termsToken };
+  m.readConsent.mockResolvedValue(liveConsent); m.requiredConsent.mockResolvedValue(liveConsent); m.createConsent.mockResolvedValue(liveConsent);
+  const liveSetup = { ...setup, livemode: true, customer: "cus_live_owned", payment_method: { ...method, livemode: true, customer: "cus_live_owned" }, metadata: { ...setup.metadata, bundleenTermsToken: offer.termsToken } };
+  m.createSetup.mockResolvedValue(liveSetup); m.retrieveSetup.mockResolvedValue(liveSetup);
+  m.createCard.mockResolvedValue({ stripeMode: "live", consentId: "consent", setupIntentId: setup.id });
+  await expect(startEnrollmentBilling("payer", "request", "consent", offer.termsToken)).resolves.toEqual({ clientSecret: setup.client_secret });
+  expect(m.createSetup.mock.calls[0][0].customer).toBe("cus_live_owned");
+  await expect(confirmEnrollmentBilling("payer", "request", "consent", setup.id)).resolves.toEqual({ joined: true });
+  expect(m.createCard.mock.calls[0][0].data.customerId).toBe("cus_live_owned");
+  expect(m.createParticipation).toHaveBeenCalledOnce();
+  m.request.mockResolvedValue({ ...request, stripeMode: "test" }); m.createSetup.mockClear();
+  await expect(startEnrollmentBilling("payer", "request", "consent", offer.termsToken)).rejects.toMatchObject({ status: 409 });
+  expect(m.createSetup).not.toHaveBeenCalled();
+});

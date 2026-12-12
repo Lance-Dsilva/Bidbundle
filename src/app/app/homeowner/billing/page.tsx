@@ -1,3 +1,5 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { stripePaymentsReady } from "@/lib/server/stripe-payment-readiness";
 import { notFound } from "next/navigation";
 import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
 import { paymentCopy } from "@/lib/payment-mode-copy";
@@ -13,14 +15,18 @@ import { listResidentTestPayments } from "@/lib/server/stripe-test-payment-histo
 export const dynamic = "force-dynamic";
 
 export default async function ResidentBillingPage({ searchParams }: { searchParams: Promise<{ after?: string }> }) {
-  const setupEnabled = process.env.STRIPE_TEST_CARD_SETUP === "1";
-  const paymentsEnabled = process.env.STRIPE_TEST_PAYMENTS === "1";
+  if (stripeMode() === "live" && !stripePaymentsReady()) {
+    await requireRole(["homeowner"], "/app/homeowner/billing");
+    return <section><h1>Service payments</h1><p role="status">Payments are being set up. Card setup and payments will be available soon.</p></section>;
+  }
+  const setupEnabled = stripeFeatureEnabled("CARD_SETUP");
+  const paymentsEnabled = stripeFeatureEnabled("PAYMENTS");
   if (!setupEnabled && !paymentsEnabled) notFound();
   const user = await requireRole(["homeowner"], "/app/homeowner/billing");
   const { after } = await searchParams;
   const history = paymentsEnabled ? await listResidentTestPayments(user.id, typeof after === "string" ? after : undefined) : null;
   const visits = setupEnabled ? await db.serviceVisit.findMany({
-    where: { billingPayerUserId: user.id, occurrence: { agreement: { status: "active", request: { kind: "optional_group", stripeTestEnrollmentRequired: false } } } },
+    where: { billingPayerUserId: user.id, occurrence: { agreement: { stripeMode: stripeMode(), status: "active", request: { kind: "optional_group", stripeTestEnrollmentRequired: false } } } },
     select: { occurrence: { select: { agreementId: true, agreement: { select: { request: { select: { title: true } } } } } } },
     distinct: ["occurrenceId"],
   }) : [];
@@ -29,7 +35,7 @@ export default async function ResidentBillingPage({ searchParams }: { searchPara
     try {
       const offer = await getVisitBillingOffer(user.id, agreementId);
       const initialCard = offer.acceptedAt ? await db.stripeTestCard.findFirst({
-        where: { agreementId, payerUserId: user.id, consent: { termsToken: offer.termsToken } },
+        where: { stripeMode: stripeMode(), agreementId, payerUserId: user.id, consent: { termsToken: offer.termsToken } },
         select: { brand: true, last4: true },
       }) : null;
       return { agreementId, title: agreement.request.title, offer, initialCard };

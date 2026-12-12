@@ -1,3 +1,7 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
+import { customerField, accountField, payoutField } from "@/lib/server/stripe-provenance";
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import { referralPaymentChargeHold } from "@/lib/server/referral-payment-evidence";
 import { reserveReferralCredit, recordReferralPaymentSuccess } from "@/lib/server/referral-credits";
 import { paymentCashCents } from "@/lib/referral-credit-amounts";
@@ -17,21 +21,25 @@ import { MAX_HOA_SHARE_BPS } from "@/lib/fee-on-top-amounts";
 
 function client() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Charges are unavailable.", 503);
+  if (!stripeFeatureEnabled("PAYMENTS") || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Charges are unavailable.", 503);
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 
 /** No Stripe call: lock and snapshot exactly one eligible completed visit. */
 export async function prepareStripeTestPayment(visitId: string) {
+  requireSandboxStripeStorage();
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "ServiceVisit" WHERE "id" = ${visitId} FOR UPDATE`;
     const existing = await tx.stripeTestPayment.findUnique({ where: { visitId } });
+    if (existing) requireStripeRecordMode(existing);
     if (existing) return existing;
     const visit = await tx.serviceVisit.findUnique({ where: { id: visitId }, include: {
       occurrence: { include: { agreement: { include: { request: true, community: true, provider: { include: { providerProfile: true } } } } } },
     } });
     if (!visit || visit.recurringSubscriptionId || visit.redoOfVisitId || visit.status !== "completed" || !visit.completedAt || !visit.unitId || !visit.billingPayerUserId) throw new HoaWorkflowError("No completed billable visit was found.", 409);
     const agreement = visit.occurrence.agreement;
+    requireStripeRecordMode(agreement);
+    requireStripeRecordMode(agreement.request);
     if (agreement.request.kind !== "optional_group" || agreement.community.type !== "hoa" ||
         ["cancelled", "failed"].includes(agreement.request.status) || agreement.status === "cancelled" ||
         agreement.lockedHomeCount < (agreement.request.minHomes ?? 1)) throw new HoaWorkflowError("This request is not eligible for payment.", 409);
@@ -39,22 +47,24 @@ export async function prepareStripeTestPayment(visitId: string) {
     if (agreement.currency !== "usd" || visit.allocatedVisitCents === null || visit.allocatedVisitCents < 50) throw new HoaWorkflowError("This visit requires billing review before charging.", 409);
     const provider = agreement.provider;
     if (provider.role !== "provider" || provider.providerProfile?.accountStatus !== "active" ||
-        provider.providerProfile.stripeTestPayoutStatus !== "active" || !provider.providerProfile.stripeTestAccountId) throw new HoaWorkflowError("The provider must finish payout setup before charging.", 409);
+        provider.providerProfile[payoutField()] !== "active" || !provider.providerProfile[accountField()]) throw new HoaWorkflowError("The provider must finish payout setup before charging.", 409);
     const key = { agreementId: agreement.id, payerUserId: visit.billingPayerUserId, unitId: visit.unitId };
     await lockConsent(tx, key);
     const exactConsent = await tx.visitBillingConsent.findUnique({ where: { agreementId_payerUserId_unitId: key }, include: { testCard: true } });
+    if (exactConsent) requireStripeRecordMode(exactConsent);
     const enrollment = agreement.request.stripeTestEnrollmentRequired ? await readEnrollmentAuthorization(tx, agreement.id, key.payerUserId, key.unitId) : null;
     const consent = enrollment ? { termsToken: enrollment.termsToken, acceptedAt: enrollment.acceptedAt, testCard: enrollment.card } : exactConsent;
     if (!consent?.testCard || !(enrollment ? enrollment.feeConfig : exactConsent && visitConsentFeeConfig(exactConsent.termsVersion)) || consent.acceptedAt > visit.completedAt || consent.testCard.verifiedAt > visit.completedAt ||
         (agreement.request.stripeTestEnrollmentRequired && !enrollment)) throw new HoaWorkflowError("The resident must accept prices and save a card before service completion.", 409);
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${visit.billingPayerUserId} FOR SHARE`;
-    const payer = await tx.user.findUnique({ where: { id: visit.billingPayerUserId }, select: { stripeTestCustomerId: true, email: true, isVerified: true } });
-    if (payer?.stripeTestCustomerId !== consent.testCard.customerId) throw new HoaWorkflowError("The saved card customer has changed.", 409);
+    const payer = await tx.user.findUnique({ where: { id: visit.billingPayerUserId }, select: { stripeTestCustomerId: true, stripeLiveCustomerId: true, email: true, isVerified: true } });
+    if (payer?.[customerField()] !== consent.testCard.customerId) throw new HoaWorkflowError("The saved card customer has changed.", 409);
     const receiptEmail = payer?.email.trim().toLowerCase();
     if (!payer?.isVerified || !z.string().email().max(254).safeParse(receiptEmail).success) throw new HoaWorkflowError("The original payer must verify their account email before payment.", 409);
     await tx.$queryRaw`SELECT "id" FROM "Community" WHERE "id"=${agreement.communityId} FOR UPDATE`;
     const shareCommunity = await tx.community.findUniqueOrThrow({ where: { id: agreement.communityId } });
     const rate = shareCommunity.hoaRevenueShareBps;
+    if (stripeLivemode() && rate !== 0) throw new HoaWorkflowError("HOA revenue sharing is not available for live payments.", 409);
     // Resident pays provider price + Bundleen fee; the provider is paid its full price (#137).
     if (rate > MAX_HOA_SHARE_BPS) throw new HoaWorkflowError("This community's HOA share is above the 2% cap. Lower it before charging.", 409);
     // The fee settings the resident accepted, saved in their consent terms.
@@ -63,15 +73,17 @@ export async function prepareStripeTestPayment(visitId: string) {
     const count = agreement.request.totalOccurrences;
     const capAllocation = enrollment && count > 0 ? Math.floor(enrollment.maximumCents / count) + (visit.occurrence.sequence <= enrollment.maximumCents % count ? 1 : 0) : visit.allocatedVisitCents;
     // Savings compare the provider's price with the guaranteed price; the fee is separate.
+    const providerAccountId = provider.providerProfile[accountField()];
+    if (!providerAccountId) throw new HoaWorkflowError("The provider must finish payout setup before charging.", 409);
     const residentSavingsCents = Math.max(0, capAllocation - split.providerAmountCents);
     // Referral credit may only reduce Bundleen's fee, never the provider's price (#137).
-    const referral = await reserveReferralCredit(tx, {kind:"visit",id:visitId}, visit.billingPayerUserId, agreement.communityId, split.amountCents, split.platformFeeCents);
+    const referral = stripeLivemode() ? null : await reserveReferralCredit(tx, {kind:"visit",id:visitId}, visit.billingPayerUserId, agreement.communityId, split.amountCents, split.platformFeeCents);
     return tx.stripeTestPayment.create({ data: {
       ...(referral ? {cashAmountCents:referral.cashCents,referralCreditCents:referral.creditCents} : {}),
       visitId, receiptEmail, enrollmentAuthorizationId: enrollment?.id ?? null, requestId: agreement.requestId, agreementId: agreement.id, communityId: agreement.communityId,
       residentUserId: visit.billingPayerUserId, providerUserId: agreement.providerUserId, unitId: visit.unitId,
       customerId: consent.testCard.customerId, paymentMethodId: consent.testCard.paymentMethodId,
-      providerAccountId: provider.providerProfile.stripeTestAccountId, termsToken: consent.termsToken,
+      providerAccountId, termsToken: consent.termsToken,
       amountCents: split.amountCents, platformFeeCents: split.platformFeeCents, hoaShareCents: split.hoaShareCents, hoaRevenueShareBps: rate, residentSavingsCents,
       providerAmountCents: split.providerAmountCents, currency: "usd",
     } });
@@ -83,6 +95,7 @@ async function lockConsent(tx: Prisma.TransactionClient, key: { agreementId: str
 
 /** Create without confirmation, persist the intent identity, then confirm that same intent only. */
 export async function chargeStripeTestVisit(visitId: string) {
+  requireSandboxStripeStorage();
   const stripe = client();
   let payment = await prepareStripeTestPayment(visitId);
   if (payment.reconciliationHoldReason) throw new HoaWorkflowError("Payment requires financial reconciliation.", 409);
@@ -112,6 +125,7 @@ export async function chargeStripeTestVisit(visitId: string) {
     await tx.$queryRaw`SELECT "id" FROM "ServiceVisit" WHERE "id" = ${visitId} FOR UPDATE`;
     await tx.$queryRaw`SELECT "visitId" FROM "StripeTestPayment" WHERE "visitId" = ${visitId} FOR UPDATE`;
     const current = await tx.stripeTestPayment.findUniqueOrThrow({ where: { visitId } });
+    if (current) requireStripeRecordMode(current);
     if (current.reconciliationHoldReason) throw new HoaWorkflowError("Payment requires financial reconciliation.", 409);
     if (["refunded", "partially_refunded", "disputed"].includes(current.status)) return;
     if (!current.stripePaymentIntentId) throw new HoaWorkflowError("Missing payment identity.", 409);
@@ -123,7 +137,7 @@ export async function chargeStripeTestVisit(visitId: string) {
     if (intent.status === "succeeded") {
       const hold=await referralPaymentChargeHold(stripe,intent,current);
       await tx.stripeTestPayment.update({ where: { visitId }, data: { status: "succeeded", stripeChargeId: typeof intent.latest_charge === "string" ? intent.latest_charge : intent.latest_charge?.id ?? null, failureCode: null,...(hold?{reconciliationHoldReason:hold}: {}) } });
-      await recordReferralPaymentSuccess(tx,{kind:"visit",id:visitId});
+      if (!stripeLivemode()) await recordReferralPaymentSuccess(tx,{kind:"visit",id:visitId});
       return;
     }
     const unattemptedRecovery = recovery && current.lastRecoveryAttemptId !== recovery.id;
@@ -135,6 +149,7 @@ export async function chargeStripeTestVisit(visitId: string) {
     const consentKey = { agreementId: current.agreementId, payerUserId: current.residentUserId, unitId: current.unitId };
     await lockConsent(tx, consentKey);
     const exactConsent = await tx.visitBillingConsent.findUnique({ where: { agreementId_payerUserId_unitId: consentKey }, include: { testCard: true } });
+    if (exactConsent) requireStripeRecordMode(exactConsent);
     // Amounts are frozen on the payment row; accept the terms it was created under.
     const enrollment = current.enrollmentAuthorizationId ? await readEnrollmentAuthorization(tx, current.agreementId, current.residentUserId, current.unitId, { existingPayment: true }) : null;
     const consent = enrollment ? { termsToken: enrollment.termsToken, testCard: enrollment.card } : exactConsent;
@@ -152,7 +167,7 @@ export async function chargeStripeTestVisit(visitId: string) {
       WHERE provider."id" = ${current.providerUserId} FOR SHARE OF provider, profile`;
     const provider = await tx.user.findUnique({ where: { id: current.providerUserId }, include: { providerProfile: true } });
     if (provider?.role !== "provider" || provider.providerProfile?.accountStatus !== "active" ||
-        provider.providerProfile.stripeTestAccountId !== current.providerAccountId || provider.providerProfile.stripeTestPayoutStatus !== "active") {
+        provider.providerProfile[accountField()] !== current.providerAccountId || provider.providerProfile[payoutField()] !== "active") {
       throw new HoaWorkflowError("Provider payout eligibility changed. Billing review required.", 409);
     }
     // Success/failure state is reconciled from Stripe's persisted intent on a later retry/event.
@@ -179,6 +194,6 @@ export async function chargeStripeTestVisit(visitId: string) {
       ...(recovery ? { lastRecoveryAttemptId: recovery.id } : {}),
       stripeChargeId: typeof confirmed.latest_charge === "string" ? confirmed.latest_charge : confirmed.latest_charge?.id ?? null,
     } });
-    if (confirmed.status === "succeeded") await recordReferralPaymentSuccess(tx,{kind:"visit",id:visitId});
+    if (confirmed.status === "succeeded") if (!stripeLivemode()) await recordReferralPaymentSuccess(tx,{kind:"visit",id:visitId});
   }, { timeout: 25000 });
 }

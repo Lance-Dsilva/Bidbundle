@@ -240,7 +240,7 @@ describe("awardBid", () => {
     await awardBid("manager-1", "request-1", { bidId: "bid-1" });
     expect(payouts.verify).toHaveBeenCalledWith("provider-1");
     const batch = state.batches[0];
-    const guard = batch.findIndex((op) => JSON.stringify(op.args).includes("bundleen_assert_stripe_test_award_payouts"));
+    const guard = batch.findIndex((op) => JSON.stringify(op.args).includes("bundleen_assert_stripe_mode_award_payouts"));
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(batch.findIndex((op) => op.model === "serviceBid" && op.action === "update"));
     expect(JSON.stringify(batch[guard].args)).toContain("acct_verified");

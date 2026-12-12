@@ -35,6 +35,7 @@ describe("Stripe webhook intake routes", () => {
     expect(enqueue).toHaveBeenNthCalledWith(2, {
       skipDuplicates: true,
       data: {
+        stripeMode: "test",
         id: "evt_fixture", eventType: "account.updated", objectId: "acct_fixture",
         accountId: "acct_fixture", occurredAt: new Date(1700000000000),
       },

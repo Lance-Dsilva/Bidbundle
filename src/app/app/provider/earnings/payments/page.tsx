@@ -1,3 +1,4 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/server/auth";
@@ -8,7 +9,7 @@ import { paymentCopy } from "@/lib/payment-mode-copy";
 import { stripeMode } from "@/lib/server/stripe-mode";
 export const dynamic = "force-dynamic";
 export default async function ProviderPaymentHistory({ searchParams }: { searchParams: Promise<{ after?: string }> }) {
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1") notFound();
+  if (!stripeFeatureEnabled("PAYMENTS")) notFound();
   const user = await requireRole(["provider"], "/app/provider/earnings/payments");
   const { after } = await searchParams;
   const history = await listProviderTestPayments(user.id, typeof after === "string" ? after : undefined);
