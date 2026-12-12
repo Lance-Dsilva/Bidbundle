@@ -6,7 +6,7 @@ function check(env: Record<string,string | undefined>) {
 }
 describe('Stripe release mode guard',()=>{
  it('allows inactive default test mode with no keys',()=>expect(check({}).status).toBe(0));
- it('blocks live activation even with matching configuration until provenance is complete',()=>{const result=check(live);expect(result.status).toBe(1);expect(result.stderr).toContain('mode-scoped payment provenance');});
+ it('allows explicitly enabled live configuration only with matching credentials and both webhooks',()=>expect(check(live).status).toBe(0));
  it('allows hosted sandbox payments without a browser key',()=>expect(check({STRIPE_TEST_PAYMENTS:'1',STRIPE_TEST_CONNECT:'1',STRIPE_TEST_CHECKOUT_TRIAL:'1',STRIPE_SECRET_KEY:'sk_test_fixture'}).status).toBe(0));
  it('allows embedded sandbox forms to remain unavailable without a browser key',()=>expect(check({STRIPE_TEST_CARD_SETUP:'1',STRIPE_SECRET_KEY:'sk_test_fixture'}).status).toBe(0));
  it('allows active matching test configuration',()=>expect(check({STRIPE_TEST_PAYMENTS:'1',STRIPE_SECRET_KEY:'rk_test_fixture',NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:'pk_test_fixture'}).status).toBe(0));

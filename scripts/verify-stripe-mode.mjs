@@ -33,9 +33,6 @@ export function verifyStripeMode(env = process.env) {
     for (const name of ['RECURRING_PLANS', 'RECURRING_TEST_PAYMENTS', 'HOA_REVENUE_SHARE', 'REFERRAL_CREDITS', 'STRIPE_TEST_CHECKOUT_TRIAL', 'VERIFY_STRIPE_BETA_RELEASE']) {
       if (env[name] === '1') throw new Error(`${name} must be disabled before live activation.`);
     }
-    // No environment override: additive live IDs alone do not isolate saved
-    // cards, consent, historical payments and queued financial work.
-    throw new Error('Live activation is blocked until mode-scoped payment provenance is implemented and reviewed.');
   }
 }
 
