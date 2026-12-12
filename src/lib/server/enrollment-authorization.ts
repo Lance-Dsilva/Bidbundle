@@ -1,3 +1,4 @@
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
 import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
@@ -12,9 +13,11 @@ import { feeConfigFromTerms } from "@/lib/fee-on-top-amounts";
 export async function readEnrollmentAuthorization(tx: Prisma.TransactionClient, agreementId: string, payerUserId: string, unitId: string, { existingPayment = false } = {}) {
   requireSandboxStripeStorage();
   const authorization = await tx.agreementBillingAuthorization.findUnique({ where: { agreementId_unitId: { agreementId, unitId } } });
+    if (authorization) requireStripeRecordMode(authorization);
   if (!authorization) return null;
   await tx.$queryRaw`SELECT "id" FROM "EnrollmentBillingConsent" WHERE "id"=${authorization.enrollmentConsentId} FOR SHARE`;
   const consent = await tx.enrollmentBillingConsent.findUnique({ where: { id: authorization.enrollmentConsentId }, include: { card: true } });
+    if (consent) requireStripeRecordMode(consent);
   const agreement = await tx.serviceAgreement.findUnique({ where: { id: agreementId } });
   if (!consent?.card || consent.revokedAt || (!feeConfigFromTerms(consent.termsVersion, "capped-completed-visit-v2") && !(existingPayment && consent.termsVersion === "capped-completed-visit-v1")) || authorization.payerUserId !== payerUserId ||
       consent.payerUserId !== payerUserId || consent.unitId !== unitId || consent.providerUserId !== agreement?.providerUserId ||

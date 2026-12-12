@@ -1,14 +1,15 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
 import "server-only";
 import { stripeMode } from "@/lib/server/stripe-mode";
-import { LIVE_STRIPE_STORAGE_UNAVAILABLE } from "@/lib/server/stripe-storage-guard";
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 
 import { db } from "@/lib/server/db";
 import { StripeWebhookError, verifyStripeTestWebhook, type StripeWebhookSource } from "@/lib/server/stripe-webhook";
 
 export async function receiveStripeTestWebhook(request: Request, source: StripeWebhookSource): Promise<Response> {
-  if (stripeMode() === "live") return Response.json({ error: LIVE_STRIPE_STORAGE_UNAVAILABLE }, { status: 503 });
+  try { requireSandboxStripeStorage(); } catch { return Response.json({ error: "Payments are not available yet.", }, { status: 503 }); }
   // Enable intake explicitly only after the sandbox processor is ready.
-  if (process.env.STRIPE_TEST_WEBHOOK_INTAKE !== "1") {
+  if (!stripeFeatureEnabled("WEBHOOK_INTAKE")) {
     return Response.json({ error: "Stripe test webhook intake is unavailable." }, { status: 503 });
   }
 
@@ -26,6 +27,7 @@ export async function receiveStripeTestWebhook(request: Request, source: StripeW
     await db.stripeTestEvent.createMany({
       data: {
         id: event.id,
+        stripeMode: event.livemode ? "live" : "test",
         eventType: event.type,
         objectId: resource.id,
         accountId: event.account ?? null,

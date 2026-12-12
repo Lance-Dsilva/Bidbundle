@@ -1,14 +1,10 @@
 import "server-only";
 import { stripeMode } from "@/lib/server/stripe-mode";
-import { HoaWorkflowError } from "@/lib/server/hoa";
+import { assertStripePaymentsReady } from "@/lib/server/stripe-payment-readiness";
 
 export const LIVE_STRIPE_STORAGE_UNAVAILABLE = "Live payments are not available yet. Please try again later.";
 
-/**
- * Identity columns alone do not make the existing sandbox ledgers safe for live
- * use. Keep every legacy money/card entry point closed in live mode until its
- * durable records, recovery, and webhook processing carry verified provenance.
- */
+/** Deployment readiness is separate from each record's immutable mode checks. */
 export function requireSandboxStripeStorage(): void {
-  if (stripeMode() === "live") throw new HoaWorkflowError(LIVE_STRIPE_STORAGE_UNAVAILABLE, 503);
+  if (stripeMode() === "live") assertStripePaymentsReady();
 }

@@ -1,3 +1,6 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
+import { accountField } from "@/lib/server/stripe-provenance";
 import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
@@ -11,7 +14,7 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 export async function transferStripeTestPayment(visitId: string) {
   requireSandboxStripeStorage();
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_TRANSFERS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Transfers are unavailable.", 503);
+  if (!stripeFeatureEnabled("TRANSFERS") || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Transfers are unavailable.", 503);
   const stripe = new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
   // Reserve only after eligibility checks. A second locked check closes the
   // claim-intake race between reservation commit and the external mutation.
@@ -20,6 +23,7 @@ export async function transferStripeTestPayment(visitId: string) {
     await tx.$queryRaw`SELECT "id" FROM "ServiceVisit" WHERE "id" = ${visitId} FOR UPDATE`;
     await tx.$queryRaw`SELECT "visitId" FROM "StripeTestPayment" WHERE "visitId" = ${visitId} FOR UPDATE`;
     const payment = await tx.stripeTestPayment.findUniqueOrThrow({ where: { visitId } });
+    if (payment) requireStripeRecordMode(payment);
     if (payment.stripeTransferId) return;
     if (payment.transferAttemptedAt) {
       // Recover an already-created transfer even if a later claim now blocks
@@ -35,7 +39,7 @@ export async function transferStripeTestPayment(visitId: string) {
         await tx.stripeTestPayment.update({ where: { visitId }, data: { stripeTransferId: found.id } });
         if (paymentCashCents(payment) === 0) {
           await tx.stripeTestPayment.update({where:{visitId},data:{status:"succeeded",creditSettledAt:new Date()}});
-          await recordReferralPaymentSuccess(tx,{kind:"visit",id:visitId});
+          if (!stripeLivemode()) await recordReferralPaymentSuccess(tx,{kind:"visit",id:visitId});
         }
         return;
       }
@@ -68,7 +72,7 @@ export async function transferStripeTestPayment(visitId: string) {
     await tx.$queryRaw`SELECT provider."id" FROM "User" provider JOIN "ProviderProfile" profile ON profile."userId" = provider."id"
       WHERE provider."id" = ${payment.providerUserId} FOR SHARE OF provider, profile`;
     const provider = await tx.user.findUnique({ where: { id: payment.providerUserId }, include: { providerProfile: true } });
-    if (provider?.role !== "provider" || provider.providerProfile?.accountStatus !== "active" || provider.providerProfile.stripeTestAccountId !== payment.providerAccountId) throw new HoaWorkflowError("Provider payout eligibility changed.", 409);
+    if (provider?.role !== "provider" || provider.providerProfile?.accountStatus !== "active" || provider.providerProfile[accountField()] !== payment.providerAccountId) throw new HoaWorkflowError("Provider payout eligibility changed.", 409);
     const account = await stripe.accounts.retrieve(payment.providerAccountId);
     if (account.metadata?.bundleenProviderUserId !== payment.providerUserId || !account.payouts_enabled || account.capabilities?.transfers !== "active") throw new HoaWorkflowError("Provider payouts are not active.", 409);
     if (reserveOnly) {
@@ -83,6 +87,6 @@ export async function transferStripeTestPayment(visitId: string) {
     if (transfer.livemode !== stripeLivemode() || transfer.amount !== providerAmount || transfer.currency !== payment.currency ||
         transfer.destination !== payment.providerAccountId || transfer.source_transaction !== providerTransferSource(payment)) throw new HoaWorkflowError("Unexpected transfer response.", 409);
     await tx.stripeTestPayment.update({ where: { visitId }, data: { stripeTransferId: transfer.id, ...(creditOnly ? {status:"succeeded",creditSettledAt:new Date()} : {}) } });
-    if (creditOnly) await recordReferralPaymentSuccess(tx,{kind:"visit",id:visitId});
+    if (creditOnly) if (!stripeLivemode()) await recordReferralPaymentSuccess(tx,{kind:"visit",id:visitId});
   }, { timeout: 30000 });
 }

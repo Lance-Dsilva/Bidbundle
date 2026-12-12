@@ -1,3 +1,4 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
 import { captureTierUnlocks } from "@/lib/server/product-analytics-tiers";
 import { requireStripeTestAwardPayouts } from "@/lib/server/stripe-test-connect";
 import { buildStripeTestChargeIntent } from "@/lib/stripe-test-charge-intent";
@@ -199,7 +200,7 @@ function serializeRequest(row: RequestRow, viewerUserId?: string, reviews?: Revi
     maxHomes: row.maxHomes,
     participantsLockedAt: row.participantsLockedAt?.toISOString() ?? null,
     awardedAt: row.awardedAt?.toISOString() ?? null,
-    stripeTestEnrollmentRequired: Boolean(row.stripeTestEnrollmentRequired || (process.env.STRIPE_TEST_PAYMENTS === "1" && row.priceCommitment?.acceptedAt)),
+    stripeTestEnrollmentRequired: Boolean(row.stripeTestEnrollmentRequired || (stripeFeatureEnabled("PAYMENTS") && row.priceCommitment?.acceptedAt)),
     priceLadderPending: Boolean(row.priceCommitment && !row.priceCommitment.acceptedAt),
     priceLadder: row.priceCommitment?.acceptedAt ? { tiers: row.priceCommitment.tiers.map(({ minHomes, perHomeCents }) => ({ minHomes, perHomeCents })), guaranteedPerHomeCents: row.priceCommitment.guaranteedPerHomeCents } : null,
     joinedCount: joined.length,
@@ -507,6 +508,7 @@ export async function createHoaRequest(
   await db.$transaction([
     db.hoaServiceRequest.create({
       data: {
+        stripeMode: stripeMode(),
         id: requestId,
         communityId,
         createdByUserId: userId,
@@ -877,7 +879,7 @@ export async function transitionHoaRequest(
             },
             data: {
               status: opensForBids ? "open_for_bids" : "collecting_interest",
-              ...(!opensForBids && !isNeighborhood && process.env.STRIPE_TEST_PAYMENTS === "1" && request.priceCommitment?.acceptedAt ? { stripeTestEnrollmentRequired: true } : {}),
+              ...(!opensForBids && !isNeighborhood && stripeFeatureEnabled("PAYMENTS") && request.priceCommitment?.acceptedAt ? { stripeTestEnrollmentRequired: true } : {}),
               opensAt: request.opensAt ?? now,
               participantsLockedAt: opensForBids ? now : null,
               ...(input.biddingClosesAt ? { biddingClosesAt: new Date(input.biddingClosesAt) } : {}),
@@ -1089,7 +1091,7 @@ export async function respondToOptionalRequest(
     },
   });
   if (!request) throw new HoaWorkflowError("That HOA request does not exist.", 404);
-  if (input.response === "joined" && (request.stripeTestEnrollmentRequired || (process.env.STRIPE_TEST_PAYMENTS === "1" && request.priceCommitment))) throw new HoaWorkflowError(`Save a ${paymentCopy(stripeMode()).card} and accept the maximum price before joining.`, 409);
+  if (input.response === "joined" && (request.stripeTestEnrollmentRequired || (stripeFeatureEnabled("PAYMENTS") && request.priceCommitment))) throw new HoaWorkflowError(`Save a ${paymentCopy(stripeMode()).card} and accept the maximum price before joining.`, 409);
   const membership = await requireActiveResident(userId, request.communityId);
   if (!membership.unitId) {
     throw new HoaWorkflowError("Your membership is not linked to a home. Contact your HOA manager.");
@@ -2250,7 +2252,7 @@ export async function awardBid(
     throw new HoaWorkflowError("That provider does not meet this HOA’s insurance coverage and additional-insured requirements.", 409);
   }
 
-  const verifiedPayoutAccountId = (process.env.STRIPE_TEST_PAYMENTS === "1" || request.stripeTestEnrollmentRequired) &&
+  const verifiedPayoutAccountId = (stripeFeatureEnabled("PAYMENTS") || request.stripeTestEnrollmentRequired) &&
     request.community.type === "hoa" && request.kind === "optional_group"
     ? await requireStripeTestAwardPayouts(bid.providerUserId) : null;
 
@@ -2401,7 +2403,7 @@ export async function awardBid(
       assertPreparedManager(userId, request.id, authority.via),
       // Held through all award writes; fail closed if suspension, webhook status
       // changes or account replacement occurred after the authoritative read.
-      ...(verifiedPayoutAccountId ? [db.$executeRaw(Prisma.sql`SELECT "bundleen_assert_stripe_test_award_payouts"(${bid.providerUserId}, ${verifiedPayoutAccountId})`)] : []),
+      ...(verifiedPayoutAccountId ? [db.$executeRaw(Prisma.sql`SELECT "bundleen_assert_stripe_mode_award_payouts"(${bid.providerUserId}, ${verifiedPayoutAccountId}, ${stripeMode()})`)] : []),
       db.serviceBid.update({
         where: { id: bid.id, version: bid.version, status: "submitted" },
         data: { status: "accepted", decidedAt: now },
@@ -2831,7 +2833,7 @@ export async function updateVisitStatus(
   const terminal = ["completed", "skipped", "blocked"].includes(input.status);
 
   const chargeIntent = buildStripeTestChargeIntent({ visitId: visit.id, recurringSubscriptionId: visit.recurringSubscriptionId, redoOfVisitId: visit.redoOfVisitId, status: input.status,
-    communityType: visit.occurrence.agreement.community.type, requestKind: visit.occurrence.agreement.request.kind }, process.env.STRIPE_TEST_PAYMENTS);
+    communityType: visit.occurrence.agreement.community.type, requestKind: visit.occurrence.agreement.request.kind }, stripeFeatureEnabled("PAYMENTS") ? "1" : "0");
   try {
     await db.$transaction([
     ...(chargeIntent ? [db.outboxEvent.createMany({ data: [chargeIntent], skipDuplicates: true })] : []),

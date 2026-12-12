@@ -15,19 +15,19 @@ afterEach(() => vi.unstubAllEnvs());
 
 it("scopes resident history to the original payer without current unit membership", async () => {
   const history = await listResidentTestPayments("original-payer");
-  expect(m.list.mock.calls[0][0].where).toEqual({ residentUserId: "original-payer" });
+  expect(m.list.mock.calls[0][0].where).toEqual({ stripeMode: "test", residentUserId: "original-payer" });
   expect(history.payments[0]).toMatchObject({ amountCents: 1000, refundedCents: 200, transferredCents: 900, reversedCents: 180, receiptAvailable: true });
   expect(JSON.stringify(history)).not.toMatch(/cus_owned|pm_private|private-consent|private-receipt|pi_owned|ch_owned|tr_owned/);
 });
 it("scopes provider history to that provider", async () => {
   const history = await listProviderTestPayments("provider-owned");
   expect(JSON.stringify(history)).not.toContain("private-receipt");
-  expect(m.list.mock.calls[0][0].where).toEqual({ providerUserId: "provider-owned" });
+  expect(m.list.mock.calls[0][0].where).toEqual({ stripeMode: "test", providerUserId: "provider-owned" });
 });
 it("uses a bounded page and an owned cursor", async () => {
   m.list.mockResolvedValue(Array.from({ length: 51 }, (_, i) => ({ ...row, visitId: `visit-${i}` })));
   const result = await listResidentTestPayments("payer", "prior-visit");
-  expect(m.find).toHaveBeenCalledWith({ where: { residentUserId: "payer", visitId: "prior-visit" }, select: { visitId: true } });
+  expect(m.find).toHaveBeenCalledWith({ where: { stripeMode: "test", residentUserId: "payer", visitId: "prior-visit" }, select: { visitId: true } });
   expect(m.list.mock.calls[0][0]).toMatchObject({ take: 51, cursor: { visitId: "prior-visit" }, skip: 1 });
   expect(result.payments).toHaveLength(50); expect(result.nextCursor).toBe("visit-49");
 });
@@ -38,7 +38,7 @@ it("rejects another payer's pagination cursor before querying a page", async () 
 });
 it("admin history applies community and optional request together", async () => {
   await listAdminTestPayments("admin", "community", "request");
-  expect(m.list.mock.calls[0][0].where).toEqual({ communityId: "community", requestId: "request" });
+  expect(m.list.mock.calls[0][0].where).toEqual({ stripeMode: "test", communityId: "community", requestId: "request" });
 });
 it.each([
   { role: "admin", isVerified: true, email: "admin@example.invalid", adminAccess: { status: "active", level: "admin", email: "admin@example.invalid", isStaffAccount: true } },
@@ -54,7 +54,7 @@ it.each([
 });
 it("reads totals across all owned payments with a parameterized provider identity", async () => {
   const result = await getProviderTestPaymentTotals("provider-owned");
-  expect(m.totals.mock.calls[0].slice(1)).toEqual(["provider-owned"]);
+  expect(m.totals.mock.calls[0].slice(1)).toEqual(["provider-owned", "test"]);
   expect(result).toEqual(Object.fromEntries([...Object.entries(totals).map(([key, value]) => [key, Number(value)]), ["currency", "usd"]]));
 });
 it("fails closed on unsafe integer totals", async () => {

@@ -32,6 +32,10 @@ it("says sandbox and test in test mode, and never in live mode (#43)", async () 
   const testRows = JSON.stringify(m.enqueue.mock.calls[0][0].map((row: { title: string; body: string }) => [row.title, row.body]));
   expect(testRows).toMatch(/sandbox payment needs attention/i); expect(testRows).toMatch(/test card/);
   vi.stubEnv("STRIPE_MODE", "live"); m.enqueue.mockClear();
+  vi.stubEnv("STRIPE_PAYMENTS_ENABLED", "1"); vi.stubEnv("NEXT_PUBLIC_STRIPE_MODE", "live");
+  vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_fixture"); vi.stubEnv("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "pk_live_fixture");
+  vi.stubEnv("STRIPE_WEBHOOK_SECRET", "whsec_fixture"); vi.stubEnv("STRIPE_CONNECT_WEBHOOK_SECRET", "whsec_fixture");
+  m.payment.mockResolvedValue({ stripeMode: "live", status: "failed", residentUserId: "payer", lastRecoveryAttemptId: null });
   await notifyStripeTestPaymentProblem("visit");
   const [payer, admin] = m.enqueue.mock.calls[0][0] as Array<{ title: string; body: string }>;
   expect(payer).toMatchObject({ title: "Your payment needs attention", body: "Your payment did not complete. Sign in to review it and try another card." });

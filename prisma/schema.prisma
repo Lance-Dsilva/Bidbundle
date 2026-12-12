@@ -821,6 +821,8 @@ model CommunityInvitation {
 /// requests are visible to every active resident; optional group requests use
 /// participation rows to record who chose to join.
 model HoaServiceRequest {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   publicShare RequestPublicShare?
   id          String    @id @default(cuid())
   communityId String
@@ -1243,6 +1245,8 @@ model VendorWebhookEvent {
 /// The accepted commercial terms, snapshotted at award time so later bid or
 /// profile edits cannot rewrite what was agreed. One per request, atomically.
 model ServiceAgreement {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   id        String            @id @default(cuid())
   requestId String            @unique
   request   HoaServiceRequest @relation(fields: [requestId], references: [id], onDelete: Restrict)
@@ -1344,6 +1348,8 @@ model ServiceOccurrence {
 /// stop?" — never re-read to resolve where the crew should go.
 /// Final-price acceptance is separate from saving a Stripe payment method.
 model VisitBillingConsent {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   agreementId String
   agreement   ServiceAgreement @relation(fields: [agreementId], references: [id], onDelete: Restrict)
   payerUserId String
@@ -2919,6 +2925,8 @@ model ProductAnalyticsEvent {
 }
 
 model StripeTestEvent {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   financialObservation StripeTestFinancialObservation?
   nextAttemptAt DateTime?
   attempts Int @default(0)
@@ -2936,6 +2944,8 @@ model StripeTestEvent {
 
 /// Sandbox-only verified card reference. Never stores card numbers or client secrets.
 model StripeTestCard {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   agreementId String
   payerUserId String
   unitId String
@@ -2952,6 +2962,8 @@ model StripeTestCard {
 
 /// Durable sandbox-only economic identity: one charge intent per completed visit.
 model StripeTestPayment {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   cashAmountCents Int?
   referralCreditCents Int @default(0)
   creditSettledAt DateTime?
@@ -3005,6 +3017,8 @@ model StripeTestPayment {
 
 // Explicitly authorized replacement methods; original payment identity stays immutable.
 model StripeTestPaymentAttempt {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   id String @id
   visitId String
   payment StripeTestPayment @relation(fields: [visitId], references: [visitId], onDelete: Restrict)
@@ -3061,6 +3075,8 @@ model RequestPublicShare {
 }
 
 model EnrollmentBillingConsent {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   id String @id
   requestId String
   payerUserId String
@@ -3078,6 +3094,8 @@ model EnrollmentBillingConsent {
   @@index([requestId, payerUserId])
 }
 model EnrollmentBillingCard {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   consentId String @id
   consent EnrollmentBillingConsent @relation(fields: [consentId], references: [id], onDelete: Restrict)
   customerId String
@@ -3088,6 +3106,8 @@ model EnrollmentBillingCard {
   verifiedAt DateTime @default(now())
 }
 model AgreementBillingAuthorization {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   id String @id
   agreementId String
   enrollmentConsentId String @unique
@@ -3099,6 +3119,8 @@ model AgreementBillingAuthorization {
 }
 
 model StripeTestRefund {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   cashAmountCents Int?
   creditAmountCents Int @default(0)
   creditRefundedAt DateTime?
@@ -3127,6 +3149,8 @@ model StripeTestRefund {
 }
 
 model StripeTestFinancialObservation {
+  /// Immutable Stripe environment; historical rows remain test.
+  stripeMode String @default("test")
   eventId String @id
   event StripeTestEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
   visitId String
