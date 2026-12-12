@@ -11,6 +11,8 @@ Add these to the **Bidbundle project → Settings → Environment Variables → 
 - `STRIPE_WEBHOOK_SECRET`: signing secret for the platform endpoint, stored as Secret.
 - `STRIPE_CONNECT_WEBHOOK_SECRET`: signing secret for the Connect endpoint, stored as Secret.
 
+Production endpoints are `https://bundleen.com/api/stripe/webhook` (platform) and `https://bundleen.com/api/stripe/connect-webhook` (Connect). Register them in the live Stripe account; sandbox endpoint secrets cannot be reused.
+
 Adding credentials does not enable payments on its own. Keep `STRIPE_PAYMENTS_ENABLED=0` until the exact release has passed mode-isolation, migration and webhook acceptance. Enabling it requires a fresh production build, matching client/server mode and credentials, and completed payment provenance review.
 
 Keep `STRIPE_TEST_CHECKOUT_TRIAL`, other `STRIPE_TEST_*` feature switches, `RECURRING_PLANS`, `RECURRING_TEST_PAYMENTS`, `HOA_REVENUE_SHARE`, and `REFERRAL_CREDITS` disabled in live mode. `STRIPE_TEST_APP_URL` is a legacy origin setting, not an enable switch. Set `APP_URL=https://bundleen.com` for live onboarding redirects.
