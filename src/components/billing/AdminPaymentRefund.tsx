@@ -1,6 +1,9 @@
 "use client";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { paymentCopy, publicPaymentMode } from "@/lib/payment-mode-copy";
+
+const copy = paymentCopy(publicPaymentMode());
 type Operation = { id: string; state: string; amountCents: number };
 export function AdminPaymentRefund({ visitId, amountCents, refundedCents, operations, eligible }: {
   visitId: string; amountCents: number; refundedCents: number; operations: Operation[]; eligible: boolean;
@@ -31,8 +34,8 @@ export function AdminPaymentRefund({ visitId, amountCents, refundedCents, operat
     <p>Amount ${(amountCents / 100).toFixed(2)} · Refunded ${(refundedCents / 100).toFixed(2)}</p>
     {active ? <><p>Refund ${(active.amountCents / 100).toFixed(2)}: {active.state.replaceAll("_", " ")}</p><button className="bb-btn bb-btn-secondary" disabled={busy} onClick={() => void submit(active.id)}>Retry saved refund</button></> : eligible && remaining > 0 ? <>
       <label className="block">Refund amount (USD)<input className="bb-input" inputMode="decimal" value={amount} disabled={busy || requestId.current !== null} onChange={event => setAmount(event.target.value)} /></label>
-      <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />I confirm this sandbox refund and its matching provider transfer reversal.</label>
-      <button className="bb-btn bb-btn-primary" disabled={busy || !confirmed} onClick={() => void submit()}>Request test refund</button>
+      <label className="flex gap-2"><input type="checkbox" checked={confirmed} disabled={busy} onChange={event => setConfirmed(event.target.checked)} />{copy.adminRefundConfirm}</label>
+      <button className="bb-btn bb-btn-primary" disabled={busy || !confirmed} onClick={() => void submit()}>{copy.adminRefundButton}</button>
     </> : <p>{remaining === 0 ? "Fully refunded." : "Refunds are available only after a successful payment."}</p>}
     {message && <p role="status">{message}</p>}
   </section>;

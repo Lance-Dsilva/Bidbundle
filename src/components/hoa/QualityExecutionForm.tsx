@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
+import { paymentCopy, publicPaymentMode } from "@/lib/payment-mode-copy";
 export function QualityExecutionForm({ claimId, resolution, operationId, amountCents }: { claimId: string; resolution: string; operationId: string | null; amountCents: number | null }) {
   const router = useRouter();
   const lock = useRef(false);
@@ -32,7 +33,7 @@ export function QualityExecutionForm({ claimId, resolution, operationId, amountC
     } catch (error) { setMessage(error instanceof Error ? error.message : "Unable to execute resolution."); }
     finally { lock.current = false; setBusy(false); }
   }}>
-    {refund && <p><SandboxBetaBadge /> Sandbox refund only. No real money is moved.</p>}
+    {refund && <p><SandboxBetaBadge /> {paymentCopy(publicPaymentMode()).refundNote}</p>}
     <p>{refund ? "Refund the original payer. This amount is the agreed resolution for this claim; it cannot exceed the remaining paid balance." : "Schedule a separate redo at no additional charge."}</p>
     {refund ? <label className="block">Refund amount (USD)<input name="amount" type="number" min="0.01" step="0.01" required className="bb-input" value={fixedAmount === null ? enteredAmount : (fixedAmount / 100).toFixed(2)} onChange={event => setEnteredAmount(event.target.value)} disabled={busy || fixedAmount !== null || needsReview} /></label> : <label className="block">Redo date and time<input name="date" type="datetime-local" required className="bb-input" disabled={busy} /></label>}
     {needsReview && <p role="alert">The approved refund amount is unavailable. Billing review is required before retrying.</p>}

@@ -3,6 +3,8 @@ import { requireStripeTestAwardPayouts } from "@/lib/server/stripe-test-connect"
 import { buildStripeTestChargeIntent } from "@/lib/stripe-test-charge-intent";
 import { allocateVisitCents } from "@/lib/visit-billing";
 import "server-only";
+import { paymentCopy } from "@/lib/payment-mode-copy";
+import { stripeMode } from "@/lib/server/stripe-mode";
 import { assertBoardAwardReady, boardWorkflowError } from "@/lib/server/board-review";
 import { captureJoinedProductEvent } from "@/lib/server/product-analytics-enrollment";
 import { notifyPriceLadderUnlock } from "@/lib/server/price-ladder";
@@ -117,7 +119,7 @@ function preparedWorkflowConflict(error: unknown): HoaWorkflowError | null {
   if (codes.includes("P1710")) return new HoaWorkflowError("This visit or its required after photo changed. Refresh and add the required proof before completing it.", 409);
   if (codes.includes("P1711")) return new HoaWorkflowError("This visit's photo or provider access changed. Refresh before trying again.", 409);
   if (codes.includes("P1744")) return new HoaWorkflowError("Enrollment authorization changed. Each home must complete card setup and accept its maximum price before award.", 409);
-  if (codes.includes("P1743")) return new HoaWorkflowError("The provider’s sandbox payout account changed or is not active. Refresh payout setup before awarding.", 409);
+  if (codes.includes("P1743")) return new HoaWorkflowError("The provider’s payout account changed or is not active. Refresh payout setup before awarding.", 409);
   if (codes.includes("P1712")) return new HoaWorkflowError("Photo consent or household access changed. Refresh before trying again.", 409);
   return null;
 }
@@ -1087,7 +1089,7 @@ export async function respondToOptionalRequest(
     },
   });
   if (!request) throw new HoaWorkflowError("That HOA request does not exist.", 404);
-  if (input.response === "joined" && (request.stripeTestEnrollmentRequired || (process.env.STRIPE_TEST_PAYMENTS === "1" && request.priceCommitment))) throw new HoaWorkflowError("Save a test card and accept the maximum price before joining.", 409);
+  if (input.response === "joined" && (request.stripeTestEnrollmentRequired || (process.env.STRIPE_TEST_PAYMENTS === "1" && request.priceCommitment))) throw new HoaWorkflowError(`Save a ${paymentCopy(stripeMode()).card} and accept the maximum price before joining.`, 409);
   const membership = await requireActiveResident(userId, request.communityId);
   if (!membership.unitId) {
     throw new HoaWorkflowError("Your membership is not linked to a home. Contact your HOA manager.");

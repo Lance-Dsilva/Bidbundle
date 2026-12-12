@@ -12,7 +12,7 @@ const idOf = (value: string | { id: string } | null) => typeof value === "string
 const invalid = () => new HoaWorkflowError("Financial event identity requires review.", 409);
 function client() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (!isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox reconciliation is unavailable.", 503);
+  if (!isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Reconciliation is unavailable.", 503);
   // Read-only reconciliation continues for persisted events even if money-movement flags are off.
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }

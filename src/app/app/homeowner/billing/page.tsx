@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
+import { paymentCopy } from "@/lib/payment-mode-copy";
+import { stripeMode } from "@/lib/server/stripe-mode";
 import { requireRole } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { getVisitBillingOffer } from "@/lib/server/visit-billing-consent";
@@ -38,8 +40,8 @@ export default async function ResidentBillingPage({ searchParams }: { searchPara
   }));
   return <div className="space-y-6">
     <h1 className="bb-page-heading">Service payments <SandboxBetaBadge /></h1>
-    <p className="bb-page-subtitle">Sandbox testing only. Use a Stripe test card. No real payment is collected.</p>
-    {history && <><h2 className="text-lg font-semibold">Payment history</h2><PaymentHistory history={history} audience="resident" baseHref="/app/homeowner/billing" /></>}
+    <p className="bb-page-subtitle">{paymentCopy(stripeMode()).residentBillingNote}</p>
+    {history && <><h2 className="text-lg font-semibold">Payment history</h2><PaymentHistory mode={stripeMode()} history={history} audience="resident" baseHref="/app/homeowner/billing" /></>}
     {setupEnabled && <h2 className="text-lg font-semibold">Payment setup</h2>}
     {offers.filter((item) => item !== null).map((item) => <ResidentBillingCard key={item.agreementId} {...item} />)}
     {setupEnabled && offers.every((item) => item === null) && <p>No services need payment setup.</p>}

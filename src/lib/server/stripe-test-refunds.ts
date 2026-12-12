@@ -11,7 +11,7 @@ import { incrementalProviderReversal } from "@/lib/stripe-refund-amounts";
 const WINDOW_MS = 23 * 60 * 60 * 1000;
 function client() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_REFUNDS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox refunds are unavailable.", 503);
+  if (process.env.STRIPE_TEST_REFUNDS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Refunds are unavailable.", 503);
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 export async function requireStripeRefundOwner(tx: Prisma.TransactionClient, actorId: string) {

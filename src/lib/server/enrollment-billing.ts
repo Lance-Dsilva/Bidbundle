@@ -14,7 +14,7 @@ import { chargeFeeConfig, enrollmentTermsVersion } from "@/lib/server/charge-fee
 import { maximumWithPerChargeFees } from "@/lib/fee-on-top-amounts";
 function stripeClient() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox enrollment is unavailable.", 503);
+  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Enrollment is unavailable.", 503);
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 async function snapshot(tx: Prisma.TransactionClient, payerId: string, requestId: string, requireOpen = true) {
@@ -58,7 +58,7 @@ async function reusableCards(payerId: string, customerId: string | null) {
   }));
 }
 export async function getEnrollmentBillingOffer(payerId: string, requestId: string) {
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1") throw new HoaWorkflowError("Sandbox enrollment is unavailable.", 503);
+  if (process.env.STRIPE_TEST_PAYMENTS !== "1") throw new HoaWorkflowError("Enrollment is unavailable.", 503);
   const s = await snapshot(db, payerId, requestId);
   const cards = await reusableCards(payerId, s.payer.stripeTestCustomerId);
   return { savedCards: cards.map(({ reference, brand, last4 }) => ({ reference, brand, last4 })), title: s.request.title, scope: s.commitment.scope, maximumCents: s.commitment.guaranteedPerHomeCents, maximumTotalCents: maximumWithPerChargeFees(s.commitment.guaranteedPerHomeCents, s.request.totalOccurrences, s.feeConfig), feeBps: s.feeConfig.feeBps, feeMinCents: s.feeConfig.feeMinCents, currency: "usd",
@@ -90,11 +90,11 @@ export async function startEnrollmentBilling(payerId: string, requestId: string,
   let payer = await db.user.findUniqueOrThrow({ where: { id: payerId }, select: { stripeTestCustomerId: true } });
   if (!payer.stripeTestCustomerId) {
     const customer = await stripe.customers.create({}, { idempotencyKey: `bundleen-test-customer:${createHash("sha256").update(JSON.stringify([payerId])).digest("hex")}` });
-    if (customer.livemode !== stripeLivemode()) throw new HoaWorkflowError("Sandbox customer setup failed.", 503);
+    if (customer.livemode !== stripeLivemode()) throw new HoaWorkflowError("Customer setup failed.", 503);
     await db.user.updateMany({ where: { id: payerId, stripeTestCustomerId: null }, data: { stripeTestCustomerId: customer.id } });
     payer = await db.user.findUniqueOrThrow({ where: { id: payerId }, select: { stripeTestCustomerId: true } });
   }
-  if (!payer.stripeTestCustomerId) throw new HoaWorkflowError("Sandbox customer setup failed.", 503);
+  if (!payer.stripeTestCustomerId) throw new HoaWorkflowError("Customer setup failed.", 503);
   let savedMethodId: string | undefined;
   if (savedCardReference) {
     const source = (await reusableCards(payerId, payer.stripeTestCustomerId)).find(card => card.reference === savedCardReference);
@@ -106,7 +106,7 @@ export async function startEnrollmentBilling(payerId: string, requestId: string,
   const setup = await stripe.setupIntents.create({ customer: payer.stripeTestCustomerId, usage: "off_session", allowed_payment_method_types: ["card"], ...(savedMethodId ? { payment_method: savedMethodId } : {}),
     metadata: { bundleenEnrollmentConsentId: consent.id, bundleenTermsToken: consent.termsToken } }, { idempotencyKey: `enrollment_setup_${consent.id}` });
   if (setup.livemode !== stripeLivemode() || setup.customer !== payer.stripeTestCustomerId || !setup.client_secret ||
-      (savedMethodId && (typeof setup.payment_method === "string" ? setup.payment_method : setup.payment_method?.id) !== savedMethodId)) throw new HoaWorkflowError("Sandbox card setup failed.", 503);
+      (savedMethodId && (typeof setup.payment_method === "string" ? setup.payment_method : setup.payment_method?.id) !== savedMethodId)) throw new HoaWorkflowError("Card setup failed.", 503);
   const current = await snapshot(db, payerId, requestId);
   const liveConsent = await db.enrollmentBillingConsent.findUniqueOrThrow({ where: { id: consent.id } });
   if (liveConsent.revokedAt || current.payer.stripeTestCustomerId !== setup.customer || token(current.immutableTerms, consent.maximumCents) !== consent.termsToken) throw new HoaWorkflowError("Enrollment changed. Start again.", 409);
@@ -129,7 +129,7 @@ export async function confirmEnrollmentBilling(payerId: string, requestId: strin
   const setup = await stripe.setupIntents.retrieve(setupIntentId, { expand: ["payment_method"] });
   const card = setup.payment_method;
   if (setup.livemode !== stripeLivemode() || setup.status !== "succeeded" || setup.metadata?.bundleenEnrollmentConsentId !== consentId || setup.metadata.bundleenTermsToken !== prepared.termsToken ||
-      !card || typeof card === "string" || card.livemode !== stripeLivemode() || !card.card || setup.customer !== card.customer) throw new HoaWorkflowError("A verified sandbox card is required.", 409);
+      !card || typeof card === "string" || card.livemode !== stripeLivemode() || !card.card || setup.customer !== card.customer) throw new HoaWorkflowError("A verified card is required.", 409);
   const saved = await db.$transaction(async tx => {
     const s = await lockSnapshot(tx, payerId, requestId, false);
     await authorize?.(tx);

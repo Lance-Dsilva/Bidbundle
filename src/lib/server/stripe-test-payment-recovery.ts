@@ -10,7 +10,7 @@ import { chargeStripeTestVisit } from "@/lib/server/stripe-test-payments";
 
 function client() {
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Sandbox payment recovery is unavailable.", 503);
+  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Payment recovery is unavailable.", 503);
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 async function ownedPayment(payerId: string, visitId: string) {
@@ -47,7 +47,7 @@ export async function startStripeTestPaymentRecovery(payerId: string, visitId: s
   const setup = await stripe.setupIntents.create({ customer: payment.customerId, usage: "off_session", allowed_payment_method_types: ["card"],
     metadata: { bundleenVisitId: visitId, bundleenRecoveryAttemptId: attemptId, bundleenTermsToken: payment.termsToken },
   }, { idempotencyKey: `recover_card_${visitId}_${attemptId}` });
-  if (setup.livemode !== stripeLivemode() || setup.customer !== payment.customerId || !setup.client_secret) throw new HoaWorkflowError("Sandbox card setup is unavailable.", 503);
+  if (setup.livemode !== stripeLivemode() || setup.customer !== payment.customerId || !setup.client_secret) throw new HoaWorkflowError("Card setup is unavailable.", 503);
   await ownedPayment(payerId, visitId);
   return { clientSecret: setup.client_secret };
 }
