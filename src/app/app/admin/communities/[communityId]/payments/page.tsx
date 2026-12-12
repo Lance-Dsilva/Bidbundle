@@ -1,3 +1,4 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireRole } from "@/lib/server/auth";
@@ -12,11 +13,11 @@ export const dynamic = "force-dynamic";
 export default async function CommunityPayments({ params, searchParams }: { params: Promise<{ communityId: string }>; searchParams: Promise<{ requestId?: string; after?: string }> }) {
   const { communityId } = await params;
   const user = await requireRole(["admin"], `/app/admin/communities/${encodeURIComponent(communityId)}/payments`);
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1") notFound();
+  if (!stripeFeatureEnabled("PAYMENTS")) notFound();
   const filters = await searchParams;
   const requestId = typeof filters.requestId === "string" && filters.requestId ? filters.requestId : undefined;
   const history = await listAdminTestPayments(user.id, communityId, requestId, typeof filters.after === "string" ? filters.after : undefined);
-  const canRefund = process.env.STRIPE_TEST_REFUNDS === "1" && user.adminAccessLevel === "owner";
+  const canRefund = stripeFeatureEnabled("REFUNDS") && user.adminAccessLevel === "owner";
   const payments = canRefund ? await db.stripeTestPayment.findMany({ where: { communityId, visitId: { in: history.payments.map(row => row.visitId) } }, orderBy: { createdAt: "desc" }, take: 50,
     select: { reconciliationHoldReason: true, visitId: true, status: true, amountCents: true, amountRefundedCents: true, updatedAt: true, refunds: { orderBy: { createdAt: "desc" }, select: { id: true, state: true, amountCents: true } } } }) : [];
   const baseHref = `/app/admin/communities/${encodeURIComponent(communityId)}/payments`;

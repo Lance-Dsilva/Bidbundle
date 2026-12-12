@@ -1,3 +1,4 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
 import { stripePaymentsReady } from "@/lib/server/stripe-payment-readiness";
 import { notFound } from "next/navigation";
 import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
@@ -18,8 +19,8 @@ export default async function ResidentBillingPage({ searchParams }: { searchPara
     await requireRole(["homeowner"], "/app/homeowner/billing");
     return <section><h1>Service payments</h1><p role="status">Payments are being set up. Card setup and payments will be available soon.</p></section>;
   }
-  const setupEnabled = process.env.STRIPE_TEST_CARD_SETUP === "1";
-  const paymentsEnabled = process.env.STRIPE_TEST_PAYMENTS === "1";
+  const setupEnabled = stripeFeatureEnabled("CARD_SETUP");
+  const paymentsEnabled = stripeFeatureEnabled("PAYMENTS");
   if (!setupEnabled && !paymentsEnabled) notFound();
   const user = await requireRole(["homeowner"], "/app/homeowner/billing");
   const { after } = await searchParams;
