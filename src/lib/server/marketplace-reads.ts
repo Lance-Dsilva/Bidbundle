@@ -1,3 +1,4 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
 import "server-only";
 
 import { providerVerificationSelect, providerVerificationState } from "@/lib/provider-verification";
@@ -204,7 +205,7 @@ export async function getProviderEarnings(providerUserId: string): Promise<Provi
     .reduce((sum, agreement) => sum + agreement.amountCents, 0);
 
   return {
-    ...(process.env.STRIPE_TEST_PAYMENTS === "1" ? { payments: await getProviderTestPaymentTotals(providerUserId) } : {}),
+    ...(stripeFeatureEnabled("PAYMENTS") ? { payments: await getProviderTestPaymentTotals(providerUserId) } : {}),
     earnedCents,
     pendingCents,
     thisMonthCents,

@@ -1,3 +1,5 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { stripeMode } from "@/lib/server/stripe-mode";
 import type { TierUnlockEvidence } from "@/lib/server/product-analytics-tiers";
 import "server-only";
 import { randomUUID } from "node:crypto";
@@ -53,8 +55,8 @@ export async function notifyPriceLadderUnlock(tx: Prisma.TransactionClient, requ
   return evidence;
 }
 
-async function enableNewSandboxEnrollment(tx: Prisma.TransactionClient, request: { id: string; communityId: string; status: string; stripeTestEnrollmentRequired: boolean }) {
- if (process.env.STRIPE_TEST_PAYMENTS !== "1" || request.status !== "collecting_interest" || request.stripeTestEnrollmentRequired) return;
+async function enableNewSandboxEnrollment(tx: Prisma.TransactionClient, request: { id: string; communityId: string; status: string; stripeTestEnrollmentRequired: boolean; stripeMode?: string }) {
+ if (!stripeFeatureEnabled("PAYMENTS") || (request.stripeMode ?? "test") !== stripeMode() || request.status !== "collecting_interest" || request.stripeTestEnrollmentRequired) return;
  const community = await tx.community.findUnique({ where: { id: request.communityId }, select: { type: true } });
  if (community?.type !== "hoa" || await tx.hoaRequestParticipation.count({ where: { requestId: request.id } })) return;
  await tx.hoaServiceRequest.update({ where: { id: request.id }, data: { stripeTestEnrollmentRequired: true } });

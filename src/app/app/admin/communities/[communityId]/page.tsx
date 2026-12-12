@@ -1,3 +1,4 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
@@ -69,7 +70,7 @@ export default async function AdminCommunityDetailPage({ params }: PageProps) {
       />
 
       <div className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-6 xl:px-8">
-        {process.env.STRIPE_TEST_REFUNDS === "1" && admin.adminAccessLevel === "owner" && <Link className="bb-btn bb-btn-secondary mb-5" href={`/app/admin/communities/${encodeURIComponent(communityId)}/payments`}>Test payments and refunds</Link>}
+        {stripeFeatureEnabled("REFUNDS") && admin.adminAccessLevel === "owner" && <Link className="bb-btn bb-btn-secondary mb-5" href={`/app/admin/communities/${encodeURIComponent(communityId)}/payments`}>Payments and refunds</Link>}
         <Link className="bb-btn bb-btn-secondary mb-5" href={`/app/admin/communities/${encodeURIComponent(communityId)}/analytics`}>Community analytics</Link>
         <Link className="bb-btn bb-btn-secondary mb-5 ml-2" href={`/app/admin/communities/${encodeURIComponent(communityId)}/announcement-kit`}>Resident announcement</Link>
         {crmSnapshot && (

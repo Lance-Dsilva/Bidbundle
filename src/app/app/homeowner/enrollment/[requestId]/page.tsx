@@ -1,3 +1,4 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
 import { requireRole } from "@/lib/server/auth";
 import { getEnrollmentBillingOffer } from "@/lib/server/enrollment-billing";
 import { EnrollmentBilling } from "@/components/billing/EnrollmentBilling";
@@ -5,7 +6,7 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 import { notFound } from "next/navigation";
 export const dynamic = "force-dynamic";
 export default async function EnrollmentPage({ params }: { params: Promise<{ requestId: string }> }) {
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1") notFound();
+  if (!stripeFeatureEnabled("PAYMENTS")) notFound();
   const { requestId } = await params;
   const user = await requireRole(["homeowner"], `/app/homeowner/enrollment/${encodeURIComponent(requestId)}`);
   try {

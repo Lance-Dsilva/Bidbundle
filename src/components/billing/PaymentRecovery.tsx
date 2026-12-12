@@ -3,9 +3,11 @@ import { useRef, useState } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 import { stripePublishableKeyForMode } from "@/lib/stripe-publishable-key";
+import { paymentCopy, publicPaymentMode } from "@/lib/payment-mode-copy";
 const key = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 const modeKey = stripePublishableKeyForMode(key);
 const stripePromise = modeKey ? loadStripe(modeKey) : null;
+const copy = paymentCopy(publicPaymentMode());
 type State = { status: string; clientSecret?: string };
 async function post<T>(visitId: string, body: unknown): Promise<T> {
   const response = await fetch(`/api/hoa/payments/${encodeURIComponent(visitId)}/recovery`, { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -26,7 +28,7 @@ export function PaymentRecovery({ visitId, amountCents, currency }: { visitId: s
       } else {
         const fresh = await post<State>(visitId, { action: "refresh" });
         if (action === "verify" && fresh.status === "requires_action" && fresh.clientSecret) {
-          const stripe = await stripePromise; if (!stripe) throw new Error("Sandbox verification is unavailable.");
+          const stripe = await stripePromise; if (!stripe) throw new Error("Card verification is unavailable.");
           const result = await stripe.confirmCardPayment(fresh.clientSecret);
           if (result.error) throw new Error(result.error.message ?? "Verification did not complete.");
           setState(await post<State>(visitId, { action: "refresh" }));
@@ -37,12 +39,12 @@ export function PaymentRecovery({ visitId, amountCents, currency }: { visitId: s
   }
   return <section className="bb-card bb-card-pad space-y-4"><p className="font-semibold">Completed visit: {amount}</p>
     {!state && <button type="button" className="bb-btn bb-btn-primary" disabled={busy} onClick={() => void act("refresh")}>Review payment status</button>}
-    {state?.status === "succeeded" && <p role="status">Your test payment succeeded.</p>}
+    {state?.status === "succeeded" && <p role="status">{copy.paymentSucceeded}</p>}
     {state?.status === "requires_action" && <button type="button" className="bb-btn bb-btn-primary" disabled={busy || !stripePromise} onClick={() => void act("verify")}>Verify with your bank</button>}
     {state?.status === "requires_payment_method" && !setup && <>
-      <p>Your payment did not complete. You can authorize another test card for this same visit.</p>
-      <label className="flex gap-3"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} disabled={busy} /><span>I authorize a test charge of {amount} for this completed visit using the replacement card.</span></label>
-      <button type="button" className="bb-btn bb-btn-primary" disabled={busy || !accepted || !stripePromise} onClick={() => void act("start")}>Use another test card</button>
+      <p>Your payment did not complete. You can authorize another {copy.card} for this same visit.</p>
+      <label className="flex gap-3"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)} disabled={busy} /><span>I authorize a {copy.chargeNoun} of {amount} for this completed visit using the replacement card.</span></label>
+      <button type="button" className="bb-btn bb-btn-primary" disabled={busy || !accepted || !stripePromise} onClick={() => void act("start")}>Use another {copy.card}</button>
     </>}
     {setup && attempt.current && stripePromise && <Elements stripe={stripePromise} options={{ clientSecret: setup }}><ReplacementCard visitId={visitId} attemptId={attempt.current} onResult={result => { setState(result); setSetup(null); setAccepted(false); attempt.current = null; }} /></Elements>}
     {state && !["succeeded", "requires_action", "requires_payment_method"].includes(state.status) && <p role="status">{["canceled", "requires_confirmation"].includes(state.status) ? "This payment needs billing support." : "Payment is processing. Refresh to check its status."}</p>}
@@ -64,5 +66,5 @@ function ReplacementCard({ visitId, attemptId, onResult }: { visitId: string; at
       onResult(await post<State>(visitId, { action: "retry", attemptId, setupIntentId: confirmed.current, accepted: true }));
     } catch (caught) { setError(caught instanceof Error ? caught.message : "Please retry verification."); }
     finally { pending.current = false; setBusy(false); }
-  }}><PaymentElement /><button type="submit" className="bb-btn bb-btn-primary" disabled={busy || !stripe}>{busy ? "Verifying…" : "Save card and retry test payment"}</button>{error && <p role="alert">{error}</p>}</form>;
+  }}><PaymentElement /><button type="submit" className="bb-btn bb-btn-primary" disabled={busy || !stripe}>{busy ? "Verifying…" : `Save card and retry ${copy.paymentNoun}`}</button>{error && <p role="alert">{error}</p>}</form>;
 }

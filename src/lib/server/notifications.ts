@@ -1,3 +1,5 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { stripeMode } from "@/lib/server/stripe-mode";
 import { notifyStripeTestPaymentProblem } from "@/lib/server/stripe-test-payment-notifications";
 import "server-only";
 import { STRIPE_TEST_VISIT_CHARGE } from "@/lib/stripe-test-charge-intent";
@@ -8,7 +10,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { after } from "next/server";
 
 import type { NotificationKind } from "@/generated/prisma/enums";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
 import {
   REMINDER_OUTBOX_KIND,
   resolveBookingReminder,
@@ -346,12 +348,17 @@ function backoffMinutes(attempts: number): number {
  */
 export async function deliverPendingOutbox(limit = 25): Promise<OutboxDrainResult> {
   const now = new Date();
-  const candidates = await db.outboxEvent.findMany({
-    where: { status: "pending", nextAttemptAt: { lte: now }, ...(process.env.STRIPE_TEST_PAYMENTS !== "1" ? { kind: { not: STRIPE_TEST_VISIT_CHARGE } } : {}) },
-    orderBy: { nextAttemptAt: "asc" },
-    take: Math.min(Math.max(limit, 1), 100),
-    select: { id: true, kind: true, dedupeKey: true, payload: true, attempts: true },
-  });
+  const candidates = await db.$queryRaw<Array<{ id: string; kind: string; dedupeKey: string; payload: Prisma.JsonValue; attempts: number }>>(Prisma.sql`
+    SELECT e.id, e.kind, e."dedupeKey", e.payload, e.attempts
+    FROM "OutboxEvent" e
+    WHERE e.status='pending' AND e."nextAttemptAt"<=${now}
+      AND (e.kind<>${STRIPE_TEST_VISIT_CHARGE} OR (${stripeFeatureEnabled("PAYMENTS")} AND EXISTS (
+        SELECT 1 FROM "ServiceVisit" v JOIN "ServiceOccurrence" o ON o.id=v."occurrenceId"
+        JOIN "ServiceAgreement" g ON g.id=o."agreementId"
+        WHERE v.id=e.payload->>'visitId' AND g."stripeMode"=${stripeMode()}
+      )))
+    ORDER BY e."nextAttemptAt", e.id LIMIT ${Math.min(Math.max(limit, 1), 100)}
+  `);
 
   const result: OutboxDrainResult = { claimed: 0, delivered: 0, failed: 0 };
   if (candidates.length === 0) return result;

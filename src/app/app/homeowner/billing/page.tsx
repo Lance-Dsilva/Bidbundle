@@ -1,5 +1,9 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { stripePaymentsReady } from "@/lib/server/stripe-payment-readiness";
 import { notFound } from "next/navigation";
 import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
+import { paymentCopy } from "@/lib/payment-mode-copy";
+import { stripeMode } from "@/lib/server/stripe-mode";
 import { requireRole } from "@/lib/server/auth";
 import { db } from "@/lib/server/db";
 import { getVisitBillingOffer } from "@/lib/server/visit-billing-consent";
@@ -11,14 +15,18 @@ import { listResidentTestPayments } from "@/lib/server/stripe-test-payment-histo
 export const dynamic = "force-dynamic";
 
 export default async function ResidentBillingPage({ searchParams }: { searchParams: Promise<{ after?: string }> }) {
-  const setupEnabled = process.env.STRIPE_TEST_CARD_SETUP === "1";
-  const paymentsEnabled = process.env.STRIPE_TEST_PAYMENTS === "1";
+  if (stripeMode() === "live" && !stripePaymentsReady()) {
+    await requireRole(["homeowner"], "/app/homeowner/billing");
+    return <section><h1>Service payments</h1><p role="status">Payments are being set up. Card setup and payments will be available soon.</p></section>;
+  }
+  const setupEnabled = stripeFeatureEnabled("CARD_SETUP");
+  const paymentsEnabled = stripeFeatureEnabled("PAYMENTS");
   if (!setupEnabled && !paymentsEnabled) notFound();
   const user = await requireRole(["homeowner"], "/app/homeowner/billing");
   const { after } = await searchParams;
   const history = paymentsEnabled ? await listResidentTestPayments(user.id, typeof after === "string" ? after : undefined) : null;
   const visits = setupEnabled ? await db.serviceVisit.findMany({
-    where: { billingPayerUserId: user.id, occurrence: { agreement: { status: "active", request: { kind: "optional_group", stripeTestEnrollmentRequired: false } } } },
+    where: { billingPayerUserId: user.id, occurrence: { agreement: { stripeMode: stripeMode(), status: "active", request: { kind: "optional_group", stripeTestEnrollmentRequired: false } } } },
     select: { occurrence: { select: { agreementId: true, agreement: { select: { request: { select: { title: true } } } } } } },
     distinct: ["occurrenceId"],
   }) : [];
@@ -27,7 +35,7 @@ export default async function ResidentBillingPage({ searchParams }: { searchPara
     try {
       const offer = await getVisitBillingOffer(user.id, agreementId);
       const initialCard = offer.acceptedAt ? await db.stripeTestCard.findFirst({
-        where: { agreementId, payerUserId: user.id, consent: { termsToken: offer.termsToken } },
+        where: { stripeMode: stripeMode(), agreementId, payerUserId: user.id, consent: { termsToken: offer.termsToken } },
         select: { brand: true, last4: true },
       }) : null;
       return { agreementId, title: agreement.request.title, offer, initialCard };
@@ -38,8 +46,8 @@ export default async function ResidentBillingPage({ searchParams }: { searchPara
   }));
   return <div className="space-y-6">
     <h1 className="bb-page-heading">Service payments <SandboxBetaBadge /></h1>
-    <p className="bb-page-subtitle">Sandbox testing only. Use a Stripe test card. No real payment is collected.</p>
-    {history && <><h2 className="text-lg font-semibold">Payment history</h2><PaymentHistory history={history} audience="resident" baseHref="/app/homeowner/billing" /></>}
+    <p className="bb-page-subtitle">{paymentCopy(stripeMode()).residentBillingNote}</p>
+    {history && <><h2 className="text-lg font-semibold">Payment history</h2><PaymentHistory mode={stripeMode()} history={history} audience="resident" baseHref="/app/homeowner/billing" /></>}
     {setupEnabled && <h2 className="text-lg font-semibold">Payment setup</h2>}
     {offers.filter((item) => item !== null).map((item) => <ResidentBillingCard key={item.agreementId} {...item} />)}
     {setupEnabled && offers.every((item) => item === null) && <p>No services need payment setup.</p>}

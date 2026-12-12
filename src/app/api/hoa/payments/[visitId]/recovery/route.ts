@@ -23,7 +23,7 @@ export async function POST(request: Request, context: { params: Promise<{ visitI
   } catch (error) {
     // Raw processor errors may contain request/payment details. Do not log or
     // serialize them through the generic API error reporter.
-    const response = hoaErrorResponse("Sandbox payment recovery", error instanceof HoaWorkflowError ? error : new HoaWorkflowError("Payment recovery is temporarily unavailable. Please refresh before retrying.", 503));
+    const response = hoaErrorResponse("Payment recovery", error instanceof HoaWorkflowError ? error : new HoaWorkflowError("Payment recovery is temporarily unavailable. Please refresh before retrying.", 503));
     response.headers.set("Cache-Control", "private, no-store");
     return response;
   }

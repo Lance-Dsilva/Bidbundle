@@ -1,3 +1,8 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { stripeMode, stripeLivemode } from "@/lib/server/stripe-mode";
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
+
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import { reconcileRecurringFinancialEvent } from "@/lib/server/recurring-financial-events";
 import { notifyStripeTestPaymentProblem } from "@/lib/server/stripe-test-payment-notifications";
 import "server-only";
@@ -10,9 +15,10 @@ import { finalizeFinitePaymentAnalytics } from "@/lib/server/product-analytics-p
 
 /** Authenticated job caller only. Inbox processing is retry-safe; event payloads are not trusted state. */
 export async function reconcileStripeTestPayments(limit = 3) {
+  requireSandboxStripeStorage();
   const result = { processed: 0, refreshed: 0, failed: 0 };
-  const payments = process.env.STRIPE_TEST_PAYMENTS === "1";
-  const connect = process.env.STRIPE_TEST_CONNECT === "1";
+  const payments = stripeFeatureEnabled("PAYMENTS");
+  const connect = stripeFeatureEnabled("CONNECT");
   const financial = isStripeSecretKeyForMode(process.env.STRIPE_SECRET_KEY);
   if (!payments && !connect && !financial) return result;
   const take = Math.min(3, Math.max(1, Math.floor(limit)));
@@ -21,20 +27,21 @@ export async function reconcileStripeTestPayments(limit = 3) {
     ...(payments ? ["payment_intent.succeeded", "payment_intent.payment_failed", "payment_intent.requires_action"] : []),
     ...(connect ? ["account.updated"] : []),
   ];
-  const events = await db.stripeTestEvent.findMany({ where: { processedAt: null, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }], eventType: { in: types } }, orderBy: { receivedAt: "asc" }, take });
+  const events = await db.stripeTestEvent.findMany({ where: { stripeMode: stripeMode(), processedAt: null, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }], eventType: { in: types } }, orderBy: { receivedAt: "asc" }, take });
   for (const event of events) {
     try {
-      if (await reconcileRecurringFinancialEvent(event.id)) { result.processed += 1; continue; }
+      if (stripeMode() === "test" && await reconcileRecurringFinancialEvent(event.id)) { result.processed += 1; continue; }
       if (FINANCIAL_EVENT_TYPES.includes(event.eventType)) {
         await reconcileStripeFinancialEvent(event.id); result.processed += 1; continue;
       }
       if (event.eventType === "account.updated") {
         if (!event.accountId || event.accountId !== event.objectId) throw new Error("Invalid connected account reference");
-        const profile = await db.providerProfile.findUnique({ where: { stripeTestAccountId: event.accountId }, select: { userId: true } });
+        const profile = await db.providerProfile.findUnique({ where: stripeLivemode() ? { stripeLiveAccountId: event.accountId } : { stripeTestAccountId: event.accountId }, select: { userId: true } });
         if (profile) await refreshStripeTestPayouts(profile.userId);
       } else {
         if (event.accountId) throw new Error("Unexpected connected payment event");
-        const payment = await db.stripeTestPayment.findUnique({ where: { stripePaymentIntentId: event.objectId }, select: { visitId: true } });
+        const payment = await db.stripeTestPayment.findUnique({ where: { stripePaymentIntentId: event.objectId }, select: { stripeMode: true, visitId: true } });
+    if (payment) requireStripeRecordMode(payment);
         if (payment) {
           await chargeStripeTestVisit(payment.visitId); await notifyStripeTestPaymentProblem(payment.visitId);
           const finalized = await finalizeFinitePaymentAnalytics(event.id, payment.visitId);
@@ -54,7 +61,7 @@ export async function reconcileStripeTestPayments(limit = 3) {
   if (payments) {
     // Outbox delivery means the command was attempted, not that payment settled.
     // Recover asynchronous processing or a lost webhook from the persisted intent.
-    const pending = await db.stripeTestPayment.findMany({ where: { status: { in: ["pending", "failed", "requires_action"] }, OR:[{stripePaymentIntentId: { not: null }},{cashAmountCents:0,referralCreditCents:{gt:0}}] }, orderBy: { updatedAt: "asc" }, take, select: { visitId: true } });
+    const pending = await db.stripeTestPayment.findMany({ where: { stripeMode: stripeMode(), status: { in: ["pending", "failed", "requires_action"] }, OR:[{stripePaymentIntentId: { not: null }},{cashAmountCents:0,referralCreditCents:{gt:0}}] }, orderBy: { updatedAt: "asc" }, take, select: { visitId: true } });
     for (const row of pending) {
       try { await chargeStripeTestVisit(row.visitId); await notifyStripeTestPaymentProblem(row.visitId); result.refreshed += 1; }
       catch { result.failed += 1; }

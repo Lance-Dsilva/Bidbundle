@@ -1,3 +1,4 @@
+import { stripeMode } from "@/lib/server/stripe-mode";
 import "server-only";
 
 import { randomUUID } from "node:crypto";
@@ -381,6 +382,7 @@ export async function createHomeownerRequest(
   await db.$transaction([
     db.hoaServiceRequest.create({
       data: {
+        stripeMode: stripeMode(),
         id: requestId,
         communityId: eligibility.communityId,
         createdByUserId: user.id,

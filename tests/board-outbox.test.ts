@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const state=vi.hoisted(()=>({candidates:vi.fn(),claim:vi.fn(),update:vi.fn(),reminder:vi.fn(),email:vi.fn()}));
-vi.mock("@/lib/server/db",()=>({db:{outboxEvent:{findMany:state.candidates,updateMany:state.claim,update:state.update}}}));
+vi.mock("@/lib/server/db",()=>({db:{$queryRaw:state.candidates,outboxEvent:{findMany:state.candidates,updateMany:state.claim,update:state.update}}}));
 vi.mock("@/lib/server/board-review",()=>({resolveBoardReminder:state.reminder}));
 vi.mock("@/lib/server/email",()=>({getEmailProvider:()=>({send:state.email})}));
 vi.mock("next/server",()=>({after:vi.fn()}));

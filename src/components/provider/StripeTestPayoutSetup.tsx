@@ -1,8 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
+import { paymentCopy, publicPaymentMode } from "@/lib/payment-mode-copy";
 
-const labels: Record<string, string> = { not_connected: "Not connected", pending: "Setup incomplete or under review", active: "Sandbox payouts active", restricted: "More information is required by Stripe" };
+const copy = paymentCopy(publicPaymentMode());
+
+const labels: Record<string, string> = { not_connected: "Not connected", pending: "Setup incomplete or under review", active: copy.payoutsActive, restricted: "More information is required by Stripe" };
 export function StripeTestPayoutSetup() {
   const [enabled, setEnabled] = useState(false); const [status, setStatus] = useState("not_connected");
   const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -19,10 +22,10 @@ export function StripeTestPayoutSetup() {
   }, []);
   if (!enabled) return null;
   return <section className="bb-card bb-card-pad space-y-3">
-    <h2 className="bb-card-title">Test payout setup <SandboxBetaBadge /></h2>
-    <p className="text-sm">Sandbox only. This does not enable real payments.</p>
+    <h2 className="bb-card-title">{copy.payoutSetupHeading} <SandboxBetaBadge /></h2>
+    <p className="text-sm">{copy.payoutSetupNote}</p>
     <p role="status" className="text-sm font-semibold">{labels[status] ?? "Status unavailable"}</p>
-    {status === "not_connected" && <label className="flex gap-3 text-sm"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={businessCountryConfirmed} disabled={busy} onChange={event => setBusinessCountryConfirmed(event.target.checked)} /><span>My business is based in the United States. This sandbox setup currently supports US-based businesses.</span></label>}
+    {status === "not_connected" && <label className="flex gap-3 text-sm"><input type="checkbox" className="mt-1 h-5 w-5 shrink-0" checked={businessCountryConfirmed} disabled={busy} onChange={event => setBusinessCountryConfirmed(event.target.checked)} /><span>My business is based in the United States. {copy.payoutRegionNote}</span></label>}
     <button type="button" className="bb-btn bb-btn-primary min-h-11" disabled={busy || status === "not_connected" && !businessCountryConfirmed} onClick={async () => {
       if (inFlight.current || status === "not_connected" && !businessCountryConfirmed) return;
       inFlight.current = true; setBusy(true); setError(null);
@@ -35,7 +38,7 @@ export function StripeTestPayoutSetup() {
         window.location.assign(url.toString());
       } catch (caught) { setError(caught instanceof Error ? caught.message : "Payout setup unavailable."); }
       finally { inFlight.current = false; setBusy(false); }
-    }}>{busy ? "Opening Stripe…" : status === "not_connected" ? "Set up test payouts" : "Continue in Stripe"}</button>
+    }}>{busy ? "Opening Stripe…" : status === "not_connected" ? copy.payoutSetupStart : "Continue in Stripe"}</button>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
   </section>;
 }
