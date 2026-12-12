@@ -108,7 +108,7 @@ BEGIN
  SELECT * INTO r FROM "HoaServiceRequest" WHERE "id"=NEW."requestId" FOR UPDATE;
  IF NOT r."stripeTestEnrollmentRequired" THEN RETURN NEW; END IF;
  IF r."stripeMode"='live' THEN
-  PERFORM 1 FROM "ProviderProfile" p JOIN "User" u ON u.id=p."userId" WHERE p."userId"=NEW."providerUserId" AND u.role::text='provider' AND p."accountStatus"::text='active' AND p."stripeLiveAccountId" IS NOT NULL AND p."stripeLivePayoutStatus"='active' FOR SHARE OF p,u;
+  PERFORM 1 FROM "ProviderProfile" pp JOIN "User" u ON u.id=pp."userId" WHERE pp."userId"=NEW."providerUserId" AND u.role::text='provider' AND pp."accountStatus"::text='active' AND pp."stripeLiveAccountId" IS NOT NULL AND pp."stripeLivePayoutStatus"='active' FOR SHARE OF pp,u;
   IF NOT FOUND THEN RAISE EXCEPTION 'Verified payout account changed or is not active' USING ERRCODE='P1743'; END IF;
  ELSE
   PERFORM bundleen_assert_stripe_test_award_payouts(NEW."providerUserId", (SELECT "stripeTestAccountId" FROM "ProviderProfile" WHERE "userId"=NEW."providerUserId"));
