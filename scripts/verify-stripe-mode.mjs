@@ -13,7 +13,10 @@ export function verifyStripeMode(env = process.env) {
     ['NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY', new RegExp(`^pk_${mode}_[A-Za-z0-9]+$`)],
   ];
   for (const [name, pattern] of keyRules) {
-    if ((active || env[name]) && !pattern.test(env[name] || '')) throw new Error(`${name} must match the configured Stripe mode.`);
+    const required = name === 'STRIPE_SECRET_KEY' ? active : mode === 'live';
+    // Hosted Checkout/Connect need no browser key. Embedded test forms already
+    // disable themselves when this optional key is absent. Validate if supplied.
+    if ((required || env[name]) && !pattern.test(env[name] || '')) throw new Error(`${name} must match the configured Stripe mode.`);
   }
   if (mode === 'live') {
     for (const name of ['STRIPE_WEBHOOK_SECRET', 'STRIPE_CONNECT_WEBHOOK_SECRET']) {
@@ -22,6 +25,9 @@ export function verifyStripeMode(env = process.env) {
     for (const name of ['RECURRING_PLANS', 'RECURRING_TEST_PAYMENTS', 'HOA_REVENUE_SHARE', 'STRIPE_TEST_CHECKOUT_TRIAL', 'VERIFY_STRIPE_BETA_RELEASE']) {
       if (env[name] === '1') throw new Error(`${name} must be disabled before live activation.`);
     }
+    // No environment override: additive live IDs alone do not isolate saved
+    // cards, consent, historical payments and queued financial work.
+    throw new Error('Live activation is blocked until mode-scoped payment provenance is implemented and reviewed.');
   }
 }
 
