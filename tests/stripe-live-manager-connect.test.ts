@@ -7,7 +7,7 @@ vi.mock("stripe", () => ({ default: class {
   v2 = { core: { accounts: { create: m.create }, accountLinks: { create: m.link } } };
 } }));
 vi.mock("@/lib/server/db", () => ({ db: { providerProfile: { findUnique: m.profile, updateMany: m.update }, user: { findUnique: m.user } } }));
-import { startStripeTestOnboarding, refreshStripeTestPayouts, stripeLivePayoutStatus, requireStripeTestAwardPayouts } from "@/lib/server/stripe-test-connect";
+import { startStripeTestOnboarding, refreshStripeTestPayouts, requireStripeTestAwardPayouts } from "@/lib/server/stripe-test-connect";
 beforeEach(() => {
  for (const [key,value] of Object.entries({STRIPE_MODE:"live",NEXT_PUBLIC_STRIPE_MODE:"live",STRIPE_PAYMENTS_ENABLED:"1",STRIPE_SECRET_KEY:"sk_live_fixture",NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:"pk_live_fixture",STRIPE_WEBHOOK_SECRET:"whsec_platform",STRIPE_CONNECT_WEBHOOK_SECRET:"whsec_connect",APP_URL:"https://preview.example.invalid"}))vi.stubEnv(key,value);
   vi.resetAllMocks(); vi.stubEnv("STRIPE_TEST_CONNECT", "0"); vi.stubEnv("STRIPE_SECRET_KEY", "sk_live_fixture"); vi.stubEnv("STRIPE_TEST_APP_URL", "https://preview.example.invalid");
