@@ -348,6 +348,8 @@ model User {
   productAnalyticsConsent ProductAnalyticsConsent?
   /// Stripe sandbox customer, scoped to the original payer.
   stripeTestCustomerId String? @unique
+  /// Live-mode identity. Never substitutes for the sandbox customer.
+  stripeLiveCustomerId String? @unique
 
   id          String   @id @default(cuid())
   clerkUserId String   @unique
@@ -1674,6 +1676,9 @@ model HomeownerProfile {
 /// Provider-only profile data. Exactly one row per provider `User`.
 model ProviderProfile {
   stripeTestAccountId String? @unique
+  /// Live-mode Connect identity and readiness, independent of sandbox setup.
+  stripeLiveAccountId String? @unique
+  stripeLivePayoutStatus String @default("not_connected")
   stripeTestPayoutStatus String @default("not_connected")
   id     String @id @default(cuid())
   userId String @unique

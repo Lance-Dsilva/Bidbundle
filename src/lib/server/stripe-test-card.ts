@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 
@@ -16,6 +17,7 @@ export async function startStripeTestCardSetup(
   agreementId: string,
   attemptId: string,
 ): Promise<{ clientSecret: string }> {
+  requireSandboxStripeStorage();
   const stripe = createStripeTestClient();
   const offer = await getAcceptedOffer(payerUserId, agreementId);
   const payer = await db.user.findUniqueOrThrow({
@@ -69,6 +71,7 @@ export async function verifyStripeTestCardSetup(
   agreementId: string,
   setupIntentId: string,
 ): Promise<{ brand: string; last4: string }> {
+  requireSandboxStripeStorage();
   const stripe = createStripeTestClient();
   const offer = await getAcceptedOffer(payerUserId, agreementId);
   const payer = await db.user.findUniqueOrThrow({

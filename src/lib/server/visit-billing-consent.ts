@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 
 import { createHash } from "node:crypto";
@@ -99,6 +100,7 @@ async function readBillingOffer(
 }
 
 export async function getVisitBillingOffer(payerUserId: string, agreementId: string) {
+  requireSandboxStripeStorage();
   return (await readBillingOffer(db, payerUserId, agreementId)).offer;
 }
 
@@ -107,6 +109,7 @@ export async function acceptVisitBillingOffer(
   agreementId: string,
   termsToken: string,
 ) {
+  requireSandboxStripeStorage();
   return db.$transaction(async (tx) => {
     const prepared = await readBillingOffer(tx, payerUserId, agreementId);
     // Completion also locks the visit before it reads the agreement. Take the
@@ -163,6 +166,7 @@ export async function saveVerifiedStripeTestCard(
   expected: { termsToken: string; acceptedAt: string },
   card: { customerId: string; paymentMethodId: string; setupIntentId: string; brand: string; last4: string },
 ) {
+  requireSandboxStripeStorage();
   return db.$transaction(async (tx) => {
     const prepared = await readBillingOffer(tx, payerUserId, agreementId);
     await tx.$queryRaw`

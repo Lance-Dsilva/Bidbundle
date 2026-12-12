@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { HoaWorkflowError } from "@/lib/server/hoa";
@@ -9,6 +10,7 @@ import { feeConfigFromTerms } from "@/lib/fee-on-top-amounts";
  * row that already exists (its amounts are frozen); they cannot start one.
  */
 export async function readEnrollmentAuthorization(tx: Prisma.TransactionClient, agreementId: string, payerUserId: string, unitId: string, { existingPayment = false } = {}) {
+  requireSandboxStripeStorage();
   const authorization = await tx.agreementBillingAuthorization.findUnique({ where: { agreementId_unitId: { agreementId, unitId } } });
   if (!authorization) return null;
   await tx.$queryRaw`SELECT "id" FROM "EnrollmentBillingConsent" WHERE "id"=${authorization.enrollmentConsentId} FOR SHARE`;

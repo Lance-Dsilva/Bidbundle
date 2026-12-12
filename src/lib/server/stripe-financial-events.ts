@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { recordReferralSourceReview } from "@/lib/server/referral-credits";
@@ -19,6 +20,7 @@ function client() {
 
 /** Reads processor state only. Never creates a refund, reversal, payment or enrollment. */
 export async function reconcileStripeFinancialEvent(eventId: string) {
+  requireSandboxStripeStorage();
   const event = await db.stripeTestEvent.findUniqueOrThrow({ where: { id: eventId } });
   if (event.processedAt) return;
   if (event.accountId || !FINANCIAL_EVENT_TYPES.includes(event.eventType)) throw invalid();

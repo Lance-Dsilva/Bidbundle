@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import { referralPaymentChargeHold } from "@/lib/server/referral-payment-evidence";
 import { reserveReferralCredit, recordReferralPaymentSuccess } from "@/lib/server/referral-credits";
 import { paymentCashCents } from "@/lib/referral-credit-amounts";
@@ -23,6 +24,7 @@ function client() {
 
 /** No Stripe call: lock and snapshot exactly one eligible completed visit. */
 export async function prepareStripeTestPayment(visitId: string) {
+  requireSandboxStripeStorage();
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "ServiceVisit" WHERE "id" = ${visitId} FOR UPDATE`;
     const existing = await tx.stripeTestPayment.findUnique({ where: { visitId } });
@@ -83,6 +85,7 @@ async function lockConsent(tx: Prisma.TransactionClient, key: { agreementId: str
 
 /** Create without confirmation, persist the intent identity, then confirm that same intent only. */
 export async function chargeStripeTestVisit(visitId: string) {
+  requireSandboxStripeStorage();
   const stripe = client();
   let payment = await prepareStripeTestPayment(visitId);
   if (payment.reconciliationHoldReason) throw new HoaWorkflowError("Payment requires financial reconciliation.", 409);

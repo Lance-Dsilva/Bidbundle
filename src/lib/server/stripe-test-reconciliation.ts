@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import { reconcileRecurringFinancialEvent } from "@/lib/server/recurring-financial-events";
 import { notifyStripeTestPaymentProblem } from "@/lib/server/stripe-test-payment-notifications";
 import "server-only";
@@ -10,6 +11,7 @@ import { finalizeFinitePaymentAnalytics } from "@/lib/server/product-analytics-p
 
 /** Authenticated job caller only. Inbox processing is retry-safe; event payloads are not trusted state. */
 export async function reconcileStripeTestPayments(limit = 3) {
+  requireSandboxStripeStorage();
   const result = { processed: 0, refreshed: 0, failed: 0 };
   const payments = process.env.STRIPE_TEST_PAYMENTS === "1";
   const connect = process.env.STRIPE_TEST_CONNECT === "1";

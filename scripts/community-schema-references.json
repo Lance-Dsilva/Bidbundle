@@ -15334,5 +15334,1155 @@
         }
       }
     }
+  },
+  {
+    "historySha256": "f058d4792369d44cd3fb461b09e7fc7c90a3ec52189ed2ffe017920706121801",
+    "schema": {
+      "format": "community-schema-v1",
+      "scopeSha256": "45e64202e6c84c19bb7434925c3e6a6e167e73b7ec2e3044c812e7727857f0c9",
+      "sha256": "1c4d4a9a99875737b20d1f5583bff027919504cfb5efe225a7305203f5e43f47",
+      "categories": {
+        "environment": {
+          "count": 4,
+          "sha256": "f596c7734bebaa4958ee02a6954cea36465585000689685a204d2c630b48f793",
+          "objects": [
+            {
+              "object": "character_type",
+              "sha256": "1b3d899e3e4d27545397d4042e9f45ceb2116d28eb0871a62339afbe0d0768d7"
+            },
+            {
+              "object": "collation",
+              "sha256": "073ab8b1cf153c56e2b1ed9ce5794bd682e14f1da135d10fd4d9e8125bd9c312"
+            },
+            {
+              "object": "encoding",
+              "sha256": "88b20444b29728a989517f47f7c5d3ba43684bf8c665cc82370239847907caa9"
+            },
+            {
+              "object": "server_major",
+              "sha256": "f3e5808b4a96c8c8aa8f3a60ea4fe9271afc44532399edab3fbfada5f3692d1d"
+            }
+          ]
+        },
+        "relations": {
+          "count": 6,
+          "sha256": "ae8e1cb516be121687180852418f8beb334d76d53e53c05dcf4fda219046d6aa",
+          "objects": [
+            {
+              "object": "AdminAuditLog",
+              "sha256": "6c1dbcd4adca41364390455bec1df9b3d26472aa37e50724d306e3158af4101f"
+            },
+            {
+              "object": "Community",
+              "sha256": "ecba992bebb8525a842bb00abf4cb0c12c535cbe6662e2718e36e2d2e0d10474"
+            },
+            {
+              "object": "CommunityMembership",
+              "sha256": "6637b729e42b549c73a5db4ee821ab400f4dceacc4e6dd787de90e74f20e981e"
+            },
+            {
+              "object": "CommunityStaffAssignment",
+              "sha256": "953bb33d4603e787ff67efeae857e37bf83be1e9b210aa74f5ecb23f0148b263"
+            },
+            {
+              "object": "ProviderCommunityApproval",
+              "sha256": "17aa9c7694b43e12a7250d3045ebcc99df0a66dbdb7f7aad82601c33a8527a0e"
+            },
+            {
+              "object": "ProviderProfile",
+              "sha256": "ee933bc8d34206f23c3474add2cc3782c169e3fc1a1d498e5bb13765353b95ce"
+            }
+          ]
+        },
+        "enums": {
+          "count": 109,
+          "sha256": "c609e703a626b2ef586502f10c2bf8b281a2b9e2b070b0caf195e45a14b9826d",
+          "objects": [
+            {
+              "object": "AdminAuditAction",
+              "sha256": "f10b1a6f916cc6500d5c5bb3c8adaed71fbe1179ca567f7ea1d514de550d0df2"
+            },
+            {
+              "object": "AdminAuditTargetType",
+              "sha256": "b12f9d3bba5cb640ce49479fe22bad07129fc6875762b4db5134907acbe7e5d3"
+            },
+            {
+              "object": "CommunityStaffRole",
+              "sha256": "61cacb4b10133914880d2c03e76bcc70513e68c1579d80206d30f292c204135f"
+            },
+            {
+              "object": "CommunityStatus",
+              "sha256": "bbbdf3000bc3e540fea0f422eba3a1cacb6d810f5cd5f85cfda3e516f657272c"
+            },
+            {
+              "object": "CommunityType",
+              "sha256": "facafc0ced4d15cbe6f619828688a6e5e25dbb466f2a38c8e2319ae1f2ba6891"
+            },
+            {
+              "object": "MembershipStatus",
+              "sha256": "782fad8d95530171f2e5360244c8846376ed400e744dad46143c7bf11adbfebb"
+            },
+            {
+              "object": "ProviderAccountStatus",
+              "sha256": "54f1f7369accadc12016643ae84960c0c2aeff811963b4b94b937adba2132bd0"
+            },
+            {
+              "object": "StaffAssignmentStatus",
+              "sha256": "77d49a1ff131df76c94e44a4edaf4324b2ec8a1aceea9669f96dc92470cdefcc"
+            },
+            {
+              "object": "UserRole",
+              "sha256": "c0bbce3e3dcb1cc72f555e4d1aa786c0d80a1f35ee403c5a606f9b7c527e1d47"
+            }
+          ]
+        },
+        "columns": {
+          "count": 90,
+          "sha256": "9bee9110fe32e9d9bba7866cffab56c3d4819650012187c038e3ba42cdf9fa99",
+          "objects": [
+            {
+              "object": "AdminAuditLog.action",
+              "sha256": "12584c9e46ca275897193271087f7ed2c70681ea6306e658efbfcd3e976e627e"
+            },
+            {
+              "object": "AdminAuditLog.actorUserId",
+              "sha256": "6c08dab0109c442f09703e761af5b936b1a5ab66ea3998d87a527c9c7f3d9d3a"
+            },
+            {
+              "object": "AdminAuditLog.communityId",
+              "sha256": "4654cf02e0f74f8fd55754a2f19ae72969ca414372cb1a767928bbecfb59d32a"
+            },
+            {
+              "object": "AdminAuditLog.createdAt",
+              "sha256": "e6e02cdd47b7c1d1f3194ea15282ffc75dbeefebf9d7a9d6b601cd552fa75ab0"
+            },
+            {
+              "object": "AdminAuditLog.id",
+              "sha256": "32ce212da09165f41549afa11e3218fea372f80287fe4bfdd58ddae7336b973c"
+            },
+            {
+              "object": "AdminAuditLog.metadata",
+              "sha256": "98867e1299e8ae5c989ce6e976cd112d67011f546dabcc1b9dd85b2def772335"
+            },
+            {
+              "object": "AdminAuditLog.providerUserId",
+              "sha256": "3b0984d5aac1a4e30a29f7cbb2285a7b8513dd381b813ed9e152f99c852940b4"
+            },
+            {
+              "object": "AdminAuditLog.targetId",
+              "sha256": "dc644c8cf627658cf87b59b9b685339ecd6a5c1876d0021ef14cb5e741d943ad"
+            },
+            {
+              "object": "AdminAuditLog.targetType",
+              "sha256": "99895ef3ee56ca00da58eddf88ef37e8b750d116c15b65fd157e58fa8fb09096"
+            },
+            {
+              "object": "Community.boundary",
+              "sha256": "135e926185c13130c63bfb7827f511a78a600e495e371d20ac3aa6792e00d3d9"
+            },
+            {
+              "object": "Community.centerLatitude",
+              "sha256": "3d41f8667520b76e2423fa4e81bacddc70027574dd478936e005d55e02dffd5e"
+            },
+            {
+              "object": "Community.centerLongitude",
+              "sha256": "5b4044d109e09eb699a1452929b6b5caa6bb496c6b2b65b5303cb3b6c4a0d886"
+            },
+            {
+              "object": "Community.createdAt",
+              "sha256": "d01dadb672c3afb13faf4fa0d17f87a7aaac77b17f2224973c52604260a5fbbc"
+            },
+            {
+              "object": "Community.hoaRevenueShareBps",
+              "sha256": "42e82e7d864bf11352c9563109e558c50101ee4d3eddba813f7f7d40de52bf63"
+            },
+            {
+              "object": "Community.id",
+              "sha256": "513721f0b196a6e752d756fab881f747d5c8582ed552c3e139b2f4632a62d8ed"
+            },
+            {
+              "object": "Community.name",
+              "sha256": "e074981a4fd9a557e0e3c9680e81f37179d868f2a04fc1ae6def765619464071"
+            },
+            {
+              "object": "Community.radiusMiles",
+              "sha256": "ed1cf5e4391238d300c3f5968b3663bd54722e7ab9f4f297f5d471e0795d73b2"
+            },
+            {
+              "object": "Community.status",
+              "sha256": "73a48e20d0476d28b37e1a06bb6494227945d94cfc804d6538aa6aba5db46cb9"
+            },
+            {
+              "object": "Community.stripeTestHoaAccountId",
+              "sha256": "a646d93cd1835dadb5e79febcb591f0884689f2760c3b2eb0d6aaf51c9605f00"
+            },
+            {
+              "object": "Community.stripeTestHoaPayoutStatus",
+              "sha256": "3f9a8e208c2f8a024cb965dc495f01838e24f1f4b8444faf1978fe8d444ec61b"
+            },
+            {
+              "object": "Community.type",
+              "sha256": "f4eb93fa1f40721c107f485cceaeff99361641d7fb5ef1be6685dcebae9a6cdc"
+            },
+            {
+              "object": "Community.updatedAt",
+              "sha256": "43d04ac0cdf229e88d3fea88c7699e805a53bdf9975e73c5791c85ce29c983bf"
+            },
+            {
+              "object": "CommunityMembership.communityId",
+              "sha256": "b2c0fcf3a1d8ef4de3c84fab0d43645efb457d6dd8616c2abf53981412ecda9a"
+            },
+            {
+              "object": "CommunityMembership.createdAt",
+              "sha256": "5e0ea0c5c496d1f5a6c2a1c307d15f5249e67da7d3358307da4d2f6a51b55922"
+            },
+            {
+              "object": "CommunityMembership.id",
+              "sha256": "06efec7d9e740cbfe4a213b7d94739172ad5fc1bcd7c73c83b46b85efeb281c3"
+            },
+            {
+              "object": "CommunityMembership.isAdminOverride",
+              "sha256": "f90f9a75e8100f16bf2215e62f4359334c8604a8f01c1055e8b60a86dc586204"
+            },
+            {
+              "object": "CommunityMembership.isPrimary",
+              "sha256": "7cb2e7d2f3ee87ebdac4041164a09aa3ee6229e8b0794ef5cc4327a10458cee8"
+            },
+            {
+              "object": "CommunityMembership.joinedAt",
+              "sha256": "1dea85822c26fdc921a6ad139872383fc73cbbc208074a0a5e48538f790dc803"
+            },
+            {
+              "object": "CommunityMembership.neighborhoodSlot",
+              "sha256": "49893dbf4f6ae3f4b6d31302386c198f07dacb226656c1f2b769dc101be38580"
+            },
+            {
+              "object": "CommunityMembership.status",
+              "sha256": "5dfb62c6d7294e58fe621ebc9bcec67333d5d6afb11bd08a4f45bc99bfc2d904"
+            },
+            {
+              "object": "CommunityMembership.unitId",
+              "sha256": "e0effce802b4bf85113a26214bf0f6d2d61a14c9ed2917086056a70a89c0295f"
+            },
+            {
+              "object": "CommunityMembership.updatedAt",
+              "sha256": "f35c7d90b18d3eaa1298c4437114275461355b94a728f6e42961eb80cf3c79df"
+            },
+            {
+              "object": "CommunityMembership.userId",
+              "sha256": "2bc73ad676adc4ac52bd0f444c863c51eccfc4e58723541f62a2b62f50ba2d84"
+            },
+            {
+              "object": "CommunityStaffAssignment.assignedAt",
+              "sha256": "094eca6dc9e6c0f211e5416566a73bde0be8106cb8853bc5cb04384cd8ef35bb"
+            },
+            {
+              "object": "CommunityStaffAssignment.assignedByUserId",
+              "sha256": "2b9adf614481fcb20d43dc0f65482a1328fdc0de6511488b00efeac7e1f8e319"
+            },
+            {
+              "object": "CommunityStaffAssignment.communityId",
+              "sha256": "cefd3da9cfd430d02111c092a07128d7f533f174fde233f7289cb6d231f16acb"
+            },
+            {
+              "object": "CommunityStaffAssignment.id",
+              "sha256": "71cb9d7a4cc0251cb98f7debbda4e753de8e1b9a1409b98320a46e637444d137"
+            },
+            {
+              "object": "CommunityStaffAssignment.revokedAt",
+              "sha256": "748527eec817a0c97f42435f480689bbaac64ab97e67ae3dd2772a5cf5ea06c6"
+            },
+            {
+              "object": "CommunityStaffAssignment.revokedByUserId",
+              "sha256": "3335ef3f843562ba9fe1e5b576014cca76d4e7fb7d0c9975642365e0cc841fdb"
+            },
+            {
+              "object": "CommunityStaffAssignment.role",
+              "sha256": "97335c127f9837b0bc52fd53223d89516d4e3e5bb180e59524404b4b7dced306"
+            },
+            {
+              "object": "CommunityStaffAssignment.status",
+              "sha256": "955d73b268d792784633094f7cf6a288f163355daf54a2077844dee662097d4c"
+            },
+            {
+              "object": "CommunityStaffAssignment.userId",
+              "sha256": "4cf432d816fb6166a9dc536f286c88dfc55521985261ab87ce8516a56f074d3d"
+            },
+            {
+              "object": "ProviderCommunityApproval.communityId",
+              "sha256": "1b4916869ae0be29b8224353569e0c8d4ddc6a41e55af464352dbe4d935c42cc"
+            },
+            {
+              "object": "ProviderCommunityApproval.createdAt",
+              "sha256": "9b1c489efd9723f8904b7de4ac1330b2d2465d3c93d451b968d50737cff65303"
+            },
+            {
+              "object": "ProviderCommunityApproval.createdByUserId",
+              "sha256": "af2c4b3673c501cfae215bc05f420aa4913225624a946ee76605bf79f726b370"
+            },
+            {
+              "object": "ProviderCommunityApproval.id",
+              "sha256": "8dad386f78f7babd464f3f94ab4354cb554b3f557e05bfdf265630a4f9dcada5"
+            },
+            {
+              "object": "ProviderCommunityApproval.providerUserId",
+              "sha256": "60943890dfa5c062df6990cf7c6219d027099c02edc706b3cc352c8d3fc767b1"
+            },
+            {
+              "object": "ProviderProfile.accountStatus",
+              "sha256": "565f8d468ab4d38d1b0e6f198e4b6029a9a30d97eb50c2af5534f31f520ee230"
+            },
+            {
+              "object": "ProviderProfile.accountStatusNote",
+              "sha256": "814a738f3000f06d1431b38655da4af3384ae8db9101cebbdfc3207c321faced"
+            },
+            {
+              "object": "ProviderProfile.accountStatusUpdatedAt",
+              "sha256": "1eefca411f74ab6bff9efa1e8bd16b789ffdfac8258ef2520dfba061f77cfb9b"
+            },
+            {
+              "object": "ProviderProfile.accountStatusUpdatedByUserId",
+              "sha256": "8fc576c0766ed883483961c822ebc2be3225001528ddc3db3089a9405da2f1c9"
+            },
+            {
+              "object": "ProviderProfile.bio",
+              "sha256": "40ca4c3cf42e1be38b1c00c9c18dded73b871636b04617a1bcf1053322e26a01"
+            },
+            {
+              "object": "ProviderProfile.businessStartedYear",
+              "sha256": "504b3f464035cc02801a89fddc0beead86f264de2d0405fc0ca16db6de6dcef6"
+            },
+            {
+              "object": "ProviderProfile.companyName",
+              "sha256": "1e63703154a522e5b192133bf7558aaa22b2d928f98277a6a0c67f7d7e36e652"
+            },
+            {
+              "object": "ProviderProfile.createdAt",
+              "sha256": "04efc6435c63fa935ffa896d5351a6715a4e4eaf6f25cb894d7e35259e929716"
+            },
+            {
+              "object": "ProviderProfile.id",
+              "sha256": "39bc995ceb63f7b34aa10e1df177f20e1a8e167a73bf6a464e42fdbd6ab0ccd4"
+            },
+            {
+              "object": "ProviderProfile.insuranceAdditionalInsured",
+              "sha256": "640ca43528617b321fc9d53d2ad1a61e5c114f2bc6a6d461f3e81ed5ba2895d4"
+            },
+            {
+              "object": "ProviderProfile.insuranceCoverageCents",
+              "sha256": "724ee03df8d9e5f30ec05541ab905028df8b907a480fca0e2d383761118e31b1"
+            },
+            {
+              "object": "ProviderProfile.insuranceDocumentId",
+              "sha256": "5789202cb53ea83519964211739b057c18cebfe03f5fdc4d903c41b32e232855"
+            },
+            {
+              "object": "ProviderProfile.insuranceExpiresAt",
+              "sha256": "699743eb1d87b1f9a12dcdbae1e3e634d6bc703c034be93d333ab8873c2bd2a0"
+            },
+            {
+              "object": "ProviderProfile.insurancePolicyNumber",
+              "sha256": "c63f58814006087d719aac05d80d90b1bd36cc44aad05b7551be086ce64b20dd"
+            },
+            {
+              "object": "ProviderProfile.insuranceProvider",
+              "sha256": "416f295fb8fa6f1746a02e2b6f1f2a5d26ce09ed022da5503619479ba659f621"
+            },
+            {
+              "object": "ProviderProfile.insuranceVerifiedAt",
+              "sha256": "46e69c45a056b2b8ccfc96c7ab77fa2a139abb755d06e3eae7f7e03160960170"
+            },
+            {
+              "object": "ProviderProfile.insuranceVerifiedByUserId",
+              "sha256": "e6baea0df5d0e183a8b555766489d1ce25cfc2d5cd29d67020a5f5421014b48e"
+            },
+            {
+              "object": "ProviderProfile.insuranceVerifiedDocumentChecksum",
+              "sha256": "5e7ea34533bee42554d4f83489486b04e5ab16919e41a5b36de1baf8c30edb72"
+            },
+            {
+              "object": "ProviderProfile.licenseDocumentId",
+              "sha256": "2bdc029d06aeb1f162e5f5b79dfd0222c4ee0e54d60c374022ea1467e2030965"
+            },
+            {
+              "object": "ProviderProfile.licenseExpiresAt",
+              "sha256": "340579d0bb32e163fa1b5925a86ab2abf5118b45aa0a103a11567004cac1edd1"
+            },
+            {
+              "object": "ProviderProfile.licenseNumber",
+              "sha256": "87bd24a45c6abaeb6f80c970afebf3382fc810319fda160c537a32f8946d994a"
+            },
+            {
+              "object": "ProviderProfile.licenseState",
+              "sha256": "ce15c8e09c5b5929bc1d7186bbdd5d27f265774c5107c498b7f8f157e2f7b665"
+            },
+            {
+              "object": "ProviderProfile.licenseVerifiedAt",
+              "sha256": "7e9278e660a47b25c599f8ab8fbb0e508df43021bbd54b3d688fa86e7f9a58a6"
+            },
+            {
+              "object": "ProviderProfile.licenseVerifiedByUserId",
+              "sha256": "3710319f29acbb93786bedce1f37ba47ff6b7f911af1e52ef401d3b3afd0df1a"
+            },
+            {
+              "object": "ProviderProfile.licenseVerifiedDocumentChecksum",
+              "sha256": "d106527478ce66e5cde6eb86e2de5d11adfebaa105f35d67a8ec34f58f8d25d1"
+            },
+            {
+              "object": "ProviderProfile.notifyMessages",
+              "sha256": "7ef64be701c01065fd8230edfe5665c69631a1b9ad7d267b9640e0867539b730"
+            },
+            {
+              "object": "ProviderProfile.notifyNewJobs",
+              "sha256": "50fcaa98653946117cac835568a98ca1932bc9373e179c4972fbab3eb2f7582f"
+            },
+            {
+              "object": "ProviderProfile.notifyPayouts",
+              "sha256": "d527b5989efdbf2c91dd51f5753dc45ec03d3a62489a8e2336102d3420a5a7d1"
+            },
+            {
+              "object": "ProviderProfile.payoutLast4",
+              "sha256": "b4d40b3afbcc9e5340998793e661de9a9d9ba689bcd6120abda419eff7cbe69f"
+            },
+            {
+              "object": "ProviderProfile.payoutProvider",
+              "sha256": "dfbc9ec334e86d66cdeb3dd204e349f7df1461699590b5119bd02c7352a9b8a7"
+            },
+            {
+              "object": "ProviderProfile.payoutStatus",
+              "sha256": "4a114be375de6935e70caefe98554cdbe062962081a9b4478895765254bca305"
+            },
+            {
+              "object": "ProviderProfile.payoutUpdatedAt",
+              "sha256": "47ab3b729ea07cc4b1dcaa29df68e487bf94501c7534adac5b17dc1811422bc0"
+            },
+            {
+              "object": "ProviderProfile.serviceRadiusMi",
+              "sha256": "d9985017ba3dd2a14737dc9c006a3caa940f8d1c8ced3ac27ae8201aa95112e0"
+            },
+            {
+              "object": "ProviderProfile.stripeLiveAccountId",
+              "sha256": "6228758d2cb1e968497bf53949c5ed2d7d5914641224867e85a16916e96026b7"
+            },
+            {
+              "object": "ProviderProfile.stripeLivePayoutStatus",
+              "sha256": "7a0a206f08d4e415ce5f40683ed4fe82df190af565c7633d8e0f0cf4391d7143"
+            },
+            {
+              "object": "ProviderProfile.stripeTestAccountId",
+              "sha256": "f62cb9038a6aa7c26d103922a194d263ed383908381c1a38df844ee6482975f6"
+            },
+            {
+              "object": "ProviderProfile.stripeTestPayoutStatus",
+              "sha256": "c4c36935d2cccd6374bcfc27de770570c3db55dc7cda3e6815201eb130540879"
+            },
+            {
+              "object": "ProviderProfile.trades",
+              "sha256": "600fff60f630e255511f1b8073bed32f04f454e83932db5ce8a1a1736a30d4c0"
+            },
+            {
+              "object": "ProviderProfile.updatedAt",
+              "sha256": "6ffce375bf0cd5210c15d2fb0914f021a087f9cf749ecd4596430996b0aae117"
+            },
+            {
+              "object": "ProviderProfile.userId",
+              "sha256": "f251656fd542d633fac68d575fa0b9edb1a758899df16b6c0887c7c252f92005"
+            },
+            {
+              "object": "ProviderProfile.workingDays",
+              "sha256": "e0b865e022ad575863d5702aab186d7104656cffc0bcec41d6498acc93e20a8b"
+            },
+            {
+              "object": "ProviderProfile.workingHoursEnd",
+              "sha256": "6f83732a53e3b02c760bfbb0c8684f3ca8aa7a0c3e0b9f8db95cc576c90736ef"
+            },
+            {
+              "object": "ProviderProfile.workingHoursStart",
+              "sha256": "bfd6dbc99bb0abc6ff895f38457d2f62fc0ad68bca055bd7bb3206bed22d468f"
+            }
+          ]
+        },
+        "constraints": {
+          "count": 27,
+          "sha256": "005dc7acf0dec737748022a709d5b3071b2aece96608b0f0c20ee54ab164219e",
+          "objects": [
+            {
+              "object": "AdminAuditLog.AdminAuditLog_actorUserId_fkey",
+              "sha256": "b4d0f32a66118a383698d0ff079b071da9ad0aae94147d48efe49c539f7eecc2"
+            },
+            {
+              "object": "AdminAuditLog.AdminAuditLog_communityId_fkey",
+              "sha256": "beb06620e19e5915756261be5f1039488b5afa24cbe2c319247e286acd102bed"
+            },
+            {
+              "object": "AdminAuditLog.AdminAuditLog_pkey",
+              "sha256": "2387f771c711c13d33d14e1a1c238c51e0f38e18a69e8b9c19e3444dedb94d6f"
+            },
+            {
+              "object": "Community.Community_center_bounds_check",
+              "sha256": "223a92b9e20cb7ff111c9501c74f17e25a7790c26162c660f78c83b7caff9ac5"
+            },
+            {
+              "object": "Community.Community_hoaRevenueShareBps_check",
+              "sha256": "208e9cf9bb10e66dad83fdb60bec81334d28ea7d39131686286eb3bb949cb5cc"
+            },
+            {
+              "object": "Community.Community_neighborhood_geometry_check",
+              "sha256": "b074d5ac318a9da75320e69a2bef8ac675181d62706a8c9778f1006a257ef7ed"
+            },
+            {
+              "object": "Community.Community_pkey",
+              "sha256": "9a330b15e720935dcdc8c79a2258599c0c798a5a6977bbce83577719a03eea68"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_communityId_fkey",
+              "sha256": "bf427aa5889c7157a464b2c69e7ac38ea273449b6a1bb4f813a3236fd23c7b20"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_neighborhood_slot_bounds",
+              "sha256": "6dd3ab6ffb4bdc433389802ed1f0d95bb7b2a764d61447514cdc5d10a332919f"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_pkey",
+              "sha256": "f4b29ccc6f767d4ae4f095ff28856bffd8ea68baaec16bbdc08194ebafc0f47f"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_unitId_fkey",
+              "sha256": "220957db9369bd35bc1740403cf9d77896494d1c71648041825eb8295b9265c1"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_userId_fkey",
+              "sha256": "cbcf630a8a211a56eda7cdb70290b2ccb226f462ec3ce92200f53b807f376055"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_assignedByUserId_fkey",
+              "sha256": "58f6cbbcf61280a5aeb8b9e48b26f062c62697fb443888f1482abbe308006167"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_communityId_fkey",
+              "sha256": "e76ba3487aa97c38df884c63b358ac3f51abe863592cb537cad8ebe0da008e49"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_pkey",
+              "sha256": "c7677cb81df3eda73b3c65b77fd64a08f194a1dda10118de2e814cdaaebaf304"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_revoked_at_check",
+              "sha256": "8662ebbfb4901c11659f0ca7b2dc8c607d7809abc0112c28d228c3966a2f312e"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_userId_fkey",
+              "sha256": "e79415f4d0e179ce7839d9ba2dd73dc5e039749edc3f222018432edba3291a98"
+            },
+            {
+              "object": "ProviderCommunityApproval.ProviderCommunityApproval_communityId_fkey",
+              "sha256": "f4118ba2d072a3d7d269a316eaebfe3ad73bdc5070fb009f145b89618091372c"
+            },
+            {
+              "object": "ProviderCommunityApproval.ProviderCommunityApproval_pkey",
+              "sha256": "6ac6286f574e9e59616e2f3eac873b3a0716723328fb2ea34f35d25f19929a1e"
+            },
+            {
+              "object": "ProviderCommunityApproval.ProviderCommunityApproval_providerUserId_fkey",
+              "sha256": "9f7d1727bcb92326cd113c9e6a41bf9876abd2e3198cee8dc7312ef8134a7c51"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_business_started_year",
+              "sha256": "e61cea317e874c5390699e7476bd244c7a3668ae1834dc2f9c2fcfafe2d116e3"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_insuranceDocumentId_fkey",
+              "sha256": "874b764ab1fdb97952b9a55ca77d3f63234e2f11836ce2b324e2fb89d13879fd"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_insurance_coverage_nonnegative",
+              "sha256": "f722f81b8e4fb6fb1ce420d09d07a7ae4b2f939967fb3ab1f84e835a5ba4b9be"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_licenseDocumentId_fkey",
+              "sha256": "8edcc22edbb6ed13a3c395d863ddd5d5f193367d2d9a560a5aa59eeb02cc9ab0"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_pkey",
+              "sha256": "feef363666a8c22f363b2d5dc8f8aff09559d617933c167ba805d11c9d9dc809"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_stripeTestPayoutStatus_check",
+              "sha256": "a35bfaee86c53ee465e1b768f693e7234822b97a498b5fcce67ed0f058a1e342"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_userId_fkey",
+              "sha256": "8cd27db0814f6a14abd05d4881ee87c7d9b47a75dcf4fa69c383c22690350db9"
+            }
+          ]
+        },
+        "indexes": {
+          "count": 33,
+          "sha256": "d4ec6c3033e6bfec6b3cdd3868f7bb5ede73e7d60c78e91b353562f2e74c65b5",
+          "objects": [
+            {
+              "object": "AdminAuditLog.AdminAuditLog_actorUserId_createdAt_idx",
+              "sha256": "fe0296c225c0d99c5a1b93d58a7d480d4c88d70d8b262f2f096156ef2404b738"
+            },
+            {
+              "object": "AdminAuditLog.AdminAuditLog_communityId_createdAt_idx",
+              "sha256": "d2255d24cd92609bdf810cbdea8a661115078286e1f911643818b5f801d10f77"
+            },
+            {
+              "object": "AdminAuditLog.AdminAuditLog_createdAt_idx",
+              "sha256": "e33a5816abb3ab6f6370259e7422fc1292958f65663746560ef2fa025b81e657"
+            },
+            {
+              "object": "AdminAuditLog.AdminAuditLog_pkey",
+              "sha256": "ac5800c793ef594781030f58861145912a9abcb327056352b4e3a8e387e453b0"
+            },
+            {
+              "object": "AdminAuditLog.AdminAuditLog_providerUserId_createdAt_idx",
+              "sha256": "18b3f67f0a54813b7e3743d5d5d5de4944160fc4d538ff17186d2cab14ecc189"
+            },
+            {
+              "object": "Community.Community_pkey",
+              "sha256": "6ac54e75d3d73903990e1d916f427bfc40fe16dd9cae8827dabd5239c3450329"
+            },
+            {
+              "object": "Community.Community_status_name_idx",
+              "sha256": "ab297ec243b9024d1309ce29208297b8983ea315cd26a6a05350146c322f49c1"
+            },
+            {
+              "object": "Community.Community_stripeTestHoaAccountId_key",
+              "sha256": "e8e192a41c4fe088742da7f137856ed05c8a2b03a501237142d4ee1122d8dd81"
+            },
+            {
+              "object": "Community.Community_type_status_idx",
+              "sha256": "b9eed786a64c2f241437e750a656b1dbc7b1c511dee593f251b2735eb1e9484b"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_communityId_status_idx",
+              "sha256": "2f1d7411060ff1bdbea27327144b0b184375d815e6572bad5e4900070ac0ed7e"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_communityId_userId_key",
+              "sha256": "6f5d63299f4c3d66c9bcc2fbc0c1334f6fcda7d530a323b2939ca044feca87b2"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_current_neighborhood_slot_key",
+              "sha256": "f19472d81dbb36ad472d2ec7f52a761fbce6f32023b54203cad38a010ebb0272"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_one_active_per_unit",
+              "sha256": "02974135bb92f9b73f775e6f7ea6de8a857c2656ef2460f9d6b07eb1b577d472"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_one_current_automatic_neighborhood_key",
+              "sha256": "f5577295f53da320823e02ec9f4a89dcdaeb0f342345fd4b52cfdcf0e965a74f"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_pkey",
+              "sha256": "d90ef2e81c6a73ffebdfc4a022921a0047167f807bbb557f32cea9cc4ff8657b"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_unitId_status_idx",
+              "sha256": "cdb21422fbe50cd788cffdd05b550884d198f8685b7f88e6fe23eaf34eaafe81"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_userId_status_idx",
+              "sha256": "e468ab1fe1078814753e693d37fea5ad832dd04e9206239627717367d65d1a7f"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_active_role_key",
+              "sha256": "1d37c6f066d54203bd790ad6c94223f63837e260c0022391934347f2fd6e3b3d"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_communityId_status_idx",
+              "sha256": "072deae8c5294c106eabf64f798dcacad672ed221b9986894da426755856235d"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_one_active_hoa_manager",
+              "sha256": "322d50eff7472a16404bb5468fe7ee875f0c4598d6d64ebd4fe0c5e1c87d576e"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_one_active_neighborhood_manager",
+              "sha256": "d37fd0b9111286a4a77255b2f9ff295fa83014d12b0b3dc99bc2d5d8398c4d23"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_pkey",
+              "sha256": "16d95ad7fd8898f13d8bc113883d214f69282c7053e9b14ccc4ece1c9d7351bd"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_userId_status_idx",
+              "sha256": "e9f0a34144b4de47eb5e485101c6e0036683400eaf06235e13901d4181efb82c"
+            },
+            {
+              "object": "ProviderCommunityApproval.ProviderCommunityApproval_communityId_providerUserId_key",
+              "sha256": "e35c26f38c0215d7fce45932a27607202b67cf3555095dd1c7bb1261048f2a49"
+            },
+            {
+              "object": "ProviderCommunityApproval.ProviderCommunityApproval_pkey",
+              "sha256": "5860763e839c31934e3c7a922892e7e20023612e27ce46b19137de155b0a6138"
+            },
+            {
+              "object": "ProviderCommunityApproval.ProviderCommunityApproval_providerUserId_idx",
+              "sha256": "6acbc72e18ee614a2ca3f06bcec567fca52276ad8294dd386b5daf00390049fc"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_accountStatus_idx",
+              "sha256": "bf7b387aaf5293b2db27575c3ece77fe162b2132e9efba2c5e5ff6128c599968"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_insuranceDocumentId_key",
+              "sha256": "1e1b9682586034d158af7b8b3bd361d28bcbfa60712d9118bf84869c628128f5"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_licenseDocumentId_key",
+              "sha256": "e9156c71a4c9cc64c66bf25d570fffa22f5131c5be56f8498d3e62290ffe9426"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_pkey",
+              "sha256": "4cdc59831114b5e88af025035f55432f17d3b8bdb949cedab434eeb6423cbdf3"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_stripeLiveAccountId_key",
+              "sha256": "3b83ec8cfaf77022c6c7340644121ec4eee03a38fd4258dd1365d8ef68e33e07"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_stripeTestAccountId_key",
+              "sha256": "ce77b58276f8bc79dc6ff5660b4ef1deb57a7bd12878baf2bdd477e3331c8a33"
+            },
+            {
+              "object": "ProviderProfile.ProviderProfile_userId_key",
+              "sha256": "00dd98e8f70bd3e396ceefdcf39d6c9ceb7aa68fad17cf511664eeeb09871126"
+            }
+          ]
+        },
+        "triggers": {
+          "count": 107,
+          "sha256": "fcf449c2b97e58260d76bec31aaeba066a4e3faac23af8fd364214f52ff61b2f",
+          "objects": [
+            {
+              "object": "AdminAuditLog.AdminAuditLog_append_only",
+              "sha256": "f49f4b730e74b91fbb8ea0386b14c826f3133a5d54e4dd205c09f823304ea31d"
+            },
+            {
+              "object": "AdminAuditLog.AdminAuditLog_no_truncate",
+              "sha256": "96a17b9006d643055af567a8c39716e6cb29c7ed56f1cc6f638654025a2012c3"
+            },
+            {
+              "object": "AdminAuditLog.internal.AdminAuditLog_actorUserId_fkey.RI_FKey_check_ins.5",
+              "sha256": "60901daf3a5c93f9b3b8b3392d274da6e2317dab54f65a51dedb3c0c94fc9913"
+            },
+            {
+              "object": "AdminAuditLog.internal.AdminAuditLog_actorUserId_fkey.RI_FKey_check_upd.17",
+              "sha256": "e9f42d5dcac4a1c1788aec321e29d389eb0e1de07538bc69af81a1449531a9a7"
+            },
+            {
+              "object": "AdminAuditLog.internal.AdminAuditLog_communityId_fkey.RI_FKey_check_ins.5",
+              "sha256": "8fe4a1f950ac0b49065fe67a1254a88548ddb5bb9215111fb907fb792d710355"
+            },
+            {
+              "object": "AdminAuditLog.internal.AdminAuditLog_communityId_fkey.RI_FKey_check_upd.17",
+              "sha256": "90e7a75d7512618a95c501fda0957a536aba2bc8f9fe9773206e971d6bb75be2"
+            },
+            {
+              "object": "Community.internal.AdminAuditLog_communityId_fkey.RI_FKey_cascade_upd.17",
+              "sha256": "efff23e95875ed398cd6f8ba9ea3d0530bfffd098ed90fbbbf50cb949ac681c2"
+            },
+            {
+              "object": "Community.internal.AdminAuditLog_communityId_fkey.RI_FKey_setnull_del.9",
+              "sha256": "8f39851863ffb82622edc672fa82d8498433800f54bad9265ef835e87ce3eb6a"
+            },
+            {
+              "object": "Community.internal.AmenityBooking_communityId_fkey.RI_FKey_cascade_del.9",
+              "sha256": "6ea8569a411a8b97c6dfd0f0a38a82145b188b19b4e7b463ca685b5b2c52a9af"
+            },
+            {
+              "object": "Community.internal.AmenityBooking_communityId_fkey.RI_FKey_cascade_upd.17",
+              "sha256": "ca54a168a2c3aba179fc0149431cb3026bd184aa2169cb8de9e1dafc2e58ed89"
+            },
+            {
+              "object": "Community.internal.AmenityIssue_communityId_fkey.RI_FKey_cascade_del.9",
+              "sha256": "b9d3555a105e81114d9af38c4cfa87039a7b1b4f1735b9400594415d1acfa316"
+            },
+            {
+              "object": "Community.internal.AmenityIssue_communityId_fkey.RI_FKey_cascade_upd.17",
+              "sha256": "f857ad9bd658f454fc5dc3057f9676624f620b1c22198886e946c67c78435fdc"
+            },
+            {
+              "object": "Community.internal.AmenityReview_communityId_fkey.RI_FKey_cascade_del.9",
+              "sha256": "5280a880f9d7bcbe86371b7033e05cee7a6134ac5cf4f40c90dde703070a5af8"
+            },
+            {
+              "object": "Community.internal.AmenityReview_communityId_fkey.RI_FKey_cascade_upd.17",
+              "sha256": "5a8122c039cfcf88e73503e5c4c7b1706ae4ea9380c5206a1d9bded96b638feb"
+            },
+            {
+              "object": "Community.internal.Amenity_communityId_fkey.RI_FKey_cascade_del.9",
+              "sha256": "d7202187efb8449c0abb8f88a26f3edb2d7796d8ef32f6137a15f41a307968d1"
+            },
+            {
+              "object": "Community.internal.Amenity_communityId_fkey.RI_FKey_cascade_upd.17",
+              "sha256": "7789e019d2d835411f88b0d58762c0349d7c5cafbaa33708a44e307ca7def647"
+            },
+            {
+              "object": "Community.internal.BoardAuditEvent_communityId_fkey.RI_FKey_cascade_upd.1",
+              "sha256": "49e0f87bb19d81cb2fa846590a8618657227c0d164aeb47637736abd99ac0217"
+            },
+            {
+              "object": "Community.internal.BoardAuditEvent_communityId_fkey.RI_FKey_restrict_del.",
+              "sha256": "9b583db15ef08fdcc6461ee0bfebf15fe59a71b6340d1a205e76cb9d9d76651a"
+            },
+            {
+              "object": "Community.internal.BoardReviewRound_communityId_fkey.RI_FKey_cascade_upd.",
+              "sha256": "ac1f7eb5bac5b7a7bd98bd982a72c05c79963670cab5375947c1bcb7de5b0ff8"
+            },
+            {
+              "object": "Community.internal.BoardReviewRound_communityId_fkey.RI_FKey_restrict_del",
+              "sha256": "6ec2f3a6bae2443c6f3fda3bc317045f504b5d1a530503a4cad9a252713ad053"
+            },
+            {
+              "object": "Community.internal.CommunityAddressRequest_communityId_fkey.RI_FKey_casca",
+              "sha256": "1f31f02933ea56456136d9af7f608e1a76f02c3ed37dc18a65491d5f1a3f0b5f"
+            },
+            {
+              "object": "Community.internal.CommunityBoardMember_communityId_fkey.RI_FKey_cascade_",
+              "sha256": "97c94558b56127777e11a18698f11e1fd6a4edf3a49de4229f321ab4de7e866a"
+            },
+            {
+              "object": "Community.internal.CommunityBoardMember_communityId_fkey.RI_FKey_restrict",
+              "sha256": "0643d846b72c9ccc6b5a16b3ec150c2121178996996169c87e5486d1aabeaf3d"
+            },
+            {
+              "object": "Community.internal.CommunityBoardPolicy_communityId_fkey.RI_FKey_cascade_",
+              "sha256": "af6a180a1469d2802a078a6c6e5bad62c66cc5df1686fa6c57064a2321b1f24d"
+            },
+            {
+              "object": "Community.internal.CommunityBoardPolicy_communityId_fkey.RI_FKey_restrict",
+              "sha256": "275714f724e30f5c29448be0ec0e4aa80abd719b3dd8c3fb34624bf2cc87b3af"
+            },
+            {
+              "object": "Community.internal.CommunityInvitation_communityId_fkey.RI_FKey_cascade_d",
+              "sha256": "399bee8efddb61f396bcd0856be2f280e0960d74ffb82cbd4555925f05ed0a74"
+            },
+            {
+              "object": "Community.internal.CommunityInvitation_communityId_fkey.RI_FKey_cascade_u",
+              "sha256": "ee056db1ab616d81e4b66bf81032418fe2e2b56fe1682e9b7c0a79c9e8b4ff71"
+            },
+            {
+              "object": "Community.internal.CommunityMembership_communityId_fkey.RI_FKey_cascade_d",
+              "sha256": "80a26bf2f692b700a20ee100349c00ca3c2ead53946d5390b5a793015039fc62"
+            },
+            {
+              "object": "Community.internal.CommunityMembership_communityId_fkey.RI_FKey_cascade_u",
+              "sha256": "1f2b756b563a2114ab53267cf7d15d3b9a64ad3e626b4eaf7ca681dad4f62907"
+            },
+            {
+              "object": "Community.internal.CommunityPublicShare_communityId_fkey.RI_FKey_cascade_",
+              "sha256": "fae488293c091c0746f4740203188b72e952bd3ffcb41656243dada1b9b1a655"
+            },
+            {
+              "object": "Community.internal.CommunityStaffAssignment_communityId_fkey.RI_FKey_casc",
+              "sha256": "90fd0cb458899d6664ad4433d9563f7bd6c36e796300da37157e05680c73aa36"
+            },
+            {
+              "object": "Community.internal.CommunityUnit_communityId_fkey.RI_FKey_cascade_del.9",
+              "sha256": "6dffcec346cc4bbbfb6c5e833ff26b008d4ecf7d0cad1f364b81529c1ea70001"
+            },
+            {
+              "object": "Community.internal.CommunityUnit_communityId_fkey.RI_FKey_cascade_upd.17",
+              "sha256": "310b5f56551017b02e5f9d4174da5ed4d6ee5f45aee9f0b19f8310dcb5def2f5"
+            },
+            {
+              "object": "Community.internal.HoaProfile_communityId_fkey.RI_FKey_cascade_del.9",
+              "sha256": "40e5161c811bee2518eb0dbea998024b1a838ae71aa9390eae55cea39f7efa4a"
+            },
+            {
+              "object": "Community.internal.HoaProfile_communityId_fkey.RI_FKey_cascade_upd.17",
+              "sha256": "9e77ac7936f3190510cd477d3570ad776078ca3810649ff132371e8ef2ea9437"
+            },
+            {
+              "object": "Community.internal.HoaServiceRequest_communityId_fkey.RI_FKey_cascade_del",
+              "sha256": "2c197a82dc146a737a153f8ced7a6e911dde0355c169ad468283a1b20ddae805"
+            },
+            {
+              "object": "Community.internal.HoaServiceRequest_communityId_fkey.RI_FKey_cascade_upd",
+              "sha256": "05d67be54cd9646b20e28a48f8427b49ac06060f3ff65455b7086ce8a3680e89"
+            },
+            {
+              "object": "Community.internal.HoaShareEntry_communityId_fkey.RI_FKey_noaction_upd.17",
+              "sha256": "1d91eb5d83e273f990de0a398d258a93b945d71e0613c21a5e377173460f6290"
+            },
+            {
+              "object": "Community.internal.HoaShareEntry_communityId_fkey.RI_FKey_restrict_del.9",
+              "sha256": "93f385d21fecebff56b9e4936571f0d9d0f7fec5022d7eb65e496517cc0cf4fd"
+            },
+            {
+              "object": "Community.internal.HoaSharePayout_communityId_fkey.RI_FKey_noaction_upd.1",
+              "sha256": "3ffa97d56e370b07caab9cd1d9c2a65e18ecdc1e42e1a6231e1e3003d60760bb"
+            },
+            {
+              "object": "Community.internal.HoaSharePayout_communityId_fkey.RI_FKey_restrict_del.9",
+              "sha256": "320b3eebf4927323681989aff2ac3359e9033fa3e675b2e92b02bb48c52f4d7f"
+            },
+            {
+              "object": "Community.internal.HoaShareStatement_communityId_fkey.RI_FKey_noaction_up",
+              "sha256": "062b83eca8215ab979a4457bed3aacab68e64b87461bac3ae1550d32267398dc"
+            },
+            {
+              "object": "Community.internal.HoaShareStatement_communityId_fkey.RI_FKey_restrict_de",
+              "sha256": "c1691e66ea685fc902b0ffd3092ae3d818059043fa19ea0778bd3e71a2970c74"
+            },
+            {
+              "object": "Community.internal.HoaSurvey_communityId_fkey.RI_FKey_cascade_del.9",
+              "sha256": "70581dd94883644591466f51fd8ecb3f44e0499f570190965ffdc8cd74a7eb24"
+            },
+            {
+              "object": "Community.internal.HoaSurvey_communityId_fkey.RI_FKey_cascade_upd.17",
+              "sha256": "67ba939e61b26bdd4d56c18b345d7ce507d7ef1ce8d80d2ee9b7f5d67d89f7bd"
+            },
+            {
+              "object": "Community.internal.MediaAsset_communityId_fkey.RI_FKey_cascade_del.9",
+              "sha256": "acb161dbb575c33193cc2dbff76a7fbb8d97afbf351b70c04f7c1846f685fe25"
+            },
+            {
+              "object": "Community.internal.MediaAsset_communityId_fkey.RI_FKey_cascade_upd.17",
+              "sha256": "dc88cabf3451c919806a4b3be477a26717c00104e4e565aba6a2cd6d6fd49f22"
+            },
+            {
+              "object": "Community.internal.NeighborReferralLink_communityId_fkey.RI_FKey_noaction",
+              "sha256": "a6d061e9ac6896aa5c9de4aafd436ecdb03bebda982570872547b43a777dff86"
+            },
+            {
+              "object": "Community.internal.NeighborReferralLink_communityId_fkey.RI_FKey_restrict",
+              "sha256": "a9ed35a7abb5384da24f7c144605b584e32fdab720e26ed7e2c545938dfa03a5"
+            },
+            {
+              "object": "Community.internal.ProviderCommunityApproval_communityId_fkey.RI_FKey_cas",
+              "sha256": "6f746fe2cb86c5bf3bf86821e294b6883d6412cdbe371729b7abd3e60cf2b935"
+            },
+            {
+              "object": "Community.internal.RecurringPlan_communityId_fkey.RI_FKey_noaction_upd.17",
+              "sha256": "91e5fae1882a8a2af351216b2b2bf3431a24847b1e7d76fa61e4902c75382526"
+            },
+            {
+              "object": "Community.internal.RecurringPlan_communityId_fkey.RI_FKey_restrict_del.9",
+              "sha256": "7a36fd6fce5fa158b3368daa8dcd3298ce2972ba9ca304422811d5eb50f97999"
+            },
+            {
+              "object": "Community.internal.ReferralCreditApplication_communityId_fkey.RI_FKey_noa",
+              "sha256": "6b0cd29ef39cddf3a9aeb1122cd11db578170ceb8c94a08aa57e3a65b44a4eff"
+            },
+            {
+              "object": "Community.internal.ReferralCreditApplication_communityId_fkey.RI_FKey_res",
+              "sha256": "b633d52ccd1c38a22bc55e92d8052ff594e9103266ed79eb0e0b69affffa3840"
+            },
+            {
+              "object": "Community.internal.ReferralCredit_communityId_fkey.RI_FKey_noaction_upd.1",
+              "sha256": "eb89e6cf7132e550744b1902c6edf59a335e401971937f7e65f03a626fcc49b8"
+            },
+            {
+              "object": "Community.internal.ReferralCredit_communityId_fkey.RI_FKey_restrict_del.9",
+              "sha256": "7338cd1e592a667511410c26f52f899d8cae94b0749a215316cbcf67bc86f6fd"
+            },
+            {
+              "object": "Community.internal.ReferralHouseholdPayment_communityId_fkey.RI_FKey_noac",
+              "sha256": "bcdf83dc1ec24e175007acb99fb4ec476c5396dd0e4f1232ab392fbda07b5afd"
+            },
+            {
+              "object": "Community.internal.ReferralHouseholdPayment_communityId_fkey.RI_FKey_rest",
+              "sha256": "1da8d4842625f83b0d73099893be554560c6d21010486244592cf70a4f8598a1"
+            },
+            {
+              "object": "Community.internal.ServiceAgreement_communityId_fkey.RI_FKey_cascade_upd.",
+              "sha256": "147a5c90f40d16f4a1d9d56311456b4c8a2c3060a95c940cf05413d60a60f87d"
+            },
+            {
+              "object": "Community.internal.ServiceAgreement_communityId_fkey.RI_FKey_restrict_del",
+              "sha256": "917c727cbcb61fa7e1c571b6947cbedfabf39d426f15d31409bb8b8c34ffff9e"
+            },
+            {
+              "object": "Community.internal.ServiceInterest_communityId_fkey.RI_FKey_cascade_del.9",
+              "sha256": "9821345a3ffe235ee42f4f3071ed52a1f979710b8548f94df369b6de9109fc59"
+            },
+            {
+              "object": "Community.internal.ServiceInterest_communityId_fkey.RI_FKey_cascade_upd.1",
+              "sha256": "998dfe9acfd05543193a42fdd45b877931833a6210ea184d940346938bd360f7"
+            },
+            {
+              "object": "Community.internal.SupportTicket_communityId_fkey.RI_FKey_cascade_upd.17",
+              "sha256": "c83af324b21ed2f44b7716d1d917b4cc5249f6e5b9fab666c1f06e8f2cb9fbfd"
+            },
+            {
+              "object": "Community.internal.SupportTicket_communityId_fkey.RI_FKey_setnull_del.9",
+              "sha256": "c7318cae0ccbee9de90b759b64e607aa8ca6a42033e1f375722ce9283f38ffef"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_activate_automatic_neighborhood",
+              "sha256": "b85f45a53608f46352b887fc0430ebffb48796cfe803c70c7be382e56f000688"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_cancel_service_enrollments",
+              "sha256": "01ed3c6ac38c59b0ac2f2774b19c0fd50078711e7415e24d1fe7535caa65a8f4"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_protect_manager",
+              "sha256": "f8f473dc5eaed73825a64c4bbac126b2db4c21d7c4d4471bdb30d17bbbaa58a4"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_validate_automatic_neighborhood",
+              "sha256": "1fcedb4d427abd2451de3fabf7b1d5fefb3622404199af7411debed376e04e2f"
+            },
+            {
+              "object": "CommunityMembership.CommunityMembership_validate_unit",
+              "sha256": "657631a0851ecc6ddebab90432c20d40e31a924e05014d53fab4254cebbb0348"
+            },
+            {
+              "object": "CommunityMembership.internal.CommunityMembership_communityId_fkey.RI_FKey_check_ins",
+              "sha256": "4f9199901637281459f038b1e25f9abd7e49200036d26644a66f777474f85c06"
+            },
+            {
+              "object": "CommunityMembership.internal.CommunityMembership_communityId_fkey.RI_FKey_check_upd",
+              "sha256": "9329fd45a6c53711a38e6f26d392a9e144e1e795eca59b81ed88753be178ef48"
+            },
+            {
+              "object": "CommunityMembership.internal.CommunityMembership_unitId_fkey.RI_FKey_check_ins.5",
+              "sha256": "945991acabcef007a57c4f6bff65e71f099dcff14884a11a754b3871d715f3c4"
+            },
+            {
+              "object": "CommunityMembership.internal.CommunityMembership_unitId_fkey.RI_FKey_check_upd.17",
+              "sha256": "f2775321e28c7d1e3aa8dd9234213698d3119f2faaf6cf90f60017a9bf9e287b"
+            },
+            {
+              "object": "CommunityMembership.internal.CommunityMembership_userId_fkey.RI_FKey_check_ins.5",
+              "sha256": "c2bb9105216e2c35c17995dd55a814463e9cba96ff86ae5409970ac671166626"
+            },
+            {
+              "object": "CommunityMembership.internal.CommunityMembership_userId_fkey.RI_FKey_check_upd.17",
+              "sha256": "a355224bd07206c284eed35f916894f325efa9c6231ac2d2f1b1084635bcfd26"
+            },
+            {
+              "object": "CommunityMembership.internal.EnrollmentBillingConsent_membershipId_fkey.RI_FKey_noa",
+              "sha256": "f70305f249f3cc1d515c8d7f5e9d0018439dae3e70c615f469dfdd7a4c3e6413"
+            },
+            {
+              "object": "CommunityMembership.internal.EnrollmentBillingConsent_membershipId_fkey.RI_FKey_res",
+              "sha256": "161d406ec634cbcf9a5fac348e665463f6dd9e74e5a96e83abe229b7dfb7a482"
+            },
+            {
+              "object": "CommunityMembership.internal.RecurringSubscription_membershipId_fkey.RI_FKey_noacti",
+              "sha256": "1bc15dd1c634ae247a4e0438127f2b74ad5d9a4a9ca45557de1884d3a005e239"
+            },
+            {
+              "object": "CommunityMembership.internal.RecurringSubscription_membershipId_fkey.RI_FKey_restri",
+              "sha256": "fdcef641e04c026d061503c17a19488ee5c0ff13efcbd0e0416c2990394f57a5"
+            },
+            {
+              "object": "CommunityMembership.internal.ServiceTemplateEnrollment_membershipId_fkey.RI_FKey_ca",
+              "sha256": "175ccae801f7471ed1cee43ff79f19be1590410930e7aa4031f9c3cb80cbc3d9"
+            },
+            {
+              "object": "CommunityMembership.internal.SharedEnrollmentFlow_confirmedMembershipId_fkey.RI_FKe",
+              "sha256": "8fe315eff6a0e58539986836af1e724f94a2d8959f7db07911cb61a45afcf356"
+            },
+            {
+              "object": "CommunityStaffAssignment.CommunityStaffAssignment_validate_active",
+              "sha256": "425720953167a2a6ba94126848064c0b8150e46527a2016ff4d7303e4352ad07"
+            },
+            {
+              "object": "CommunityStaffAssignment.internal.CommunityStaffAssignment_assignedByUserId_fkey.RI_FKey",
+              "sha256": "8d64a1176090fb15f3742cbe84dccc95b14416664da57d8cf401e708a5f44f36"
+            },
+            {
+              "object": "CommunityStaffAssignment.internal.CommunityStaffAssignment_communityId_fkey.RI_FKey_chec",
+              "sha256": "9d903442eaa9dbfd0983ceda5ab93dd61f58ff95b618c6e6fd9a6337a9f04830"
+            },
+            {
+              "object": "CommunityStaffAssignment.internal.CommunityStaffAssignment_userId_fkey.RI_FKey_check_ins",
+              "sha256": "f2e6b72a37d9356133b96291f8a77f93ce4c909b724608c84d5c549570c9dc29"
+            },
+            {
+              "object": "CommunityStaffAssignment.internal.CommunityStaffAssignment_userId_fkey.RI_FKey_check_upd",
+              "sha256": "51c534ed165775272b719cf2d79ff2523184ba498035ae43a0ed614d282eafd9"
+            },
+            {
+              "object": "ProviderCommunityApproval.ProviderCommunityApproval_authority",
+              "sha256": "815644dc3983b8b252468df309ef32079a811b36e6e357425311f684296e0308"
+            },
+            {
+              "object": "ProviderCommunityApproval.internal.ProviderCommunityApproval_communityId_fkey.RI_FKey_che",
+              "sha256": "51f6d2acc66310b5b3ff9ad6701cbb172ead67152d6247cdf52f9fd258c7857c"
+            },
+            {
+              "object": "ProviderCommunityApproval.internal.ProviderCommunityApproval_providerUserId_fkey.RI_FKey_",
+              "sha256": "b0ff9870be18df51d35bce9021156a65c28b160760bd3928f8a0fae7eb5b8f0d"
+            },
+            {
+              "object": "ProviderProfile.internal.MediaAsset_providerProfileId_fkey.RI_FKey_cascade_del.",
+              "sha256": "5bc3b5aefa8a8fa69b11b17ac3531bd00730739ac787328d8c15fd32d04e297a"
+            },
+            {
+              "object": "ProviderProfile.internal.MediaAsset_providerProfileId_fkey.RI_FKey_cascade_upd.",
+              "sha256": "697c8470a775bd167e13826c59493d424440eb3e369d2d6ea456fb7e31b44d29"
+            },
+            {
+              "object": "ProviderProfile.internal.ProviderProfile_insuranceDocumentId_fkey.RI_FKey_check",
+              "sha256": "f7b943f71626c38c6a9464d5a65d3a68805e893c7fdef3a7f6fbba5a9e8c4c97"
+            },
+            {
+              "object": "ProviderProfile.internal.ProviderProfile_licenseDocumentId_fkey.RI_FKey_check_i",
+              "sha256": "851a8ee96cad0258f9afd4eb7192082f9c66f5711104015bde2d7097916b9889"
+            },
+            {
+              "object": "ProviderProfile.internal.ProviderProfile_licenseDocumentId_fkey.RI_FKey_check_u",
+              "sha256": "216288589457e4d95e28994d6140587ce7cec2c78740b468ac3e2b198fbbe41a"
+            },
+            {
+              "object": "ProviderProfile.internal.ProviderProfile_userId_fkey.RI_FKey_check_ins.5",
+              "sha256": "be3bc34b4ec358c817b1c892d900928978e780c9c56adb0b41da9e2e964dd5e7"
+            },
+            {
+              "object": "ProviderProfile.internal.ProviderProfile_userId_fkey.RI_FKey_check_upd.17",
+              "sha256": "2bba9cc0f2839b67590867e275d04e84955ec14a5c74ced7926c67abef2673e0"
+            }
+          ]
+        },
+        "functions": {
+          "count": 8,
+          "sha256": "5f48e87eb432c46805a2f8bb6817d715f5e6bb702c16b165781e0557a5ebd560",
+          "objects": [
+            {
+              "object": "public.bundleen_activate_automatic_neighborhood_membership()",
+              "sha256": "c860bb11d41bfe0875044b099a942b05e0b3a9c43cef6d181365c73b50fccd25"
+            },
+            {
+              "object": "public.bundleen_admin_audit_log_is_append_only()",
+              "sha256": "0f66e041f75eafed2e9db9b1fe8c66d5af875c77c741cae9e914231034591f97"
+            },
+            {
+              "object": "public.bundleen_cancel_enrollments_on_membership_change()",
+              "sha256": "43d8e421f9429459461eddef14b36db25b39d3aef73dc20cc356cbdf315752f4"
+            },
+            {
+              "object": "public.bundleen_protect_manager_membership()",
+              "sha256": "0fd5c7d6c2e264ccf2039045ee061b02e0f9a78f93f198bf78915f6289adb08f"
+            },
+            {
+              "object": "public.bundleen_validate_active_staff_assignment()",
+              "sha256": "fb7e21b31a4d5d19ae449537b71a4d5d18bf93875a00aaa5f7398415bc5c0e7e"
+            },
+            {
+              "object": "public.bundleen_validate_approved_vendor()",
+              "sha256": "f2d48921ee7da57be3dfbf3bb251947839b228592947106cce66d7fbf204ef65"
+            },
+            {
+              "object": "public.bundleen_validate_automatic_neighborhood_membership()",
+              "sha256": "8acb2f30321cde3c5f2881ffacbdf608b7db85f6030a408768f67c2c9e11b2f9"
+            },
+            {
+              "object": "public.bundleen_validate_membership_unit()",
+              "sha256": "e102f42d38e3ed4ca3afd318b303a4385b488e80d69e295c4f17d441c7ed18f9"
+            }
+          ]
+        }
+      }
+    }
   }
 ]

@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import { captureTierUnlocks } from "@/lib/server/product-analytics-tiers";
 import { captureJoinedProductEvent } from "@/lib/server/product-analytics-enrollment";
 import "server-only";
@@ -58,6 +59,7 @@ async function reusableCards(payerId: string, customerId: string | null) {
   }));
 }
 export async function getEnrollmentBillingOffer(payerId: string, requestId: string) {
+  requireSandboxStripeStorage();
   if (process.env.STRIPE_TEST_PAYMENTS !== "1") throw new HoaWorkflowError("Enrollment is unavailable.", 503);
   const s = await snapshot(db, payerId, requestId);
   const cards = await reusableCards(payerId, s.payer.stripeTestCustomerId);
@@ -65,6 +67,7 @@ export async function getEnrollmentBillingOffer(payerId: string, requestId: stri
     totalOccurrences: s.request.totalOccurrences, recurrenceLabel: s.request.recurrenceLabel, termsToken: token(s.immutableTerms, s.commitment.guaranteedPerHomeCents) };
 }
 export async function startEnrollmentBilling(payerId: string, requestId: string, consentId: string, termsToken: string, savedCardReference?: string, authorize?: EnrollmentAuthorization) {
+  requireSandboxStripeStorage();
   const stripe = stripeClient();
   const started = await db.$transaction(async tx => {
     const s = await lockSnapshot(tx, payerId, requestId);
@@ -123,6 +126,7 @@ export async function startEnrollmentBilling(payerId: string, requestId: string,
   return { clientSecret: setup.client_secret, ...(savedMethodId ? { usingSavedCard: true } : {}) };
 }
 export async function confirmEnrollmentBilling(payerId: string, requestId: string, consentId: string, setupIntentId: string, authorize?: EnrollmentAuthorization, afterFirstJoin?: EnrollmentAuthorization) {
+  requireSandboxStripeStorage();
   const stripe = stripeClient();
   const prepared = await db.enrollmentBillingConsent.findUnique({ where: { id: consentId } });
   if (!prepared || prepared.requestId !== requestId || prepared.payerUserId !== payerId || prepared.revokedAt) throw new HoaWorkflowError("Enrollment not found.", 404);

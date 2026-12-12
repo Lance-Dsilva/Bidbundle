@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import Stripe from "stripe";
@@ -39,6 +40,7 @@ async function ownedAccount(stripe: Stripe, accountId: string, userId: string) {
   return account;
 }
 export async function startStripeTestOnboarding(userId: string, businessCountry?: "US") {
+  requireSandboxStripeStorage();
   const stripe = stripeClient(); const returnTo = returnUrl();
   let accountId = (await profile(userId)).stripeTestAccountId;
   if (!accountId) {
@@ -104,12 +106,14 @@ async function verifyStripeTestPayouts(userId: string) {
 }
 
 export async function refreshStripeTestPayouts(userId: string) {
+  requireSandboxStripeStorage();
   const result = await verifyStripeTestPayouts(userId);
   return { status: result.status };
 }
 
 /** A redirect or cached active status is never enough to authorize an award. */
 export async function requireStripeTestAwardPayouts(userId: string): Promise<string> {
+  requireSandboxStripeStorage();
   const result = await verifyStripeTestPayouts(userId);
   if (result.status !== "active" || !result.accountId) {
     throw new HoaWorkflowError("This provider must finish payout setup before this request can be awarded.", 409);

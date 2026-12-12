@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { paymentCashCents } from "@/lib/referral-credit-amounts";
@@ -32,6 +33,7 @@ async function verifiedIntent(stripe: Stripe, payment: StripeTestPayment, reader
   return intent;
 }
 export async function getStripeTestPaymentRecovery(payerId: string, visitId: string) {
+  requireSandboxStripeStorage();
   const stripe = client(); const payment = await ownedPayment(payerId, visitId);
   const intent = await verifiedIntent(stripe, payment);
   // Recheck owner/identity immediately before returning a secret, even though
@@ -41,6 +43,7 @@ export async function getStripeTestPaymentRecovery(payerId: string, visitId: str
     ...(intent.status === "requires_action" && intent.client_secret ? { clientSecret: intent.client_secret } : {}) };
 }
 export async function startStripeTestPaymentRecovery(payerId: string, visitId: string, attemptId: string) {
+  requireSandboxStripeStorage();
   const stripe = client(); const payment = await ownedPayment(payerId, visitId);
   const intent = await verifiedIntent(stripe, payment);
   if (intent.status !== "requires_payment_method") throw new HoaWorkflowError("Refresh this payment before trying another card.", 409);
@@ -52,6 +55,7 @@ export async function startStripeTestPaymentRecovery(payerId: string, visitId: s
   return { clientSecret: setup.client_secret };
 }
 export async function retryStripeTestPayment(payerId: string, visitId: string, attemptId: string, setupIntentId: string) {
+  requireSandboxStripeStorage();
   const stripe = client(); const payment = await ownedPayment(payerId, visitId);
   const setup = await stripe.setupIntents.retrieve(setupIntentId, { expand: ["payment_method"] });
   const method = setup.payment_method;

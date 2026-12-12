@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import Stripe from "stripe";
@@ -43,12 +44,15 @@ async function page(where: Prisma.StripeTestPaymentWhereInput, after?: string) {
 }
 /** Scope to the immutable original payer, never the current unit occupant. */
 export async function listResidentTestPayments(payerUserId: string, after?: string) {
+  requireSandboxStripeStorage();
   enabled(); return page({ residentUserId: payerUserId }, after);
 }
 export async function listProviderTestPayments(providerUserId: string, after?: string) {
+  requireSandboxStripeStorage();
   enabled(); return page({ providerUserId }, after);
 }
 export async function listAdminTestPayments(actorUserId: string, communityId: string, requestId?: string, after?: string) {
+  requireSandboxStripeStorage();
   enabled();
   const actor = await db.user.findUnique({ where: { id: actorUserId }, include: { adminAccess: true } });
   // Ordinary staff grants are not financial-administrator access.
@@ -66,6 +70,7 @@ export type ProviderTestPaymentTotals = {
 };
 /** All persisted payments, not only the visible page or the 200 agreement limit. */
 export async function getProviderTestPaymentTotals(providerUserId: string): Promise<ProviderTestPaymentTotals> {
+  requireSandboxStripeStorage();
   enabled();
   const [row] = await db.$queryRaw<Array<Record<Exclude<keyof ProviderTestPaymentTotals, "currency">, bigint>>>`
     SELECT COUNT(*)::bigint AS "paymentCount",
@@ -90,6 +95,7 @@ export async function getProviderTestPaymentTotals(providerUserId: string): Prom
 
 /** The receipt is read from the exact owned charge, not accepted from the browser. */
 export async function getResidentTestReceipt(payerUserId: string, visitId: string) {
+  requireSandboxStripeStorage();
   enabled();
   const payment = await db.stripeTestPayment.findFirst({ where: { visitId, residentUserId: payerUserId } });
   if (!payment?.stripeChargeId || !payment.stripePaymentIntentId) throw new HoaWorkflowError("Receipt not found.", 404);

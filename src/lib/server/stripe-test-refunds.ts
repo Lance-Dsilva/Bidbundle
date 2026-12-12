@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { paymentCashCents, paymentRefundedCashCents, providerTransferSource, referralRefundAmounts } from "@/lib/referral-credit-amounts";
@@ -15,6 +16,7 @@ function client() {
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
 export async function requireStripeRefundOwner(tx: Prisma.TransactionClient, actorId: string) {
+  requireSandboxStripeStorage();
   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${actorId} FOR SHARE`;
   await tx.$queryRaw`SELECT "userId" FROM "AdminAccessGrant" WHERE "userId"=${actorId} FOR SHARE`;
   const user = await tx.user.findUnique({ where: { id: actorId }, include: { adminAccess: true } });
@@ -33,6 +35,7 @@ function audit(tx: Prisma.TransactionClient, payment: StripeTestPayment, operati
 
 /** Reserve once under the paid-balance lock. Nothing is sent to Stripe here. */
 export async function requestStripeTestRefund(actorId: string, visitId: string, input: { id: string; amountCents: number; reason: "service_quality" | "duplicate" | "requested_by_customer" }) {
+  requireSandboxStripeStorage();
   client();
   if (!Number.isSafeInteger(input.amountCents) || input.amountCents < 1) throw new HoaWorkflowError("Enter a positive refund amount in cents.", 400);
   return db.$transaction(async tx => {
@@ -42,6 +45,7 @@ export async function requestStripeTestRefund(actorId: string, visitId: string, 
 
 /** Caller owns the transaction; used to atomically bind a quality decision. */
 export async function reserveStripeTestRefund(tx: Prisma.TransactionClient, actorId: string, visitId: string, input: { id: string; amountCents: number; reason: "service_quality" | "duplicate" | "requested_by_customer" }) {
+  requireSandboxStripeStorage();
   client();
   if (!Number.isSafeInteger(input.amountCents) || input.amountCents < 1) throw new HoaWorkflowError("Enter a positive refund amount in cents.", 400);
     await lockPayment(tx, visitId);
@@ -70,6 +74,7 @@ export async function reserveStripeTestRefund(tx: Prisma.TransactionClient, acto
 }
 
 export async function retryStripeTestRefund(actorId: string, visitId: string, id: string) {
+  requireSandboxStripeStorage();
   client();
   await db.$transaction(async tx => {
     await lockPayment(tx, visitId);
@@ -91,6 +96,7 @@ function assertReversal(reversal: Stripe.TransferReversal, op: StripeTestRefund,
       reversal.metadata?.bundleenRefundId !== op.id) throw new HoaWorkflowError("Transfer reversal identity needs reconciliation.", 409);
 }
 export async function recordStripeTestRefundSnapshot(tx: Prisma.TransactionClient, op: StripeTestRefund, refund: Stripe.Refund) {
+  requireSandboxStripeStorage();
     await lockPayment(tx, op.visitId);
     const current = await tx.stripeTestRefund.findUniqueOrThrow({ where: { id: op.id } });
     const payment = await tx.stripeTestPayment.findUniqueOrThrow({ where: { visitId: op.visitId } });
@@ -124,6 +130,7 @@ async function guardedFinancialMutation<T>(op: StripeTestRefund, work: () => Pro
 
 /** Each remote mutation has its own durable identity, clock and recovery path. */
 export async function processStripeTestRefund(id: string) {
+  requireSandboxStripeStorage();
   const stripe = client();
   let op = await db.stripeTestRefund.findUniqueOrThrow({ where: { id } });
   if (["succeeded", "failed"].includes(op.state)) return op;
@@ -199,6 +206,7 @@ export async function processStripeTestRefund(id: string) {
 }
 
 export async function recordStripeTestReversalSnapshot(tx: Prisma.TransactionClient, op: StripeTestRefund, reversal: Stripe.TransferReversal) {
+  requireSandboxStripeStorage();
     await lockPayment(tx, op.visitId);
     const current = await tx.stripeTestRefund.findUniqueOrThrow({ where: { id: op.id } });
     const identity = await tx.stripeTestPayment.findUniqueOrThrow({ where: { visitId: op.visitId } });
@@ -213,6 +221,7 @@ export async function recordStripeTestReversalSnapshot(tx: Prisma.TransactionCli
 }
 
 export async function reconcileStripeTestRefunds() {
+  requireSandboxStripeStorage();
   if (process.env.STRIPE_TEST_REFUNDS !== "1") return;
   const rows = await db.stripeTestRefund.findMany({ where: { state: { notIn: ["succeeded", "failed"] } }, orderBy: { updatedAt: "asc" }, take: 3 });
   for (const row of rows) {

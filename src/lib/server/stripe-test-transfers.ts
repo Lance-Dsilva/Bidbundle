@@ -1,3 +1,4 @@
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { paymentCashCents, paymentRefundedCashCents, providerTransferSource } from "@/lib/referral-credit-amounts";
@@ -8,6 +9,7 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 
 /** Sandbox only; preserve a durable attempt timestamp before any transfer network call. */
 export async function transferStripeTestPayment(visitId: string) {
+  requireSandboxStripeStorage();
   const key = process.env.STRIPE_SECRET_KEY;
   if (process.env.STRIPE_TEST_TRANSFERS !== "1" || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Transfers are unavailable.", 503);
   const stripe = new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
