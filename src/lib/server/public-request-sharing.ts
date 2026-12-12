@@ -1,3 +1,6 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { stripeMode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
+import { stripePublishableKeyForMode } from "@/lib/stripe-publishable-key";
 import { chargeFeeConfig } from "@/lib/server/charge-fee-config";
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
@@ -42,7 +45,7 @@ export async function setRequestSharing(userId: string, requestId: string, actio
 // Every field sent to an anonymous visitor is selected explicitly. User-authored
 // request titles/descriptions can contain home addresses and are never selected.
 const publicSelect = {
-  id: true, category: true, status: true, enrollmentClosesAt: true, minHomes: true,
+  id: true, stripeMode: true, category: true, status: true, enrollmentClosesAt: true, minHomes: true,
   stripeTestEnrollmentRequired: true,
   participantsLockedAt: true, maxHomes: true, totalOccurrences: true, poolTemplate: true,
   priceCommitment: { select: { acceptedAt: true, guaranteedPerHomeCents: true, tiers: { select: { minHomes: true, perHomeCents: true }, orderBy: { minHomes: "asc" as const } } } },
@@ -64,14 +67,15 @@ async function legacyBillingReviewRequests(rows: readonly PublicRow[]) {
 function enrollmentAvailability(row: PublicRow, price: PublicRequestSummary["priceLadder"], now: Date, legacyReview: boolean): PublicEnrollmentAvailability {
   // Advisory public snapshot only. Authorized enrollment still locks/rereads
   // the request, membership, consent, capacity and card at every mutation.
+  if ((row.stripeMode ?? "test") !== stripeMode()) return "unavailable";
   if (row.status !== "collecting_interest" || row.participantsLockedAt || (row.enrollmentClosesAt && row.enrollmentClosesAt <= now)) return "closed";
   if (legacyReview || !price || row.poolTemplate || !Number.isSafeInteger(row.totalOccurrences) || row.totalOccurrences < 1 ||
     price.guaranteedPerHomeCents < row.totalOccurrences * 50) return "not_ready";
   if (row.maxHomes != null && row._count.participations >= row.maxHomes) return "full";
   // Keep configuration and secret values on the server. The public response
   // reveals only that enrollment is unavailable, never why configuration failed.
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(process.env.STRIPE_SECRET_KEY ?? "") ||
-    !/^pk_test_[A-Za-z0-9]+$/.test(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "")) return "unavailable";
+  if (!stripeFeatureEnabled("PAYMENTS") || !isStripeSecretKeyForMode(process.env.STRIPE_SECRET_KEY) ||
+    !stripePublishableKeyForMode(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY, stripeMode())) return "unavailable";
   return "open";
 }
 function serialize(row: PublicRow, path: string, legacyReview = false): PublicRequestSummary {
