@@ -6,6 +6,7 @@ import { allocateVisitCents } from "@/lib/visit-billing";
 import "server-only";
 import { paymentCopy } from "@/lib/payment-mode-copy";
 import { stripeMode } from "@/lib/server/stripe-mode";
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
 import { assertBoardAwardReady, boardWorkflowError } from "@/lib/server/board-review";
 import { captureJoinedProductEvent } from "@/lib/server/product-analytics-enrollment";
 import { notifyPriceLadderUnlock } from "@/lib/server/price-ladder";
@@ -146,6 +147,7 @@ type RequestRow = {
   serviceTemplateSnapshot?: unknown;
   requiresAfterPhoto?: boolean;
   stripeTestEnrollmentRequired?: boolean;
+  stripeMode?: string;
   status: HoaRequestSummary["status"];
   opensAt: Date | null;
   enrollmentClosesAt: Date | null;
@@ -166,6 +168,12 @@ const requestInclude = {
   participations: { select: { userId: true, response: true, poolTier: true } },
   _count: { select: { bids: { where: { status: { in: ["submitted", "accepted", "rejected"] } } } } },
 } satisfies Prisma.HoaServiceRequestInclude;
+
+// New payment prerequisites apply only to requests created in this deployment's
+// payment environment. Historical committed enrollment remains authoritative.
+function requestPaymentsEnabled(request: { stripeMode?: string }): boolean {
+  return (request.stripeMode ?? "test") === stripeMode() && stripeFeatureEnabled("PAYMENTS");
+}
 
 function serializeRequest(row: RequestRow, viewerUserId?: string, reviews?: ReviewStats): HoaRequestSummary {
   const joined = row.participations.filter((item) => item.response === "joined");
@@ -200,7 +208,7 @@ function serializeRequest(row: RequestRow, viewerUserId?: string, reviews?: Revi
     maxHomes: row.maxHomes,
     participantsLockedAt: row.participantsLockedAt?.toISOString() ?? null,
     awardedAt: row.awardedAt?.toISOString() ?? null,
-    stripeTestEnrollmentRequired: Boolean(row.stripeTestEnrollmentRequired || (stripeFeatureEnabled("PAYMENTS") && row.priceCommitment?.acceptedAt)),
+    stripeTestEnrollmentRequired: Boolean(row.stripeTestEnrollmentRequired || (requestPaymentsEnabled(row) && row.priceCommitment?.acceptedAt)),
     priceLadderPending: Boolean(row.priceCommitment && !row.priceCommitment.acceptedAt),
     priceLadder: row.priceCommitment?.acceptedAt ? { tiers: row.priceCommitment.tiers.map(({ minHomes, perHomeCents }) => ({ minHomes, perHomeCents })), guaranteedPerHomeCents: row.priceCommitment.guaranteedPerHomeCents } : null,
     joinedCount: joined.length,
@@ -879,7 +887,7 @@ export async function transitionHoaRequest(
             },
             data: {
               status: opensForBids ? "open_for_bids" : "collecting_interest",
-              ...(!opensForBids && !isNeighborhood && stripeFeatureEnabled("PAYMENTS") && request.priceCommitment?.acceptedAt ? { stripeTestEnrollmentRequired: true } : {}),
+              ...(!opensForBids && !isNeighborhood && requestPaymentsEnabled(request) && request.priceCommitment?.acceptedAt ? { stripeTestEnrollmentRequired: true } : {}),
               opensAt: request.opensAt ?? now,
               participantsLockedAt: opensForBids ? now : null,
               ...(input.biddingClosesAt ? { biddingClosesAt: new Date(input.biddingClosesAt) } : {}),
@@ -1079,6 +1087,7 @@ export async function respondToOptionalRequest(
     select: {
       id: true,
       stripeTestEnrollmentRequired: true,
+      stripeMode: true,
       priceCommitment: { select: { id: true } },
       communityId: true,
       kind: true,
@@ -1091,7 +1100,8 @@ export async function respondToOptionalRequest(
     },
   });
   if (!request) throw new HoaWorkflowError("That HOA request does not exist.", 404);
-  if (input.response === "joined" && (request.stripeTestEnrollmentRequired || (stripeFeatureEnabled("PAYMENTS") && request.priceCommitment))) throw new HoaWorkflowError(`Save a ${paymentCopy(stripeMode()).card} and accept the maximum price before joining.`, 409);
+  if (input.response === "joined" && request.stripeTestEnrollmentRequired) requireStripeRecordMode(request);
+  if (input.response === "joined" && (request.stripeTestEnrollmentRequired || (requestPaymentsEnabled(request) && request.priceCommitment))) throw new HoaWorkflowError(`Save a ${paymentCopy(stripeMode()).card} and accept the maximum price before joining.`, 409);
   const membership = await requireActiveResident(userId, request.communityId);
   if (!membership.unitId) {
     throw new HoaWorkflowError("Your membership is not linked to a home. Contact your HOA manager.");
@@ -2252,7 +2262,8 @@ export async function awardBid(
     throw new HoaWorkflowError("That provider does not meet this HOA’s insurance coverage and additional-insured requirements.", 409);
   }
 
-  const verifiedPayoutAccountId = (stripeFeatureEnabled("PAYMENTS") || request.stripeTestEnrollmentRequired) &&
+  if (request.stripeTestEnrollmentRequired) requireStripeRecordMode(request);
+  const verifiedPayoutAccountId = (requestPaymentsEnabled(request) || request.stripeTestEnrollmentRequired) &&
     request.community.type === "hoa" && request.kind === "optional_group"
     ? await requireStripeTestAwardPayouts(bid.providerUserId) : null;
 
