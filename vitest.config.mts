@@ -16,6 +16,8 @@ export default defineConfig({
       // a React Server Component. Tests exercise them directly, so the guard
       // is stubbed out here rather than removed from the source.
       "server-only": resolve(import.meta.dirname, "./tests/stubs/server-only.ts"),
+      // `next/font/local` only exists inside Next's compiler.
+      "next/font/local": resolve(import.meta.dirname, "./tests/stubs/next-font-local.ts"),
     },
   },
   test: {

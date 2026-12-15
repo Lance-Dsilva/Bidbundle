@@ -7,9 +7,12 @@ import { ServiceGuarantee, serviceGuaranteeEnabled } from "@/components/sharing/
 import { BundleenCompanyIcon } from "@/components/brand/BundleenCompanyIcon";
 import { LandingInteractions } from "./LandingInteractions";
 import { PricingExample } from "./PricingExample";
+import { RouteDayHome } from "./RouteDayHome";
+import { curbStencil, overpass } from "./route-day-fonts";
 import { ServiceCatalog } from "./ServiceCatalog";
 
 import "@/app/landing.css";
+import "@/app/route-day.css";
 
 type Action = { href: string; label: string };
 type Step = { title: string; body: string };
@@ -31,6 +34,8 @@ type AudienceLandingProps = {
   /** An optional `link` renders after the answer, inside the same disclosure. */
   questions: { question: string; answer: string; link?: Action }[];
   start: { title: ReactNode; body: string };
+  /** HOA homepage only: the planned resident agent, labeled as planned. */
+  plannedAgent?: string;
 };
 
 const navigation = [
@@ -90,7 +95,7 @@ function MarketingFooter() {
 /** Shared public-page structure; every conversion action serves this audience. */
 export function AudienceLanding(props: AudienceLandingProps) {
   return (
-    <div className={`landing-shell audience-${props.audience}`}>
+    <div className={`landing-shell audience-${props.audience} ${overpass.variable} ${curbStencil.variable}`}>
       <Link className="skip-link" href="#main">Skip to content</Link>
       <svg className="icon-definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
         <defs>
@@ -103,6 +108,22 @@ export function AudienceLanding(props: AudienceLandingProps) {
       </svg>
       <MarketingHeader action={props.action} />
       <main id="main" tabIndex={-1}>
+        {props.audience === "hoa" && props.plannedAgent ? (
+          <RouteDayHome
+            lead={props.eyebrow}
+            title={props.title}
+            description={props.description}
+            plannedAgent={props.plannedAgent}
+            action={props.action}
+            benefitsTitle={props.benefitsTitle}
+            benefits={props.benefits}
+            story={props.story}
+            steps={props.steps}
+            questions={props.questions}
+            start={props.start}
+            guarantee={serviceGuaranteeEnabled() ? <ServiceGuarantee /> : null}
+          />
+        ) : <>
         <section className="hero shell" aria-labelledby="hero-title">
           <div className="hero-copy">
             <p className="eyebrow"><span className="little-line" aria-hidden="true" /> {props.eyebrow}</p>
@@ -160,6 +181,7 @@ export function AudienceLanding(props: AudienceLandingProps) {
           <div className="start-copy"><p className="eyebrow">Your next step</p><h2 id="start-title">{props.start.title}</h2><p>{props.start.body}</p></div>
           <div className="start-actions"><Link className="button primary" href={props.action.href}>{props.action.label} <Arrow /></Link>{props.entryGuidance && <div className="coverage-helper">{props.entryGuidance}</div>}</div>
         </section>
+        </>}
       </main>
       <MarketingFooter />
       <LandingInteractions key={props.audience} />

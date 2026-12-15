@@ -22,7 +22,7 @@ const NAVIGATION = [
   ["Sign in", "/sign-in"],
 ] as const;
 const AUDIENCES = [
-  { name: "HOA", Page: HomePage, heading: "Recurring home services, cheaper with your neighbors.", action: "Bring Bundleen to your community", href: "/community-onboarding" },
+  { name: "HOA", Page: HomePage, heading: "One route day per street. Residents will just text.", action: "Bring Bundleen to your community", href: "/community-onboarding" },
   { name: "resident", Page: ResidentsPage, heading: "Your neighbors. Your next service.", action: "Open my community", href: "/app/homeowner/community" },
   { name: "provider", Page: ProvidersPage, heading: "Nearby homes. Better routes.", action: "Apply as a provider", href: "/get-started?role=provider" },
 ] as const;
@@ -402,6 +402,46 @@ describe("board packet link (#123)", () => {
     for (const Page of [ResidentsPage, ProvidersPage]) {
       const { container } = render(<Page />);
       expect(container.querySelector(".faq-list a")).toBeNull();
+      cleanup();
+    }
+  });
+});
+
+describe("route-day HOA homepage (#135)", () => {
+  it("lists car wash as a coming-soon service residents can ask for", () => {
+    render(<HomePage />);
+    const catalog = section("services");
+    const carWash = within(catalog).getByRole("heading", { name: "Car wash" }).closest("li")!;
+    expect(carWash).toHaveTextContent("Coming soon");
+    expect(within(carWash).getByRole("button", { name: "I'm interested" })).toBeInTheDocument();
+    expect(serviceCatalogData.services.find((service) => service.key === "car_wash")?.status).toBe("coming_soon");
+  });
+
+  it("labels the resident text agent as planned for the pilot, in the hero and in its example", () => {
+    render(<HomePage />);
+    const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
+    const note = within(hero).getByText("Planned for the pilot").parentElement!;
+    expect(note).toHaveTextContent(/confirm tomorrow’s visit/);
+    expect(note).toHaveTextContent(/report a problem/);
+    const agent = section("agent");
+    const thread = within(agent).getByRole("group", { name: "Planned pilot experience: example conversation" });
+    expect(thread).toHaveTextContent("I opened a ticket");
+    // Owner decision: money decisions in the pilot are made by a person.
+    expect(agent).toHaveTextContent("decided by a person on our team, never by the agent");
+  });
+
+  it("shows the example route as an illustration, not a live schedule", () => {
+    render(<HomePage />);
+    const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
+    expect(within(hero).getByText("Example route day on one street")).toBeInTheDocument();
+    for (const svg of hero.querySelectorAll("svg")) expect(svg).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("keeps the agent section off the resident and provider pages", () => {
+    for (const Page of [ResidentsPage, ProvidersPage]) {
+      render(<Page />);
+      expect(document.getElementById("agent")).toBeNull();
+      expect(screen.queryByText("Planned for the pilot")).toBeNull();
       cleanup();
     }
   });

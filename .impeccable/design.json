@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T23:06:30.227593Z",
+  "title": "Design System: Bundleen HOA homepage",
+  "extensions": {
+    "colorMeta": {
+      "center-line-paint": {
+        "role": "primary",
+        "displayName": "Center-line paint",
+        "canonical": "#f2c230"
+      },
+      "pool-blue": {
+        "role": "secondary",
+        "displayName": "Pool blue",
+        "canonical": "#1f74c4"
+      },
+      "lawn-green": {
+        "role": "secondary",
+        "displayName": "Lawn green",
+        "canonical": "#3b7d3f"
+      },
+      "asphalt": {
+        "role": "neutral",
+        "displayName": "Asphalt",
+        "canonical": "#23272b"
+      },
+      "concrete": {
+        "role": "neutral",
+        "displayName": "Concrete",
+        "canonical": "#e3e4e1"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The h1 only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section h2s."
+      },
+      "curb-number": {
+        "displayName": "Curb number",
+        "purpose": "Curb plates and step numbers only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "button-ambient",
+        "value": "0 8px 18px -10px rgba(0,0,0,.6)",
+        "purpose": "Primary button on asphalt and concrete."
+      },
+      {
+        "name": "stop-tag",
+        "value": "0 10px 24px -12px rgba(0,0,0,.65)",
+        "purpose": "Map stop tags."
+      }
+    ],
+    "motion": [
+      {
+        "name": "route-draw",
+        "value": "1.8s cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Draws the route line once."
+      },
+      {
+        "name": "stop-in",
+        "value": ".6s cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Drops each stop tag, staggered."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "lg",
+        "value": "1100px"
+      },
+      {
+        "name": "md",
+        "value": "900px"
+      },
+      {
+        "name": "sm",
+        "value": "760px"
+      },
+      {
+        "name": "xs",
+        "value": "420px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action per band.",
+      "html": "<a class=\"ds-btn\" href=\"#\">Bring Bundleen to your community</a>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;padding:16px 24px;background:#f2c230;color:#16191c;border-radius:4px;font:800 15px Overpass,Arial,sans-serif;text-decoration:none;box-shadow:0 8px 18px -10px rgba(0,0,0,.6)}.ds-btn:hover{background:#ffd448}.ds-btn:active{transform:translateY(1px);box-shadow:none}.ds-btn:focus-visible{outline:3px solid #16191c;outline-offset:4px}"
+    },
+    {
+      "name": "Curb Plate",
+      "kind": "custom",
+      "refersTo": "curb-plate",
+      "description": "House or step number.",
+      "html": "<span class=\"ds-plate\">1418</span>",
+      "css": ".ds-plate{display:inline-block;padding:2px 6px;background:#0f1113;color:#f4f4f1;border-radius:2px;font:800 18px 'Big Shoulders Stencil',Impact,sans-serif}"
+    },
+    {
+      "name": "Planned Tag",
+      "kind": "chip",
+      "description": "Marks anything not yet live.",
+      "html": "<span class=\"ds-planned\">Planned for the pilot</span>",
+      "css": ".ds-planned{display:inline-block;padding:3px 8px;background:#16191c;color:#f2c230;font:800 12px Overpass,Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase}"
+    },
+    {
+      "name": "Interest Button",
+      "kind": "button",
+      "description": "Coming-soon catalog lot action.",
+      "html": "<button class=\"ds-outline\">I'm interested</button>",
+      "css": ".ds-outline{padding:10px 14px;background:transparent;border:2px solid #16191c;border-radius:4px;color:#16191c;font:700 14px Overpass,Arial,sans-serif}.ds-outline:hover{background:#16191c;color:#f1f2ef}.ds-outline:focus-visible{outline:3px solid #16191c;outline-offset:4px}"
+    },
+    {
+      "name": "Message Bubble",
+      "kind": "card",
+      "description": "Example agent conversation.",
+      "html": "<div class=\"ds-thread\"><p class=\"ds-bubble\">Maria can come tomorrow, 9–11.</p><p class=\"ds-bubble ds-me\">OK</p></div>",
+      "css": ".ds-thread{background:#23272b;padding:20px;display:grid;gap:10px}.ds-bubble{margin:0;max-width:80%;padding:12px 14px;border-radius:12px;background:#f1f2ef;color:#16191c;font:400 15px Overpass,Arial,sans-serif}.ds-me{justify-self:end;background:#f2c230}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Route Day",
+    "overview": "The page is one California street seen from above on the day the providers come.",
+    "keyCharacteristics": [
+      "An asphalt band at the top and bottom, with concrete between.",
+      "Curb-number plates in a stencil face mark homes and steps.",
+      "One accent (center-line yellow), used for action and for the planned label.",
+      "Motion only draws the route and drops the stops, and only when reduced motion is not requested."
+    ],
+    "rules": [
+      {
+        "name": "The One Paint Rule",
+        "body": "Yellow is the only accent. If an element is yellow, it is either the action or a \"planned\" marker.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do label every illustration of the product as an example, and every not-yet-live capability as planned.",
+      "Do keep yellow for action and planned markers only.",
+      "Do gate motion behind prefers-reduced-motion: no-preference."
+    ],
+    "donts": [
+      "Don't put a kicker or eyebrow above a heading; status and audience lines follow the heading or the actions.",
+      "Don't add hard offset \"lip\" shadows to buttons, or one-sided bars on boxes.",
+      "Don't show customer counts, ratings or quotes; there are none yet."
+    ]
+  }
+}

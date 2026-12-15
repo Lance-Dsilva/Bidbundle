@@ -20,6 +20,11 @@
       "summary": "Mow, trim, weed beds and blow, green waste hauled away."
     },
     {
+      "key": "car_wash",
+      "name": "Car wash",
+      "status": "coming_soon"
+    },
+    {
       "key": "pest_control",
       "name": "Pest & mosquito control",
       "status": "coming_soon"

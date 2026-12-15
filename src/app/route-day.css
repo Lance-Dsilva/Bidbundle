@@ -1,0 +1,297 @@
+/* HOA homepage: route-day world. Scoped to .landing-shell.audience-hoa; residents and providers keep landing.css. */
+.landing-shell.audience-hoa {
+  --asphalt: #23272b;
+  --asphalt-2: #2e3338;
+  --concrete: #e3e4e1;
+  --slab: #f1f2ef;
+  --ink: #16191c;
+  --muted: #4b5257;
+  --on-asphalt: #f4f4f1;
+  --on-asphalt-muted: #c4c9cd;
+  --paint: #f2c230;
+  --paint-deep: #d9a915;
+  --pool: #1f74c4;
+  --lawn: #3b7d3f;
+  --plate: #0f1113;
+  --rule: #c3c6c2;
+  --route-font: var(--font-route), "Overpass", Arial, Helvetica, sans-serif;
+  --curb-font: var(--font-curb), "Big Shoulders Stencil", Impact, sans-serif;
+  background: var(--concrete);
+  color: var(--ink);
+  font-family: var(--route-font);
+  font-size: 17px;
+}
+.landing-shell.audience-hoa ::selection { background: var(--paint); color: var(--ink); }
+.landing-shell.audience-hoa h1,
+.landing-shell.audience-hoa h2,
+.landing-shell.audience-hoa h3 {
+  font-family: var(--route-font);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+.landing-shell.audience-hoa h1 em,
+.landing-shell.audience-hoa h2 em {
+  font-style: normal;
+  color: inherit;
+  font-weight: 800;
+}
+.landing-shell.audience-hoa a:focus-visible,
+.landing-shell.audience-hoa button:focus-visible,
+.landing-shell.audience-hoa summary:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 4px;
+  border-radius: 2px;
+}
+
+/* Header sits on the road. */
+.landing-shell.audience-hoa .site-header { background: var(--asphalt); color: var(--on-asphalt); }
+.landing-shell.audience-hoa .header-inner { height: 84px; border-bottom: 1px solid #3b4146; }
+.landing-shell.audience-hoa .brand { font-size: 26px; font-weight: 800; letter-spacing: -0.03em; }
+.landing-shell.audience-hoa .desktop-nav { font-size: 15px; font-weight: 600; gap: 28px; }
+.landing-shell.audience-hoa .desktop-nav a:hover { color: var(--paint); }
+.landing-shell.audience-hoa .site-header a:focus-visible,
+.landing-shell.audience-hoa .site-header button:focus-visible,
+.landing-shell.audience-hoa .road a:focus-visible,
+.landing-shell.audience-hoa .route-steps a:focus-visible,
+.landing-shell.audience-hoa .start-section a:focus-visible { outline-color: var(--paint); }
+.landing-shell.audience-hoa .button { border-radius: 4px; font-weight: 800; font-size: 15px; letter-spacing: 0.01em; gap: 20px; }
+.landing-shell.audience-hoa .primary,
+.landing-shell.audience-hoa .header-cta { background: var(--paint); color: var(--ink); box-shadow: 0 8px 18px -10px rgba(0,0,0,.6); }
+.landing-shell.audience-hoa .primary:hover,
+.landing-shell.audience-hoa .header-cta:hover { background: #ffd448; }
+.landing-shell.audience-hoa .primary:active { transform: translateY(1px); box-shadow: none; }
+.landing-shell.audience-hoa .menu-button span { background: var(--on-asphalt); }
+.landing-shell.audience-hoa .mobile-menu { border-bottom-color: #3b4146; }
+.landing-shell.audience-hoa .quiet-link { font-weight: 700; font-size: 15px; gap: 12px; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 6px; text-decoration-color: currentColor; }
+.landing-shell.audience-hoa .quiet-link:hover { color: inherit; text-decoration-color: var(--paint-deep); }
+.landing-shell.audience-hoa .road .quiet-link:hover { text-decoration-color: var(--paint); }
+
+/* Hero: the road band. */
+.landing-shell.audience-hoa .route-hero { padding: 0; min-height: 0; }
+.landing-shell.audience-hoa .road { background: var(--asphalt); color: var(--on-asphalt); padding-block: 56px 64px; position: relative; }
+.landing-shell.audience-hoa .road::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 10px;
+  background: repeating-linear-gradient(90deg, #8f9497 0 2px, #6f7478 2px 120px);
+  opacity: .5;
+}
+.landing-shell.audience-hoa .road-inner { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 56px; align-items: center; }
+.landing-shell.audience-hoa .hero-copy { max-width: 560px; }
+.landing-shell.audience-hoa .hero-audience { margin-top: 28px; font-size: 15px; font-weight: 600; color: var(--on-asphalt-muted, rgba(241,242,239,.72)); }
+.landing-shell.audience-hoa h1 { font-size: clamp(42px, 5.2vw, 76px); line-height: 0.98; letter-spacing: -0.035em; max-width: 11ch; }
+.landing-shell.audience-hoa h1 em { display: block; color: var(--paint); margin-top: 6px; }
+.landing-shell.audience-hoa .hero-description { color: var(--on-asphalt-muted); font-size: 18px; line-height: 1.6; max-width: 34em; margin-top: 24px; }
+.landing-shell.audience-hoa .hero-actions { margin-top: 32px; gap: 28px; }
+.landing-shell.audience-hoa .hero-actions .primary { min-height: 58px; padding: 16px 22px; }
+
+/* The street map. */
+.landing-shell.audience-hoa .route-figure { position: relative; }
+.landing-shell.audience-hoa .street-map { width: 100%; height: auto; display: block; stroke: none; border-radius: 6px; overflow: hidden; }
+.landing-shell.audience-hoa .street-map .concrete { fill: #c9cbc7; }
+.landing-shell.audience-hoa .street-map .lawn { fill: #8fb07f; }
+.landing-shell.audience-hoa .street-map .roof { fill: #6b6f72; }
+.landing-shell.audience-hoa .street-map .ridge { stroke: #4d5155; stroke-width: 2; }
+.landing-shell.audience-hoa .street-map .drive { fill: #d9dad6; }
+.landing-shell.audience-hoa .street-map .pool { fill: #4fa3e3; stroke: #f1f2ef; stroke-width: 3; }
+.landing-shell.audience-hoa .street-map .tree { fill: #5f8f52; }
+.landing-shell.audience-hoa .street-map .asphalt { fill: #3a3f44; }
+.landing-shell.audience-hoa .street-map .center-line { stroke: var(--paint); stroke-width: 3; stroke-dasharray: 26 18; }
+.landing-shell.audience-hoa .street-map .curb-plate rect { fill: var(--plate); }
+.landing-shell.audience-hoa .street-map .curb-plate text { fill: #fff; font-family: var(--curb-font); font-size: 15px; letter-spacing: 0.06em; stroke: none; }
+.landing-shell.audience-hoa .street-map .route { fill: none; stroke: var(--paint); stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+.landing-shell.audience-hoa .street-map .stop { stroke: var(--plate); stroke-width: 3; fill: var(--paint); }
+.landing-shell.audience-hoa .street-map .stop-soon { fill: #f1f2ef; stroke-dasharray: 4 3; }
+.landing-shell.audience-hoa .route-caption { font-size: 13px; color: var(--on-asphalt-muted); margin-top: 10px; }
+
+.landing-shell.audience-hoa .route-stops { list-style: none; margin: 0; padding: 0; }
+.landing-shell.audience-hoa .route-stop {
+  position: absolute;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+  width: max-content;
+  max-width: 220px;
+  padding: 10px 12px;
+  background: var(--slab);
+  color: var(--ink);
+  border-radius: 4px;
+  box-shadow: 0 10px 24px -12px rgba(0,0,0,.65);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.landing-shell.audience-hoa .curb-number { grid-row: span 3; align-self: start; background: var(--plate); color: #fff; font-family: var(--curb-font); font-size: 16px; letter-spacing: 0.06em; padding: 3px 6px 1px; border-radius: 2px; }
+.landing-shell.audience-hoa .stop-service { font-weight: 800; font-size: 15px; }
+.landing-shell.audience-hoa .stop-status { font-weight: 700; font-variant-numeric: tabular-nums; }
+.landing-shell.audience-hoa .is-done .stop-status { color: var(--pool); }
+.landing-shell.audience-hoa .is-next .stop-status { color: var(--lawn); }
+.landing-shell.audience-hoa .is-soon .stop-status { color: var(--muted); }
+.landing-shell.audience-hoa .stop-note { color: var(--muted); }
+.landing-shell.audience-hoa .stop-pool { left: 24%; top: 4%; }
+.landing-shell.audience-hoa .stop-garden { right: 1%; top: 4%; }
+.landing-shell.audience-hoa .stop-wash { left: 40%; top: 66%; }
+
+/* Sidewalk strip under the road: posted example rates and the planned agent. */
+.landing-shell.audience-hoa .sidewalk { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 56px; padding-block: 40px 72px; align-items: start; }
+.landing-shell.audience-hoa .hero-example { max-width: none; margin: 0; background: var(--slab); border: 2px solid var(--ink); border-radius: 4px; padding: 22px 24px 18px; }
+.landing-shell.audience-hoa .example-label { font-size: 15px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; padding-bottom: 12px; border-bottom: 2px solid var(--ink); }
+.landing-shell.audience-hoa .example-tiers { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; margin: 14px 0; }
+.landing-shell.audience-hoa .example-tiers > div { padding-right: 12px; border-right: 1px solid var(--rule); padding-left: 12px; }
+.landing-shell.audience-hoa .example-tiers > div:first-child { padding-left: 0; }
+.landing-shell.audience-hoa .example-tiers > div:last-child { border-right: 0; }
+.landing-shell.audience-hoa .example-tiers dt { font-size: 13px; color: var(--muted); font-weight: 700; }
+.landing-shell.audience-hoa .example-tiers strong { font-size: 28px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; color: var(--ink); }
+.landing-shell.audience-hoa .example-tiers span { font-size: 12px; color: var(--muted); }
+.landing-shell.audience-hoa .example-note,
+.landing-shell.audience-hoa .example-request { font-size: 14px; color: var(--muted); }
+.landing-shell.audience-hoa .sidewalk-side { display: grid; gap: 18px; justify-items: start; padding-top: 6px; }
+.landing-shell.audience-hoa .planned-agent { font-size: 18px; line-height: 1.55; }
+.landing-shell.audience-hoa .planned-tag { display: inline-block; background: var(--ink); color: var(--paint); font-size: 12px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 8px 2px; border-radius: 2px; margin-right: 6px; vertical-align: 2px; }
+
+/* The planned agent. */
+.landing-shell.audience-hoa .agent-section { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 72px; padding-block: 96px; border-top: 2px solid var(--ink); }
+.landing-shell.audience-hoa .agent-copy h2 { font-size: clamp(34px, 3.6vw, 52px); line-height: 1.02; margin-bottom: 24px; }
+.landing-shell.audience-hoa .agent-copy p { font-size: 18px; line-height: 1.6; color: var(--muted); max-width: 32em; margin-bottom: 14px; }
+.landing-shell.audience-hoa .agent-scene { margin-top: 28px; max-width: 520px; }
+.landing-shell.audience-hoa .thread { background: var(--asphalt); color: var(--on-asphalt); border-radius: 8px; padding: 28px 28px 32px; align-self: start; }
+.landing-shell.audience-hoa .thread-label { font-size: 14px; color: var(--on-asphalt-muted); margin-bottom: 20px; }
+.landing-shell.audience-hoa .thread .planned-tag { background: var(--paint); color: var(--ink); }
+.landing-shell.audience-hoa .thread-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.landing-shell.audience-hoa .msg { max-width: 82%; padding: 12px 14px; border-radius: 14px; font-size: 16px; line-height: 1.45; }
+.landing-shell.audience-hoa .msg-who { display: block; font-size: 12px; font-weight: 800; letter-spacing: 0.04em; margin-bottom: 3px; opacity: .8; }
+.landing-shell.audience-hoa .from-agent { background: var(--slab); color: var(--ink); border-bottom-left-radius: 4px; justify-self: start; }
+.landing-shell.audience-hoa .from-resident { background: var(--paint); color: var(--ink); border-bottom-right-radius: 4px; justify-self: end; }
+.landing-shell.audience-hoa .proof-plates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+.landing-shell.audience-hoa .proof-plates svg { width: 100%; height: auto; display: block; stroke: none; }
+.landing-shell.audience-hoa .proof-plates figcaption { font-size: 12px; font-weight: 800; margin-top: 4px; }
+.landing-shell.audience-hoa .water-before { fill: #6f8a4e; }
+.landing-shell.audience-hoa .leaf { fill: #3f5a2b; }
+.landing-shell.audience-hoa .water-after { fill: #3a9be0; }
+.landing-shell.audience-hoa .ripple { fill: none; stroke: #bfe2fb; stroke-width: 2.5; stroke-linecap: round; }
+
+/* Services as lots on a street. */
+.landing-shell.audience-hoa .catalog { padding-block: 0 96px; }
+.landing-shell.audience-hoa .catalog .section-heading { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 72px; align-items: end; margin-bottom: 36px; }
+.landing-shell.audience-hoa .catalog h2 { font-size: clamp(34px, 3.6vw, 52px); line-height: 1.02; }
+.landing-shell.audience-hoa .catalog .section-heading > p { font-size: 18px; line-height: 1.6; color: var(--muted); max-width: 32em; }
+.landing-shell.audience-hoa .catalog-list { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; border-top: 10px solid var(--asphalt); border-left: 1px solid var(--rule); }
+.landing-shell.audience-hoa .catalog-item { background: var(--slab); border: 0; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); border-radius: 0; padding: 22px 20px 24px; min-height: 0; }
+.landing-shell.audience-hoa .catalog-item.status-launching,
+.landing-shell.audience-hoa .catalog-item.status-live { border-color: var(--rule); background: #fff; box-shadow: none; }
+.landing-shell.audience-hoa .catalog-status { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.landing-shell.audience-hoa .status-launching .catalog-status,
+.landing-shell.audience-hoa .status-live .catalog-status { background: var(--paint); color: var(--ink); padding: 3px 7px 1px; border-radius: 2px; }
+.landing-shell.audience-hoa .catalog-item h3 { font-size: 22px; margin-top: 10px; font-family: var(--route-font); font-weight: 800; }
+.landing-shell.audience-hoa .catalog-cadence { font-weight: 700; color: var(--ink); }
+.landing-shell.audience-hoa .catalog-item p:last-child { color: var(--muted); }
+.landing-shell.audience-hoa .catalog-interest { border: 2px solid var(--ink); border-radius: 4px; background: transparent; color: var(--ink); font-weight: 800; min-height: 40px; }
+.landing-shell.audience-hoa .catalog-interest:hover { background: var(--ink); color: var(--paint); }
+
+/* Board benefits. */
+.landing-shell.audience-hoa .board-section { background: var(--slab); border-block: 2px solid var(--ink); padding-block: 80px; }
+.landing-shell.audience-hoa .board-section h2 { font-size: clamp(34px, 3.6vw, 52px); line-height: 1.02; max-width: 14ch; margin-bottom: 40px; }
+.landing-shell.audience-hoa .board-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+.landing-shell.audience-hoa .board-list li { padding: 20px 32px 0 0; border-top: 4px solid var(--paint); }
+.landing-shell.audience-hoa .board-list h3 { font-size: 21px; margin-bottom: 10px; }
+.landing-shell.audience-hoa .board-list p { font-size: 17px; line-height: 1.6; color: var(--muted); }
+
+/* Density story. */
+.landing-shell.audience-hoa .density-section { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 72px; align-items: center; padding-block: 96px; }
+.landing-shell.audience-hoa .density-copy h2 { font-size: clamp(34px, 3.6vw, 52px); line-height: 1.02; margin-bottom: 24px; }
+.landing-shell.audience-hoa .density-copy h2 em { color: var(--lawn); display: block; }
+.landing-shell.audience-hoa .density-copy > p { font-size: 18px; line-height: 1.6; color: var(--muted); margin-bottom: 16px; max-width: 32em; }
+.landing-shell.audience-hoa .pilot-terms { margin-top: 28px; padding: 20px 22px; border: 2px solid var(--ink); border-radius: 4px; background: var(--slab); }
+.landing-shell.audience-hoa .pilot-terms h3 { font-size: 15px; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 8px; }
+.landing-shell.audience-hoa .pilot-terms p { font-size: 16px; line-height: 1.6; color: var(--muted); }
+
+/* How it works: the route, in order. */
+.landing-shell.audience-hoa .route-steps { background: var(--asphalt); color: var(--on-asphalt); padding-block: 88px 96px; }
+.landing-shell.audience-hoa .route-steps h2 { font-size: clamp(34px, 3.6vw, 52px); line-height: 1.02; margin-bottom: 48px; }
+.landing-shell.audience-hoa .steps-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px; position: relative; }
+.landing-shell.audience-hoa .steps-list::before { content: ""; position: absolute; left: 0; right: 0; top: 17px; height: 6px; background: var(--paint); border-radius: 3px; }
+.landing-shell.audience-hoa .steps-list li { position: relative; }
+.landing-shell.audience-hoa .step-plate { display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--paint); color: var(--ink); border: 3px solid var(--plate); font-family: var(--curb-font); font-size: 20px; margin-bottom: 22px; position: relative; }
+.landing-shell.audience-hoa .steps-list h3 { font-size: 20px; margin-bottom: 10px; }
+.landing-shell.audience-hoa .steps-list p { font-size: 16px; line-height: 1.6; color: var(--on-asphalt-muted); }
+
+/* FAQ and close. */
+.landing-shell.audience-hoa .faq-section { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 72px; padding-block: 96px; }
+.landing-shell.audience-hoa .faq-section h2 { font-size: clamp(34px, 3.6vw, 52px); line-height: 1.02; }
+.landing-shell.audience-hoa .faq-list { border-top: 2px solid var(--ink); }
+.landing-shell.audience-hoa details { border-bottom: 1px solid var(--rule); }
+.landing-shell.audience-hoa summary { font-size: 18px; font-weight: 700; }
+.landing-shell.audience-hoa summary > span { color: var(--ink); font-weight: 800; }
+.landing-shell.audience-hoa details p { color: var(--muted); }
+.landing-shell.audience-hoa .start-section { display: block; padding: 0; border: 0; background: var(--asphalt); color: var(--on-asphalt); }
+.landing-shell.audience-hoa .start-inner { display: flex; align-items: center; justify-content: space-between; gap: 56px; padding-block: 80px; border-top: 6px solid var(--paint); }
+.landing-shell.audience-hoa .start-copy h2 { font-size: clamp(38px, 4.4vw, 64px); line-height: 1; letter-spacing: -0.035em; }
+.landing-shell.audience-hoa .start-copy h2 em { color: var(--paint); display: block; }
+.landing-shell.audience-hoa .start-copy > p:last-child { color: var(--on-asphalt-muted); font-size: 18px; }
+.landing-shell.audience-hoa .site-footer { border-top: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .landing-shell.audience-hoa .street-map .route { stroke-dasharray: 1; stroke-dashoffset: 1; animation: route-draw 1.8s cubic-bezier(.16, 1, .3, 1) .3s forwards; }
+  .landing-shell.audience-hoa .route-stop { animation: stop-in .6s cubic-bezier(.16, 1, .3, 1) both; }
+  .landing-shell.audience-hoa .stop-pool { animation-delay: .7s; }
+  .landing-shell.audience-hoa .stop-wash { animation-delay: 1.1s; }
+  .landing-shell.audience-hoa .stop-garden { animation-delay: 1.5s; }
+}
+@keyframes route-draw { to { stroke-dashoffset: 0; } }
+@keyframes stop-in { from { opacity: 0; transform: translateY(8px); } }
+
+@media (max-width: 1100px) {
+  .landing-shell.audience-hoa .road-inner { grid-template-columns: 1fr; gap: 40px; }
+  .landing-shell.audience-hoa .catalog-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 900px) {
+  .landing-shell.audience-hoa .sidewalk,
+  .landing-shell.audience-hoa .agent-section,
+  .landing-shell.audience-hoa .density-section,
+  .landing-shell.audience-hoa .faq-section,
+  .landing-shell.audience-hoa .catalog .section-heading { grid-template-columns: 1fr; gap: 32px; }
+  .landing-shell.audience-hoa .board-list { grid-template-columns: 1fr; gap: 28px; }
+  .landing-shell.audience-hoa .steps-list { grid-template-columns: 1fr 1fr; }
+  .landing-shell.audience-hoa .steps-list::before { display: none; }
+  .landing-shell.audience-hoa .start-inner { flex-direction: column; align-items: flex-start; }
+  .landing-shell.audience-hoa .start-actions { width: 100%; margin: 0; }
+  .landing-shell.audience-hoa .agent-section,
+  .landing-shell.audience-hoa .density-section,
+  .landing-shell.audience-hoa .faq-section { padding-block: 64px; }
+}
+@media (max-width: 760px) {
+  .landing-shell.audience-hoa .road { padding-block: 36px 44px; }
+  .landing-shell.audience-hoa .route-stops { display: grid; gap: 8px; margin-top: 14px; }
+  .landing-shell.audience-hoa .route-stop { position: static; max-width: none; width: auto; box-shadow: none; }
+  .landing-shell.audience-hoa .example-tiers { grid-template-columns: 1fr 1fr; row-gap: 14px; }
+  .landing-shell.audience-hoa .example-tiers > div:nth-child(2) { border-right: 0; }
+  .landing-shell.audience-hoa .example-tiers > div:nth-child(3) { padding-left: 0; }
+  .landing-shell.audience-hoa .catalog-list { grid-template-columns: 1fr 1fr; }
+  .landing-shell.audience-hoa .steps-list { grid-template-columns: 1fr; }
+  .landing-shell.audience-hoa .thread { padding: 20px 16px 24px; }
+  .landing-shell.audience-hoa .msg { max-width: 92%; }
+  .landing-shell.audience-hoa .board-list li { padding-left: 0; }
+}
+@media (max-width: 420px) {
+  .landing-shell.audience-hoa .catalog-list { grid-template-columns: 1fr; }
+}
+
+/* Launching lots keep the same lot edges as the rest of the street. */
+.landing-shell.audience-hoa .catalog-list .catalog-item { border-style: solid; border-width: 0 1px 1px 0; border-color: var(--rule); }
+.landing-shell.audience-hoa .start-section .start-actions { width: auto; margin-right: 0; }
+.landing-shell.audience-hoa .start-section .start-actions .button { white-space: nowrap; }
+@media (max-width: 420px) {
+  .landing-shell.audience-hoa .start-section .start-actions .button,
+  .landing-shell.audience-hoa .hero-actions .primary { white-space: normal; width: 100%; }
+}
+
+/* Finish review: status follows the service name; keep "all-in" on one line. */
+.landing-shell.audience-hoa .catalog-item h3 { margin-top: 0; }
+.landing-shell.audience-hoa .catalog-item .catalog-status { display: block; width: fit-content; margin: 8px 0 14px; }
+.landing-shell.audience-hoa .example-tiers span { white-space: nowrap; }
+@media (max-width: 420px) {
+  .landing-shell.audience-hoa .example-tiers span { font-size: 11px; }
+}
