@@ -15,13 +15,13 @@ related_targets: ["src/components/marketing/AudienceLanding.tsx"]
 
 ## Direction contract
 
-THESIS: The homepage is one California street on route day, seen from above. It refuses the service-company default of a hero photo over a row of equal cards.
+THESIS: The homepage is an example street where each service runs its own route with one provider, and the visitor builds a route by tapping homes. It refuses the service-company default of a hero photo over a row of equal cards. (Revised after owner feedback: routes are per service, never mixed; keep the existing homepage colors; make it interactive.)
 
-OWN-WORLD: Asphalt charcoal road bands over a concrete-grey sidewalk ground. Yellow center-line paint is the one accent and the route line. House numbers are white stencil on black curb plates. Pool blue and lawn green mark the live services. Overpass (highway signage) sets all text; Big Shoulders Stencil sets curb numbers only.
+OWN-WORLD: The existing landing palette: paper ground, ink-green bands, teal action color, sage lots and a muted road. Copper draws the route line. House numbers are stencil on ink curb plates. Overpass sets all text; Big Shoulders Stencil sets curb numbers only.
 
-STORY: A board member sees one street served on one route day, reads what residents will text the planned agent at each stop, believes the HOA runs nothing, and clicks Bring Bundleen to your community.
+STORY: A board member picks pool care, taps homes and watches the pool route grow and the example price band drop. They switch to the gardener and see a separate route, read what residents will text the planned agent, believe the HOA runs nothing, and click Bring Bundleen to your community.
 
-FIRST VIEWPORT: Full-width asphalt band. Left: white headline, lead, yellow primary button, See how it works. Right: a top-down street with lots, a dashed center line, and a route line drawing stop to stop with three stop tags (pool done with photo proof, gardener tomorrow with OK or RESCHEDULE, car wash coming soon). Below the road, on the sidewalk strip inside the hero: the posted example rates sign.
+FIRST VIEWPORT: Paper field. Left: the headline (One route per service. Residents will just text.), the lead, the teal primary button and See how it works. Right: a street panel with service tabs (Pool care, Gardener, Car wash coming soon), a 12-home street, a copper route joining only the homes on the selected service, and a live readout. Below: the example price card with the reached band highlighted, and the planned-agent note.
 
 FORM: Candidate 6 of 7 (route map with curb-painted house numbers). seed:9c414641e942a82e
 

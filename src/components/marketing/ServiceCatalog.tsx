@@ -21,8 +21,8 @@ export function ServiceCatalog() {
   return (
     <section className="catalog shell" id="services" aria-labelledby="catalog-title">
       <div className="section-heading">
-        <h2 id="catalog-title">One route, every<br />{" "}service a home needs.</h2>
-        <p>We start in California with pool care and a gardener. Car wash and more follow as residents ask for them.</p>
+        <h2 id="catalog-title">Every service gets<br />{" "}its own route.</h2>
+        <p>We start in California with pool care and a gardener, each on its own route with its own provider. Car wash and more follow as residents ask for them.</p>
       </div>
       <ul className="catalog-list" role="list">
         {(catalog.services as Service[]).map((service) => {

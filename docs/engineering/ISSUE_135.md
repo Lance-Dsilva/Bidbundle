@@ -11,9 +11,16 @@ Issue: https://github.com/Lance-Dsilva/Bidbundle/issues/135
 
 The issue text predates some of these decisions (for example, it proposes a different hero line and pool care alone at launch). Where they differ, this change follows the later decisions above.
 
+## Revision after owner review
+
+- **Routes are per service.** A pool route serves only homes with a pool, and the gardener runs a separate route. The hero headline, metadata, catalog heading and closing heading no longer say "one route day" for mixed services.
+- **Interactive.** In the example street, a visitor picks a service and taps homes to add or remove them. The route line joins only the homes on that service. For pool care, the example price card highlights the band the route has reached (`aria-current`). Car wash shows no route while it is coming soon.
+- **Colors.** The page uses the existing landing palette (paper, ink green, teal). The earlier asphalt-and-yellow look is removed, and the header is back to its original colors.
+
 ## What changed
 
-- `src/components/marketing/RouteDayHome.tsx` is the new HOA page body. It includes an illustrated street map with an example route, an example agent conversation (marked planned), the service catalog, the board benefits, the price-density story, the steps, the FAQ and the start band.
+- `src/components/marketing/RoutePlanner.tsx` (client) holds the interactive example street and the tier highlight. `PricingExample` takes an optional `activeMinHomes`.
+- `src/components/marketing/RouteDayHome.tsx` is the new HOA page body. It includes the example street, an example agent conversation (marked planned), the service catalog, the board benefits, the price-density story, the steps, the FAQ and the start band.
 - `src/app/route-day.css` holds the styles, all scoped to `.landing-shell.audience-hoa`.
 - The fonts are Overpass and Big Shoulders Stencil (OFL), self-hosted under `src/assets/fonts`.
 - `src/components/marketing/AudienceLanding.tsx` renders `RouteDayHome` for the HOA audience. The header, footer and mobile menu are unchanged and shared.
@@ -30,9 +37,9 @@ The issue text predates some of these decisions (for example, it proposes a diff
 
 ## Verification
 
-- `npm test`: 4858 passed, 0 failed (11 skipped). This includes 4 new tests in `tests/homepage.test.tsx`; 3 of them fail on `main`, and the fourth is a guard that passes on both.
+- `npm test`: 4861 passed, 0 failed (11 skipped). This includes 7 new tests in `tests/homepage.test.tsx`; 6 of them fail on `main`, and the seventh is a guard that passes on both. The interaction tests click service tabs and homes, then check the route stays single-service and the right price band is marked.
 - `npm run typecheck`: clean.
 - `npx next build`: exit 0.
-- No horizontal overflow at 320, 390, 768, 1280 or 1440 CSS px. Desktop and mobile full-page screenshots were checked.
-- `impeccable detect`: no findings on the changed files. The finish review (run inline) found 5 issues: an eyebrow kicker, status kickers, a hard button shadow, a one-sided bar and a mobile wrap. All 5 were fixed and verified on recaptured screenshots.
+- No horizontal overflow at 320, 390, 768, 1280 or 1440 CSS px. Desktop and mobile full-page screenshots were checked, and the service tabs and home toggles were clicked in a real browser.
+- `impeccable detect`: no warnings on the changed files (25 advisories: font sizes not on DESIGN.md's short type scale). The finish review (run inline) found 5 issues: an eyebrow kicker, status kickers, a hard button shadow, a one-sided bar and a mobile wrap. All 5 were fixed and verified on recaptured screenshots.
 - Known gap: the before/after "photos" in the example conversation are simple drawings, not photographs.

@@ -3,9 +3,9 @@ import type { Metadata } from "next";
 import { AudienceLanding } from "@/components/marketing/AudienceLanding";
 
 export const metadata: Metadata = {
-  title: "Bundleen for HOAs — Recurring home services on one route day",
+  title: "Bundleen for HOAs — Recurring home services, one route per service",
   description:
-    "Bring recurring pool care and gardening to your HOA's residents at no cost to the association. Neighbors share one provider and one route day, and the price drops as more homes sign up.",
+    "Bring recurring pool care and gardening to your HOA's residents at no cost to the association. Each service runs its own route with one provider, and the price drops as more homes join it.",
 };
 
 export default function HomePage() {
@@ -13,8 +13,8 @@ export default function HomePage() {
     <AudienceLanding
       audience="hoa"
       eyebrow="For HOA boards and community managers"
-      title={<>One route day per street. <em>Residents will just text.</em></>}
-      description="Bundleen will run recurring pool care and a gardener for your residents, at no cost to your HOA, with car wash and more coming soon. Neighbors on the same street share one provider and one route day, and the price drops as more homes join."
+      title={<>One route per service. <em>Residents will just text.</em></>}
+      description="Bundleen will run recurring pool care and a gardener for your residents, at no cost to your HOA, with car wash and more coming soon. Each service runs its own route with one provider, so neighbors on a pool route share one pool provider, and the price drops as more homes join."
       plannedAgent="Residents text a Bundleen agent to confirm tomorrow’s visit, move it to the provider’s next route day, see before-and-after photos, or report a problem."
       action={{ href: "/community-onboarding", label: "Bring Bundleen to your community" }}
       pricingExample
@@ -46,7 +46,7 @@ export default function HomePage() {
         { question: "What sets the residents’ price?", answer: "The provider quotes one price for each group size. Residents see one all-in monthly price, with no other fees. It drops when the group reaches the next size band." },
         { question: "What do we bring to our board?", answer: "Our board packet has a one-page overview, the draft pilot agreement, a sample resident announcement, a sample insurance certificate and a note on the planned reserve share. The legal sections are drafts pending legal review.", link: { href: "/hoa/pilot", label: "Read the board packet" } },
       ]}
-      start={{ title: <>Put your community<br />{" "}<em>on one route day.</em></>, body: "Start a conversation about your HOA’s residents and the services they need." }}
+      start={{ title: <>Start your community’s<br />{" "}<em>first route.</em></>, body: "Start a conversation about your HOA’s residents and the services they need." }}
     />
   );
 }

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import Image from "next/image";
 import Link from "next/link";
 
-import { PricingExample } from "./PricingExample";
+import { RouteExplorer, RoutePlanner, RoutePricing } from "./RoutePlanner";
 import { ServiceCatalog } from "./ServiceCatalog";
 
 type Action = { href: string; label: string };
@@ -27,63 +27,6 @@ function Arrow({ diagonal = false }: { diagonal?: boolean }) {
   return <svg aria-hidden="true" focusable="false"><use href={diagonal ? "#landing-arrow-up" : "#landing-arrow"} /></svg>;
 }
 
-/** Curb-painted house number, drawn on the map. */
-function CurbPlate({ x, y, number }: { x: number; y: number; number: string }) {
-  return (
-    <g className="curb-plate" transform={`translate(${x} ${y})`}>
-      <rect width="46" height="18" rx="1.5" />
-      <text x="23" y="14" textAnchor="middle">{number}</text>
-    </g>
-  );
-}
-
-function Lot({ x, y, flip = false, pool = false }: { x: number; y: number; flip?: boolean; pool?: boolean }) {
-  const houseY = flip ? y + 70 : y + 14;
-  const driveY = flip ? y : y + 82;
-  return (
-    <g className="lot">
-      <rect className="lawn" x={x} y={y} width="210" height="150" rx="3" />
-      <rect className="roof" x={x + 22} y={houseY} width="112" height="66" rx="2" />
-      <path className="ridge" d={`M${x + 22} ${houseY + 33}h112`} />
-      <rect className="drive" x={x + 150} y={driveY} width="40" height={flip ? 70 : 68} />
-      {pool ? <rect className="pool" x={x + 40} y={flip ? y + 16 : y + 96} width="76" height="40" rx="12" /> : <circle className="tree" cx={x + 62} cy={flip ? y + 38 : y + 116} r="20" />}
-    </g>
-  );
-}
-
-/** Top-down street on an example route day. Decorative: the stops are repeated as text beside it. */
-function StreetMap() {
-  return (
-    <svg className="street-map" viewBox="0 0 720 440" aria-hidden="true" focusable="false" preserveAspectRatio="xMidYMid meet">
-      <rect className="concrete" x="0" y="0" width="720" height="440" />
-      <Lot x={8} y={12} pool />
-      <Lot x={254} y={12} />
-      <Lot x={500} y={12} pool />
-      <Lot x={8} y={278} flip />
-      <Lot x={254} y={278} flip pool />
-      <Lot x={500} y={278} flip />
-      <rect className="asphalt" x="0" y="176" width="720" height="88" />
-      <path className="center-line" d="M0 220H720" />
-      <CurbPlate x={60} y={162} number="1418" />
-      <CurbPlate x={306} y={162} number="1422" />
-      <CurbPlate x={552} y={162} number="1426" />
-      <CurbPlate x={60} y={262} number="1419" />
-      <CurbPlate x={306} y={262} number="1423" />
-      <CurbPlate x={552} y={262} number="1427" />
-      <path className="route" pathLength="1" d="M0 200H164c6 0 10-4 10-10v-14 14c0 6 4 10 10 10H392c8 0 14 6 14 14v48-28c0-8 6-14 14-14H656c6 0 10-4 10-10v-14" />
-      <circle className="stop stop-done" cx="174" cy="176" r="9" />
-      <circle className="stop stop-next" cx="666" cy="176" r="9" />
-      <circle className="stop stop-soon" cx="406" cy="262" r="9" />
-    </svg>
-  );
-}
-
-const stops = [
-  { id: "pool", number: "1418", service: "Pool care", status: "Done 9:12", note: "Before and after photos sent", kind: "done" },
-  { id: "wash", number: "1423", service: "Car wash", status: "Coming soon", note: "Taking interest now", kind: "soon" },
-  { id: "garden", number: "1426", service: "Gardener", status: "Tomorrow 9–11", note: "Reply OK or RESCHEDULE", kind: "next" },
-] as const;
-
 function BeforeAfter() {
   return (
     <div className="proof-plates">
@@ -99,13 +42,13 @@ function BeforeAfter() {
   );
 }
 
-/** HOA homepage: one street on route day, with the planned resident agent. */
+/** HOA homepage: one route per service on an example street, with the planned resident agent. */
 export function RouteDayHome(props: RouteDayHomeProps) {
   return (
     <>
       <section className="route-hero" aria-labelledby="hero-title">
-        <div className="road">
-          <div className="shell road-inner">
+        <RoutePlanner>
+          <div className="shell hero-grid">
             <div className="hero-copy">
               <h1 id="hero-title">{props.title}</h1>
               <p className="hero-description">{props.description}</p>
@@ -115,29 +58,16 @@ export function RouteDayHome(props: RouteDayHomeProps) {
               </div>
               <p className="hero-audience">{props.lead}</p>
             </div>
-            <div className="route-figure">
-              <StreetMap />
-              <p className="route-caption">Example route day on one street</p>
-              <ol className="route-stops" role="list">
-                {stops.map((stop) => (
-                  <li className={`route-stop stop-${stop.id} is-${stop.kind}`} key={stop.id}>
-                    <span className="curb-number">{stop.number}</span>
-                    <span className="stop-service">{stop.service}</span>
-                    <span className="stop-status">{stop.status}</span>
-                    <span className="stop-note">{stop.note}</span>
-                  </li>
-                ))}
-              </ol>
+            <RouteExplorer />
+          </div>
+          <div className="sidewalk shell">
+            <RoutePricing />
+            <div className="sidewalk-side">
+              <p className="planned-agent"><span className="planned-tag">Planned for the pilot</span> {props.plannedAgent}</p>
+              <Link className="quiet-link" href="#services">See the services <Arrow /></Link>
             </div>
           </div>
-        </div>
-        <div className="sidewalk shell">
-          <PricingExample />
-          <div className="sidewalk-side">
-            <p className="planned-agent"><span className="planned-tag">Planned for the pilot</span> {props.plannedAgent}</p>
-            <Link className="quiet-link" href="#services">See the services <Arrow /></Link>
-          </div>
-        </div>
+        </RoutePlanner>
       </section>
 
       <section className="agent-section shell" id="agent" aria-labelledby="agent-title">

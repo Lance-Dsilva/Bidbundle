@@ -22,7 +22,7 @@ const NAVIGATION = [
   ["Sign in", "/sign-in"],
 ] as const;
 const AUDIENCES = [
-  { name: "HOA", Page: HomePage, heading: "One route day per street. Residents will just text.", action: "Bring Bundleen to your community", href: "/community-onboarding" },
+  { name: "HOA", Page: HomePage, heading: "One route per service. Residents will just text.", action: "Bring Bundleen to your community", href: "/community-onboarding" },
   { name: "resident", Page: ResidentsPage, heading: "Your neighbors. Your next service.", action: "Open my community", href: "/app/homeowner/community" },
   { name: "provider", Page: ProvidersPage, heading: "Nearby homes. Better routes.", action: "Apply as a provider", href: "/get-started?role=provider" },
 ] as const;
@@ -430,11 +430,52 @@ describe("route-day HOA homepage (#135)", () => {
     expect(agent).toHaveTextContent("decided by a person on our team, never by the agent");
   });
 
-  it("shows the example route as an illustration, not a live schedule", () => {
+  it("shows the example street as an illustration, not a live schedule", () => {
     render(<HomePage />);
     const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
-    expect(within(hero).getByText("Example route day on one street")).toBeInTheDocument();
+    expect(within(hero).getByText(/^Example street\. Each service runs its own route with one provider\./)).toBeInTheDocument();
     for (const svg of hero.querySelectorAll("svg")) expect(svg).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("runs one service per route: the pool route only takes homes with a pool", () => {
+    render(<HomePage />);
+    const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
+    const services = within(hero).getByRole("group", { name: "Choose a service route" });
+    expect(within(services).getByRole("button", { name: "Pool care" })).toHaveAttribute("aria-pressed", "true");
+    const homes = within(hero).getAllByRole("button", { pressed: false }).concat(within(hero).getAllByRole("button", { pressed: true })).filter((button) => /^14\d\d/.test(button.getAttribute("aria-label") ?? ""));
+    expect(homes.length).toBe(7);
+    for (const home of homes) expect(home).toHaveAccessibleName(/has a pool$/);
+    expect(within(hero).getByText(/3 homes on the pool route\./)).toBeInTheDocument();
+
+    fireEvent.click(within(services).getByRole("button", { name: "Gardener" }));
+    expect(within(services).getByRole("button", { name: "Gardener" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(services).getByRole("button", { name: "Pool care" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(hero).getByText(/4 homes on the gardener route\./)).toBeInTheDocument();
+    expect(within(hero).queryByText(/on the pool route/)).toBeNull();
+    const gardenHomes = within(hero).getAllByRole("button").filter((button) => /^14\d\d/.test(button.getAttribute("aria-label") ?? ""));
+    expect(gardenHomes).toHaveLength(12);
+  });
+
+  it("adds a home to the pool route and marks the example price band it reaches", () => {
+    render(<HomePage />);
+    const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
+    const tier = (homes: string) => within(hero).getByText(homes).parentElement!;
+    expect(tier("3–5 homes")).toHaveAttribute("aria-current", "true");
+    for (const number of ["1410", "1422", "1415"]) fireEvent.click(within(hero).getByRole("button", { name: `${number}, has a pool` }));
+    expect(within(hero).getByRole("button", { name: "1410, has a pool" })).toHaveAttribute("aria-pressed", "true");
+    expect(hero.querySelector(".route-readout")).toHaveTextContent("6 homes on the pool route. The 6–9 home example price applies.");
+    expect(tier("6–9 homes")).toHaveAttribute("aria-current", "true");
+    expect(tier("3–5 homes")).not.toHaveAttribute("aria-current");
+    fireEvent.click(within(hero).getByRole("button", { name: "1410, has a pool" }));
+    expect(within(hero).getByText(/5 homes on the pool route\./)).toBeInTheDocument();
+  });
+
+  it("shows car wash without a route while it is coming soon", () => {
+    render(<HomePage />);
+    const hero = screen.getByRole("heading", { level: 1 }).closest("section")!;
+    fireEvent.click(within(hero).getByRole("button", { name: /^Car wash/ }));
+    expect(within(hero).getByText(/Car wash is coming soon\./)).toBeInTheDocument();
+    expect(within(hero).queryAllByRole("button").filter((button) => /^14\d\d/.test(button.getAttribute("aria-label") ?? ""))).toHaveLength(0);
   });
 
   it("keeps the agent section off the resident and provider pages", () => {
