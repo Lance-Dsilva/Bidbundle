@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ configured: true, consume: vi.fn() }));
 vi.mock("@/lib/server/rate-limit", async (original) => ({ ...await original<typeof import("@/lib/server/rate-limit")>(), isRedisConfigured: () => state.configured, consumeRateLimit: state.consume }));
-import { guardCommunityInterest } from "@/lib/server/community-interest-guard";
+import { guardCommunityInterest, guardInstantPrices } from "@/lib/server/community-interest-guard";
 import { RATE_LIMITS } from "@/lib/server/rate-limit";
 function request(headers: Record<string, string | undefined> = {}) { const actual = new Headers({ "x-real-ip": "203.0.113.7" }); for (const [key, value] of Object.entries(headers)) if (value !== undefined) actual.set(key, value); return new Request("https://bundleen.test/api/community-interest", { method: "POST", headers: actual }); }
 beforeEach(() => { state.configured = true; state.consume.mockReset().mockResolvedValue({ success: true, retryAfterSeconds: 1 }); vi.stubEnv("NODE_ENV", "test"); vi.stubEnv("VERCEL_ENV", undefined); vi.stubEnv("RATE_LIMIT_IDENTIFIER_SECRET", "independent-community interest-test-salt"); });
 afterEach(() => vi.unstubAllEnvs());
 describe("anonymous community interest abuse and privacy guard", () => {
+  it("bounds instant-price lookups in their own bucket (#117)", async () => { expect(RATE_LIMITS.instantPrices).toEqual({ attempts: 20, window: "15 m" }); await expect(guardInstantPrices(request())).resolves.toBeNull(); expect(state.consume).toHaveBeenCalledWith("instantPrices", expect.stringMatching(/^[0-9a-f]{32}$/)); await expect(guardInstantPrices(request({ origin: "https://evil.test" }))).resolves.toMatchObject({ status: 403 }); });
   it("uses a dedicated bounded community interest bucket", async () => { expect(RATE_LIMITS.communityInterest).toEqual({ attempts: 10, window: "15 m" }); await expect(guardCommunityInterest(request())).resolves.toBeNull(); expect(state.consume).toHaveBeenCalledWith("communityInterest", expect.stringMatching(/^[0-9a-f]{32}$/)); expect(state.consume.mock.calls[0][1]).not.toContain("203.0.113.7"); });
   it("uses trusted Vercel IP precedence and ignores appended spoofed values", async () => {
     await guardCommunityInterest(request({ "x-vercel-forwarded-for": "198.51.100.4, 192.0.2.88", "x-forwarded-for": "192.0.2.1" })); const first = state.consume.mock.calls[0][1];

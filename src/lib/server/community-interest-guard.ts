@@ -41,9 +41,21 @@ export async function guardAddressRequest(request: Request): Promise<CommunityIn
   });
 }
 
+export const INSTANT_PRICES_UNAVAILABLE = "We could not look up prices right now. Please try again shortly.";
+
+/** The same protection for public instant-price lookups (#117). */
+export async function guardInstantPrices(request: Request): Promise<CommunityInterestGuardFailure | null> {
+  return guardAnonymousIntake(request, {
+    limit: "instantPrices",
+    identifier: "instant-prices-v1",
+    crossSite: "Look up prices from this site.",
+    unavailable: INSTANT_PRICES_UNAVAILABLE,
+  });
+}
+
 async function guardAnonymousIntake(
   request: Request,
-  options: { limit: "communityInterest" | "serviceInterest" | "addressRequest"; identifier: string; crossSite: string; unavailable: string },
+  options: { limit: "communityInterest" | "serviceInterest" | "addressRequest" | "instantPrices"; identifier: string; crossSite: string; unavailable: string },
 ): Promise<CommunityInterestGuardFailure | null> {
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
