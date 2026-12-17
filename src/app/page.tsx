@@ -3,9 +3,9 @@ import type { Metadata } from "next";
 import { AudienceLanding } from "@/components/marketing/AudienceLanding";
 
 export const metadata: Metadata = {
-  title: "Bundleen for HOAs — Recurring services, cheaper with neighbors",
+  title: "Bundleen for HOAs — Recurring home services, one route per service",
   description:
-    "Bring recurring home services to your HOA's residents at no cost to the association. Neighbors join the same service, and the price drops as more homes sign up.",
+    "Bring recurring pool care and gardening to your HOA's residents at no cost to the association. Each service runs its own route with one provider, and the price drops as more homes join it.",
 };
 
 export default function HomePage() {
@@ -13,19 +13,20 @@ export default function HomePage() {
     <AudienceLanding
       audience="hoa"
       eyebrow="For HOA boards and community managers"
-      title={<>Recurring home services, <em>cheaper with your neighbors.</em></>}
-      description="Recurring home services for your residents, at no cost to your HOA. Pool care and a gardener come first, with pest control and more to follow. The more neighbors join a service, the lower the price for everyone."
+      title={<>One route per service. <em>Residents will just text.</em></>}
+      description="Bundleen will run recurring pool care and a gardener for your residents, at no cost to your HOA, with car wash and more coming soon. Each service runs its own route with one provider, so neighbors on a pool route share one pool provider, and the price drops as more homes join."
+      plannedAgent="Residents text a Bundleen agent to confirm tomorrow’s visit, move it to the provider’s next route day, see before-and-after photos, or report a problem."
       action={{ href: "/community-onboarding", label: "Bring Bundleen to your community" }}
       pricingExample
       serviceCatalog
-      benefitsTitle={<>More for residents.<br />{" "}Nothing for your HOA to run.</>}
+      benefitsTitle={<>Nothing for your HOA to run.</>}
       benefits={[
         { icon: "leaf", title: "Prices that drop together", body: "Service can start with the first homes. As more neighbors join, the group reaches lower price bands and everyone pays less." },
         { icon: "clean", title: "One trusted provider per service", body: "Licensed, insured local providers quote one price per group size, so residents compare like with like." },
         { icon: "calendar", title: "Light work for your HOA", body: "Approve the announcement to residents. Bundleen handles sign-ups, scheduling and resident questions." },
       ]}
       story={{
-        title: <>More homes.<br />{" "}<em>Lower prices.</em></>,
+        title: <>More homes on a street.<br />{" "}<em>Lower prices.</em></>,
         paragraphs: [
           "A provider serving many homes on the same streets spends less time driving and can charge each home less. Bundleen groups neighbors who want the same recurring service so that saving reaches residents.",
           "Residents choose the services they want. Your HOA never has to run a vendor program, collect payments or field service calls.",
@@ -45,7 +46,7 @@ export default function HomePage() {
         { question: "What sets the residents’ price?", answer: "The provider quotes one price for each group size. Residents see one all-in monthly price, with no other fees. It drops when the group reaches the next size band." },
         { question: "What do we bring to our board?", answer: "Our board packet has a one-page overview, the draft pilot agreement, a sample resident announcement, a sample insurance certificate and a note on the planned reserve share. The legal sections are drafts pending legal review.", link: { href: "/hoa/pilot", label: "Read the board packet" } },
       ]}
-      start={{ title: <>Bring your<br />{" "}<em>community together.</em></>, body: "Start a conversation about your HOA’s residents and the services they need." }}
+      start={{ title: <>Start your community’s<br />{" "}<em>first route.</em></>, body: "Start a conversation about your HOA’s residents and the services they need." }}
     />
   );
 }

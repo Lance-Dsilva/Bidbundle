@@ -21,19 +21,16 @@ export function ServiceCatalog() {
   return (
     <section className="catalog shell" id="services" aria-labelledby="catalog-title">
       <div className="section-heading">
-        <div>
-          <p className="eyebrow">Services</p>
-          <h2 id="catalog-title">One place for the<br />{" "}services homes need.</h2>
-        </div>
-        <p>We start in California with pool care and a gardener. More services follow as residents ask for them.</p>
+        <h2 id="catalog-title">Every service gets<br />{" "}its own route.</h2>
+        <p>We start in California with pool care and a gardener, each on its own route with its own provider. Car wash and more follow as residents ask for them.</p>
       </div>
       <ul className="catalog-list" role="list">
         {(catalog.services as Service[]).map((service) => {
           const status = catalogStatus(service.status);
           return (
             <li className={`catalog-item status-${status}`} key={service.key}>
-              <p className="catalog-status">{catalog.statuses[status]}</p>
               <h3>{service.name}</h3>
+              <p className="catalog-status">{catalog.statuses[status]}</p>
               {status !== "coming_soon" && service.cadence ? <p className="catalog-cadence">{service.cadence}</p> : null}
               {status !== "coming_soon" && service.summary ? <p>{service.summary}</p> : null}
               {status === "coming_soon" ? <ServiceInterestButton serviceKey={service.key} serviceName={service.name} /> : null}

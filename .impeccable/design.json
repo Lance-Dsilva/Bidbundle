@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-15T23:21:44.428816+00:00",
+  "title": "Design System: Bundleen HOA homepage",
+  "extensions": {
+    "colorMeta": {
+      "teal": {
+        "role": "primary",
+        "displayName": "Teal",
+        "canonical": "#087666"
+      },
+      "copper": {
+        "role": "secondary",
+        "displayName": "Copper",
+        "canonical": "#b36c28"
+      },
+      "paper": {
+        "role": "neutral",
+        "displayName": "Paper",
+        "canonical": "#f8f6ef"
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#193e34"
+      },
+      "tint": {
+        "role": "neutral",
+        "displayName": "Tint",
+        "canonical": "#e6ecdc"
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The h1 only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Section h2s."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Route name and card leads."
+      },
+      "curb-number": {
+        "displayName": "Curb number",
+        "purpose": "Curb plates and step numbers only."
+      }
+    },
+    "shadows": [],
+    "motion": [
+      {
+        "name": "route-draw",
+        "value": ".9s cubic-bezier(.16, 1, .3, 1)",
+        "purpose": "Draws the route line when the route changes."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "lg",
+        "value": "1100px"
+      },
+      {
+        "name": "md",
+        "value": "900px"
+      },
+      {
+        "name": "sm",
+        "value": "760px"
+      },
+      {
+        "name": "xs",
+        "value": "420px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action per band.",
+      "html": "<a class=\"ds-btn\" href=\"#\">Bring Bundleen to your community</a>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;padding:16px 22px;background:#087666;color:#fff;border-radius:4px;font:800 15px Overpass,Arial,sans-serif;text-decoration:none}.ds-btn:hover{background:#085e53}.ds-btn:active{transform:translateY(1px)}.ds-btn:focus-visible{outline:3px solid #b36c28;outline-offset:6px}"
+    },
+    {
+      "name": "Service Tab",
+      "kind": "chip",
+      "refersTo": "service-tab",
+      "description": "Chooses which service's route the street shows.",
+      "html": "<button class=\"ds-tab\" aria-pressed=\"true\">Pool care</button><button class=\"ds-tab\" aria-pressed=\"false\">Gardener</button>",
+      "css": ".ds-tab{min-height:44px;padding:8px 16px;margin-right:8px;border:2px solid #193e34;border-radius:999px;background:transparent;color:#193e34;font:800 15px Overpass,Arial,sans-serif}.ds-tab:hover{background:#e6ecdc}.ds-tab[aria-pressed=true]{background:#193e34;color:#f8f6ef}.ds-tab:focus-visible{outline:3px solid #b36c28;outline-offset:4px}"
+    },
+    {
+      "name": "Curb Plate",
+      "kind": "custom",
+      "refersTo": "curb-plate",
+      "description": "House or step number.",
+      "html": "<span class=\"ds-plate\">1418</span>",
+      "css": ".ds-plate{display:inline-block;padding:1px 5px 0;background:#193e34;color:#f8f6ef;border-radius:2px;font:800 14px 'Big Shoulders Stencil',Impact,sans-serif;letter-spacing:.05em}"
+    },
+    {
+      "name": "Street Lot",
+      "kind": "button",
+      "description": "A home that can join the selected route.",
+      "html": "<button class=\"ds-lot\" aria-pressed=\"true\" aria-label=\"1418, has a pool\"><span>1418</span></button>",
+      "css": ".ds-lot{width:96px;height:96px;border:0;border-radius:4px;background:#c7d8bd;display:grid;place-items:end center;padding-bottom:8px}.ds-lot span{background:#193e34;color:#f8f6ef;padding:1px 5px;border-radius:2px;font:800 13px 'Big Shoulders Stencil',Impact,sans-serif}.ds-lot:hover{box-shadow:inset 0 0 0 2px #087666}.ds-lot[aria-pressed=true]{background:#fffdf8;box-shadow:inset 0 0 0 3px #087666}.ds-lot:focus-visible{outline:3px solid #b36c28;outline-offset:4px}"
+    },
+    {
+      "name": "Planned Tag",
+      "kind": "chip",
+      "description": "Marks anything not yet live.",
+      "html": "<span class=\"ds-planned\">Planned for the pilot</span>",
+      "css": ".ds-planned{display:inline-block;padding:4px 8px 2px;background:#193e34;color:#f8f6ef;border-radius:2px;font:800 12px Overpass,Arial,sans-serif;letter-spacing:.06em;text-transform:uppercase}"
+    },
+    {
+      "name": "Message Bubble",
+      "kind": "card",
+      "description": "Example agent conversation.",
+      "html": "<div class=\"ds-thread\"><p class=\"ds-bubble\">Maria can come tomorrow, 9–11.</p><p class=\"ds-bubble ds-me\">OK</p></div>",
+      "css": ".ds-thread{background:#fffdf8;border:1px solid #cfd8ca;border-radius:8px;padding:20px;display:grid;gap:10px}.ds-bubble{margin:0;max-width:80%;padding:12px 14px;border-radius:14px;background:#e6ecdc;color:#193e34;font:400 15px Overpass,Arial,sans-serif}.ds-me{justify-self:end;background:#087666;color:#fff}"
+    }
+  ],
+  "narrative": {
+    "northStar": "One Route Per Service",
+    "overview": "The homepage is built around a small example street. A visitor picks a service and taps homes to add them to its route. Each route serves one service with one provider: the pool route only visits homes with a pool, and the gardener route is a separate route. Routes are never mixed.",
+    "keyCharacteristics": [
+      "Paper field, with ink-green bands for the steps and the closing call.",
+      "An interactive example street: service tabs, tappable homes, and a route line that only joins homes on that service.",
+      "Curb-number plates in a stencil face mark homes and steps.",
+      "Teal is the action color. Copper draws the example route."
+    ],
+    "rules": [
+      {
+        "name": "The One Route Rule",
+        "body": "A route line only ever connects homes on a single service. Never draw two services on one route.",
+        "section": "colors"
+      }
+    ],
+    "dos": [
+      "Do label every illustration as an example, and every capability that isn't live yet as planned.",
+      "Do keep each route to one service and one provider.",
+      "Do gate motion behind prefers-reduced-motion: no-preference."
+    ],
+    "donts": [
+      "Don't introduce colors outside the landing palette for page chrome.",
+      "Don't put a kicker or eyebrow above a heading.",
+      "Don't show customer counts, ratings or quotes; there are none yet."
+    ]
+  }
+}

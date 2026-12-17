@@ -14,13 +14,13 @@ function homesLabel(minHomes: number, maxHomes: number | null) {
  * Illustrative all-in group prices (#118): what a resident pays per month,
  * with no other fees. Real prices come from provider quotes.
  */
-export function PricingExample() {
+export function PricingExample({ activeMinHomes }: { activeMinHomes?: number } = {}) {
   return (
     <div className="hero-example" role="group" aria-labelledby="pricing-example-title">
       <p className="example-label" id="pricing-example-title">Example · {pricingExample.service}</p>
       <dl className="example-tiers">
         {pricingExample.tiers.map((tier) => (
-          <div key={tier.minHomes}>
+          <div key={tier.minHomes} className={tier.minHomes === activeMinHomes ? "is-active" : undefined} aria-current={tier.minHomes === activeMinHomes ? "true" : undefined}>
             <dt>{homesLabel(tier.minHomes, tier.maxHomes)}</dt>
             <dd><strong>{money(tier.monthlyAllInCents)}</strong><span> /month per home, all-in</span></dd>
           </div>
