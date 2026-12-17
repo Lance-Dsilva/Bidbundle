@@ -2,6 +2,7 @@ const $=selector=>document.querySelector(selector)
 const all=selector=>[...document.querySelectorAll(selector)]
 // One dialog per task, with links that work from the policy pages too.
 const panel=$('#panel'),inside=$('#inside')
+const eyebrow=panel.querySelector('.eyebrow'),brand=eyebrow.textContent
 const workflows={
  board:['Request a board overview','Request overview'],
  address:['Check my address','Request address review'],
@@ -54,7 +55,11 @@ function show(type){
  clearTimeout(closeTimer)
  if(!Object.hasOwn(workflows,type)){if(panel.open)panel.close();return}
  const [title,action]=workflows[type]
+ eyebrow.style.display=''
+ eyebrow.textContent=type==='announcement'?brand:brand+' · Demo'
  $('#title').removeAttribute('tabindex')
+ $('#title').style.textAlign=''
+ $('#title').style.margin=''
  $('#title').textContent=title
  if(type==='announcement'){
   inside.innerHTML='<p>Share this draft after board approval.</p><p id="message"></p><button class="btn dark" id="copy">Copy announcement</button><p role="status"></p>'
@@ -65,7 +70,7 @@ function show(type){
    catch{const range=document.createRange();range.selectNodeContents($('#message'));const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);button.nextElementSibling.textContent='Copy the selected text to share it.'}
   }
  }else{
-  inside.innerHTML='<p>Demo only. Use sample details. Nothing will be sent or saved.</p><form method="dialog" autocomplete="off">'+fields(type)+'<p class="consent"><a href="/terms.html" target="_blank" rel="noopener">Pilot terms</a> · <a href="/privacy.html" target="_blank" rel="noopener">Privacy notice</a></p><button class="btn dark">'+action+'</button><p role="alert" id="feedback"></p></form>'
+  inside.innerHTML='<form method="dialog" autocomplete="off">'+fields(type)+'<p class="consent"><a href="/terms.html" target="_blank" rel="noopener">Pilot terms</a> · <a href="/privacy.html" target="_blank" rel="noopener">Privacy notice</a></p><button class="btn dark">'+action+'</button><p role="alert" id="feedback"></p></form>'
   const form=inside.querySelector('form')
   if(type==='address'){
    const checked=all('.services input:checked')
@@ -84,8 +89,11 @@ function submit(e){
  if(Object.values(data).some(value=>!value.trim())){feedback.textContent='Complete each field before submitting.';return}
  if(data.zip&&(!/^[0-9]{5}$/.test(data.zip)||+data.zip<90001||+data.zip>96162)){feedback.textContent='The pilot is in California. Check your California ZIP code.';return}
  const title=$('#title')
- title.innerHTML='<span aria-hidden="true">✓</span> Done'
- inside.innerHTML='<p role="status">Nothing was sent or saved.</p>'
+ eyebrow.style.display='none'
+ title.textContent='Done'
+ title.style.textAlign='center'
+ title.style.margin='0'
+ inside.replaceChildren()
  panel.scrollTop=0
  title.tabIndex=-1
  title.focus({preventScroll:true})

@@ -56,10 +56,13 @@ describe.each(["index.html", "overview.html"])("%s demo forms", page => {
 
   it.each(["board", "address", "provider", "contact"])("completes %s locally and closes", type => {
     const { form, link } = open(type);
+    expect(panel.querySelector(".eyebrow")).toHaveTextContent(/demo/i);
+    expect(panel).not.toHaveTextContent(/sent or saved/i);
     expect(form.checkValidity()).toBe(true);
     form.requestSubmit();
-    expect(panel.querySelector("#title")).toHaveTextContent("Done");
-    expect(panel).toHaveTextContent(/nothing was sent or saved/i);
+    expect(panel.querySelector("#title")).toHaveTextContent(/^Done$/);
+    expect(panel.querySelector(".eyebrow")).not.toBeVisible();
+    expect(panel.querySelector("#inside")).toBeEmptyDOMElement();
     expect(panel.querySelector("form")).toBeNull();
     vi.advanceTimersByTime(1000);
     expect(panel.open).toBe(true);
@@ -68,6 +71,7 @@ describe.each(["index.html", "overview.html"])("%s demo forms", page => {
     expect(document.activeElement).toBe(link);
     expect(location.hash).not.toBe("#" + type);
     link.click();
+    expect(panel.querySelector(".eyebrow")).toBeVisible();
     expect(panel.querySelector("input[name=email]")).toHaveValue("");
   });
 
