@@ -21,6 +21,17 @@ it('allows only one concurrent decision against real PostgreSQL',async()=>{
  await db.$disconnect();
 });
 import {submitVisitorInterest} from '@/lib/server/service-interest';
+it('does not let an unverified repeat signup redirect an existing subscriber',async()=>{
+ const db=state.client=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL})});
+ try {
+  const email=crypto.randomUUID()+'@example.invalid';
+  await submitVisitorInterest({serviceKey:'review-coming-soon',email,addressLine1:'12 Original St',postalCode:'99997'});
+  const before=await db.serviceInterest.findUniqueOrThrow({where:{serviceKey_email:{serviceKey:'review-coming-soon',email}}});
+  await submitVisitorInterest({serviceKey:'review-coming-soon',email,addressLine1:'99 Attacker St',postalCode:'99996'});
+  const after=await db.serviceInterest.findUniqueOrThrow({where:{serviceKey_email:{serviceKey:'review-coming-soon',email}}});
+  expect(after).toEqual(before);
+ } finally { await db.$disconnect(); }
+});
 it('matches imported apartment labels for visitor interest',async()=>{
  const db=state.client=new PrismaClient({adapter:new PrismaPg({connectionString:process.env.DATABASE_URL})});
  const visitorEmail=crypto.randomUUID()+'@example.invalid';
