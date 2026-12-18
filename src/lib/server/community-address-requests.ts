@@ -1,7 +1,7 @@
 import "server-only";
 
 import { Prisma } from "@/generated/prisma/client";
-import { addressMatchKey, unitFromLabel } from "@/lib/address-match";
+import { addressMatchKey } from "@/lib/address-match";
 import {
   boundarySummary,
   parseBoundary,
@@ -14,6 +14,7 @@ import {
 } from "@/lib/community-boundary";
 import { AddressAmbiguousError, resolveForStorage } from "@/lib/server/address-verification";
 import { db } from "@/lib/server/db";
+import { effectiveHomeAddressSelect, matchesHomeAddress } from "@/lib/server/effective-home-address";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { unitLabelSuffix } from "@/lib/server/hoa-units";
 
@@ -68,14 +69,7 @@ export async function getCommunityAddressOverview(communityId: string): Promise<
 /** Address list homes are few per community; this bounds a pathological one. */
 const MAX_UNITS_SCANNED = 20_000;
 
-async function onAddressList(communityId: string, key: string): Promise<{ id: string } | null> {
-  const units = await db.communityUnit.findMany({
-    where: { communityId },
-    select: { id: true, label: true, addressLine1: true },
-    take: MAX_UNITS_SCANNED,
-  });
-  return units.find((unit) => addressMatchKey(unit.addressLine1, unitFromLabel(unit.label)) === key) ?? null;
-}
+const ADDRESS_MATCH_AMBIGUOUS = "We could not determine one address list for this home. Contact support to review the address.";
 
 /**
  * Locates the address, finds the community whose boundary holds it and, if
@@ -108,15 +102,25 @@ export async function submitAddressRequest(
     select: { id: true, boundary: true },
     orderBy: { createdAt: "asc" },
   });
-  const community = communities.find((candidate) => {
+  const containing = communities.filter((candidate) => {
     const boundary = storedBoundary(candidate.boundary);
     return boundary !== null && pointInBoundary(boundary, location.longitude, location.latitude);
   });
-  if (!community) return { status: "outside" };
+  if (containing.length === 0) return { status: "outside" };
 
   const key = addressMatchKey(location.addressLine1, input.unit) ?? addressMatchKey(input.addressLine1, input.unit);
   if (!key) throw new HoaWorkflowError("Enter a street address with a house number.", 400);
-  if (await onAddressList(community.id, key)) return { status: "on_file" };
+  const units = await db.communityUnit.findMany({
+    where: { communityId: { in: containing.map(community => community.id) } },
+    select: effectiveHomeAddressSelect,
+    take: MAX_UNITS_SCANNED + 1,
+  });
+  if (units.length > MAX_UNITS_SCANNED) throw new HoaWorkflowError(ADDRESS_MATCH_AMBIGUOUS);
+  const matches = units.filter(unit => matchesHomeAddress(unit, key, location.postalCode, true));
+  if (matches.length > 1) throw new HoaWorkflowError(ADDRESS_MATCH_AMBIGUOUS);
+  if (matches.length === 1) return { status: "on_file" };
+  if (containing.length !== 1) throw new HoaWorkflowError(ADDRESS_MATCH_AMBIGUOUS);
+  const community = containing[0]!;
 
   await db.communityAddressRequest.upsert({
     where: { communityId_addressKey: { communityId: community.id, addressKey: key } },
@@ -169,10 +173,13 @@ export async function decideAddressRequest(
 
     const units = await tx.communityUnit.findMany({
       where: { communityId },
-      select: { id: true, label: true, addressLine1: true },
-      take: MAX_UNITS_SCANNED,
+      select: effectiveHomeAddressSelect,
+      take: MAX_UNITS_SCANNED + 1,
     });
-    const existing = units.find((unit) => addressMatchKey(unit.addressLine1, unitFromLabel(unit.label)) === request.addressKey);
+    if (units.length > MAX_UNITS_SCANNED) throw new HoaWorkflowError(ADDRESS_MATCH_AMBIGUOUS);
+    const matches = units.filter(unit => matchesHomeAddress(unit, request.addressKey, request.postalCode, true));
+    if (matches.length > 1) throw new HoaWorkflowError(ADDRESS_MATCH_AMBIGUOUS);
+    const existing = matches[0];
     const label = request.unit ? `${request.addressLine1}, ${unitLabelSuffix(request.unit)}` : request.addressLine1;
     if (!existing && units.some((unit) => unit.label.toLowerCase() === label.toLowerCase())) {
       throw new HoaWorkflowError(`A home labelled "${label}" already exists with a different address. Fix it on the address list first.`);
