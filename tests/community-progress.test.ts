@@ -4,8 +4,13 @@ import { countByStreet, serviceProgress, streetNameOf } from "@/lib/community-pr
 
 /** #129: public progress shows streets and counts, never house numbers. */
 describe("streetNameOf", () => {
+  it.each(["12 Oak Street Lot A", "12 Oak Street Space B", "12 Oak Street Trailer C", "12 Oak Street Rear", "12 Oak Street Cabin D", "12 Oak Street Room E"])("withholds alphabetic dwelling identifiers in %s", (address) => {
+    expect(streetNameOf(address)).toBeNull();
+    expect(countByStreet([address])).toEqual([]);
+  });
   it.each([
     ["11804 Cedar Lane", "Cedar Lane"],
+    ["15 Oak St. NW", "Oak St. NW"],
     ["12B Maple Ridge, Unit 4", "Maple Ridge"],
     ["12-14 Oak St Apt 3", "Oak St"],
     ["900 Elm Ct #7", "Elm Ct"],
@@ -13,7 +18,7 @@ describe("streetNameOf", () => {
     ["  45   Birch   Way , Austin, TX", "Birch Way"],
   ])("%s → %s", (address, street) => expect(streetNameOf(address)).toBe(street));
 
-  it.each([null, "", "  ", "12345", "PO Box 12345", "12 1/2 Oak Street", "Apartment 4, 12 Oak Street", "12 Oak Street Building 2", "12 Oak Street Apt. 4"])("drops %j", (address) => expect(streetNameOf(address)).toBeNull());
+  it.each([null, "", "  ", "12345", "PO Box 12345", "12 1/2 Oak Street", "Apartment 4, 12 Oak Street", "12 Oak Street Building 2", "12 Oak Street Apt. 4", "12 Oak Street Annex"])("drops %j", (address) => expect(streetNameOf(address)).toBeNull());
 });
 
 describe("countByStreet", () => {

@@ -19,6 +19,9 @@ export type ServiceProgress = {
 
 const UNIT_SUFFIX = /(?:,|\s)\s*(?:unit|apt|apartment|suite|ste|#)\s*[\w-]+\s*$/i;
 const HOUSE_NUMBER = /^\s*(?:\d+[a-z]?(?:[-/]\d*[a-z]?)?)\s+/i;
+// Free-form suffixes may describe a dwelling rather than a street. Only publish
+// a recognized street ending (optionally followed by a compass direction).
+const STREET_ENDING = /\b(?:street|st|avenue|ave|road|rd|drive|dr|lane|ln|court|ct|circle|cir|way|boulevard|blvd|place|pl|terrace|ter|trail|trl|parkway|pkwy|ridge|loop|highway|hwy)(?:\.?)(?:\s+(?:n|s|e|w|ne|nw|se|sw|north|south|east|west))?$/i;
 
 /** "11804 Cedar Lane, Unit 4" → "Cedar Lane". `null` when no street is left. */
 export function streetNameOf(addressLine1: string | null | undefined): string | null {
@@ -30,7 +33,7 @@ export function streetNameOf(addressLine1: string | null | undefined): string | 
   const street = first.replace(UNIT_SUFFIX, "").replace(HOUSE_NUMBER, "").replace(/\s+/g, " ").trim();
   // Conservatively omit numbered streets too: a missing street is preferable
   // to publishing an apartment, fractional house number or building identifier.
-  if (!street || /\d|#|\b(?:unit|apt|apartment|suite|ste|building|bldg|floor|po box)\b/i.test(street) || !/^[a-z .'-]+$/i.test(street)) return null;
+  if (!street || /\d|#|\b(?:unit|apt|apartment|suite|ste|building|bldg|floor|po box|lot|space|trailer|room|cabin|rear|front)\b/i.test(street) || !/^[a-z .'-]+$/i.test(street) || !STREET_ENDING.test(street)) return null;
   return street;
 }
 
