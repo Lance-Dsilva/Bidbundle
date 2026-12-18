@@ -10,6 +10,7 @@ import { isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { FINANCIAL_EVENT_TYPES, reconcileStripeFinancialEvent } from "@/lib/server/stripe-financial-events";
 import { db } from "@/lib/server/db";
 import { chargeStripeTestVisit } from "@/lib/server/stripe-test-payments";
+import { transferStripeTestPayment } from "@/lib/server/stripe-test-transfers";
 import { refreshStripeTestPayouts } from "@/lib/server/stripe-test-connect";
 import { finalizeFinitePaymentAnalytics } from "@/lib/server/product-analytics-payments";
 
@@ -19,8 +20,9 @@ export async function reconcileStripeTestPayments(limit = 3) {
   const result = { processed: 0, refreshed: 0, failed: 0 };
   const payments = stripeFeatureEnabled("PAYMENTS");
   const connect = stripeFeatureEnabled("CONNECT");
+  const transfers = stripeFeatureEnabled("TRANSFERS");
   const financial = isStripeSecretKeyForMode(process.env.STRIPE_SECRET_KEY);
-  if (!payments && !connect && !financial) return result;
+  if (!payments && !connect && !transfers && !financial) return result;
   const take = Math.min(3, Math.max(1, Math.floor(limit)));
   const types = [
     ...(financial ? FINANCIAL_EVENT_TYPES : []),
@@ -65,6 +67,32 @@ export async function reconcileStripeTestPayments(limit = 3) {
     for (const row of pending) {
       try { await chargeStripeTestVisit(row.visitId); await notifyStripeTestPaymentProblem(row.visitId); result.refreshed += 1; }
       catch { result.failed += 1; }
+    }
+  }
+  if (transfers) {
+    // A settled payment without a transfer is the durable payout queue. This
+    // survives lost webhooks and a worker exiting after the charge commits.
+    // Keep this separate from pending-charge recovery: settled visits must
+    // never require another charge attempt to deliver their provider payout.
+    const unpaid = await db.stripeTestPayment.findMany({
+      where: {
+        stripeMode: stripeMode(), status: { in: ["succeeded", "partially_refunded"] },
+        stripeTransferId: null, stripePaymentIntentId: { not: null }, stripeChargeId: { not: null },
+      },
+      orderBy: [{ updatedAt: "asc" }, { visitId: "asc" }], take, select: { visitId: true },
+    });
+    for (const row of unpaid) {
+      try { await transferStripeTestPayment(row.visitId); result.refreshed += 1; }
+      catch {
+        result.failed += 1;
+        // A claim, unavailable provider or uncertain transfer must not starve
+        // other paid visits. Preserve its durable attempt/identity and retry
+        // later through the same guarded, idempotent transfer operation.
+        await db.stripeTestPayment.updateMany({
+          where: { visitId: row.visitId, stripeMode: stripeMode(), stripeTransferId: null },
+          data: { updatedAt: new Date() },
+        });
+      }
     }
   }
   return result;
