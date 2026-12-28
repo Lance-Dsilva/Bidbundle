@@ -20,6 +20,14 @@ describe("public copy", () => {
     expect(container.textContent).not.toMatch(/555-\d{4}/);
   });
 
+  it("names Bundleen as the company residents pay, on both terms pages", async () => {
+    const { container } = render(await InformationPage({ params: Promise.resolve({ info: "terms" }) }));
+    expect(container.textContent).toContain("Bundleen charges you after completed visits and pays the provider");
+    expect(container.textContent).not.toMatch(/provider and customer remain responsible/i);
+    const html = readFileSync(resolve(import.meta.dirname, "../public/bundleen-home/terms.html"), "utf8");
+    expect(html).toContain("Residents pay Bundleen");
+  });
+
   it("lets existing members sign in from both versions", () => {
     for (const file of ["index.html", "overview.html"]) {
       const html = readFileSync(resolve(import.meta.dirname, "../public/bundleen-home", file), "utf8");
