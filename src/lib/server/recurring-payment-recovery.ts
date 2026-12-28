@@ -1,4 +1,6 @@
 import "server-only";
+import { stripeLivemode } from "@/lib/server/stripe-mode";
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
 import { paymentCashCents } from "@/lib/referral-credit-amounts";
 import { createHash } from "node:crypto";
 import Stripe from "stripe";
@@ -10,6 +12,7 @@ const terms=(c:RecurringCharge)=>createHash("sha256").update(JSON.stringify(["re
 async function owner(actor:string,id:string){
  const c=await db.recurringCharge.findUnique({where:{id}});const u=await db.user.findUnique({where:{id:actor}});
  if(!u?.isVerified||!c||c.payerUserId!==actor)throw new HoaWorkflowError("Payment not found.",404);
+ requireStripeRecordMode(c);
  if(!c.stripePaymentIntentId)throw new HoaWorkflowError("Payment identity is not ready.",409);
  return c;
 }
@@ -59,7 +62,7 @@ export async function startRecurringRecoveryCard(actor:string,id:string){
   if(Date.now()-reserved.attemptedAt.getTime()>23*60*60*1000)throw new HoaWorkflowError("Recovery setup attempt requires reconciliation.",409);
   setup=await stripe.setupIntents.create({customer:c.customerId,usage:"off_session",allowed_payment_method_types:["card"],metadata:{bundleenRecurringSetupId:reserved.id,bundleenRecurringChargeId:id,bundleenRecoveryTerms:terms(c),bundleenRecoverySequence:String(reserved.sequence)}},{idempotencyKey:`recurring_recovery_setup_${reserved.id}`});
  }
- if(setup.livemode!==false||setup.usage!=="off_session"||setup.metadata?.bundleenRecoverySequence!==String(reserved.sequence)||setup.customer!==c.customerId||setup.metadata?.bundleenRecurringSetupId!==reserved.id||setup.metadata?.bundleenRecurringChargeId!==id||setup.metadata?.bundleenRecoveryTerms!==terms(c)||!setup.client_secret)throw new HoaWorkflowError("Recovery setup identity changed.",409);
+ if(setup.livemode!==stripeLivemode()||setup.usage!=="off_session"||setup.metadata?.bundleenRecoverySequence!==String(reserved.sequence)||setup.customer!==c.customerId||setup.metadata?.bundleenRecurringSetupId!==reserved.id||setup.metadata?.bundleenRecurringChargeId!==id||setup.metadata?.bundleenRecoveryTerms!==terms(c)||!setup.client_secret)throw new HoaWorkflowError("Recovery setup identity changed.",409);
  return db.$transaction(async tx=>{
   const current=await lockedOwner(tx,actor,id);
   if(blocked(current))throw new HoaWorkflowError("Payment requires reconciliation.",409);
@@ -77,7 +80,7 @@ export async function retryRecurringPayment(actor:string,id:string,input:{setupI
  const stripe=recurringTestClient();const c=await owner(actor,id);
  if(input.accepted!==true||input.termsToken!==terms(c))throw new HoaWorkflowError("Accept the exact original payment amount.",400);
  const setup=await stripe.setupIntents.retrieve(input.setupIntentId,{expand:["payment_method"]});const method=setup.payment_method;
- if(setup.livemode!==false||setup.status!=="succeeded"||setup.usage!=="off_session"||setup.customer!==c.customerId||setup.metadata?.bundleenRecurringChargeId!==id||setup.metadata?.bundleenRecoveryTerms!==terms(c)||!method||typeof method==="string"||method.livemode!==false||method.type!=="card"||method.customer!==c.customerId)throw new HoaWorkflowError("Verified recovery card identity mismatch.",409);
+ if(setup.livemode!==stripeLivemode()||setup.status!=="succeeded"||setup.usage!=="off_session"||setup.customer!==c.customerId||setup.metadata?.bundleenRecurringChargeId!==id||setup.metadata?.bundleenRecoveryTerms!==terms(c)||!method||typeof method==="string"||method.livemode!==stripeLivemode()||method.type!=="card"||method.customer!==c.customerId)throw new HoaWorkflowError("Verified recovery card identity mismatch.",409);
  await db.$transaction(async tx=>{
   const current=await lockedOwner(tx,actor,id);
   if(blocked(current))throw new HoaWorkflowError("Payment requires reconciliation.",409);

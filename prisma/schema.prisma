@@ -3274,6 +3274,7 @@ model HoaShareJobCursor {
 
 /// Explicit new open-ended contract, never inferred from finite billing consent.
 model RecurringPlan {
+  stripeMode String @default("test")
   id String @id
   agreementId String @unique
   requestId String
@@ -3302,6 +3303,7 @@ model RecurringPlan {
   @@index([status, updatedAt])
 }
 model RecurringSubscription {
+  stripeMode String @default("test")
   id String @id
   planId String
   payerUserId String
@@ -3354,6 +3356,7 @@ model RecurringBillLine {
 
 // Separate recurring money identity; never aliases a finite visit payment.
 model RecurringCharge {
+  stripeMode String @default("test")
   cashAmountCents Int?
   referralCreditCents Int @default(0)
   creditSettledAt DateTime?
@@ -3428,6 +3431,7 @@ model RecurringChargeRecovery {
   @@unique([chargeId, sequence])
 }
 model RecurringChargeRefund {
+  stripeMode String @default("test")
   cashAmountCents Int?
   creditAmountCents Int @default(0)
   creditRefundedAt DateTime?

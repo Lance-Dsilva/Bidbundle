@@ -1,8 +1,8 @@
 /**
  * Wording for the per-visit payment flow (#43), which runs in Stripe test or
  * live mode (#116). Test mode keeps its explicit "no real payment" warnings;
- * live mode must never say a real charge is a test. Recurring plans, the HOA
- * revenue share and the $1 trial stay test-only and keep their own wording.
+ * live mode must never say a real charge is a test. Recurring plans use
+ * this wording too (#56). The HOA revenue share and the $1 trial stay test-only.
  */
 export type PaymentMode = "test" | "live";
 
@@ -18,6 +18,9 @@ export function paymentCopy(mode: PaymentMode) {
     residentBillingNote: live
       ? "Live payments: your saved card is charged after each completed visit, less any neighbor credit."
       : "Sandbox testing only. Use a Stripe test card. No real payment is collected.",
+    recurringBillingNote: live
+      ? "Live payments: Bundleen charges your saved card for completed service."
+      : "Sandbox testing: use a Stripe test card.",
     visitPaymentHeading: live ? "Review your payment" : "Review your test payment",
     visitPaymentNote: live
       ? "This is a real payment. It belongs to the original payer for the completed visit."
