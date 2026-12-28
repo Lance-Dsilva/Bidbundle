@@ -37,9 +37,10 @@ export async function migrationManifest(root) {
   if (!manifest.size) throw new Error('Migration manifest is empty');
   return manifest;
 }
-export async function verifyStripeBetaRelease({ env=process.env, client, manifest, collectCommunitySchema, references }) {
-  if (env.VERIFY_STRIPE_BETA_RELEASE !== '1') return { skipped:true };
+export async function verifyStripeBetaRelease({ env=process.env, client, manifest, collectCommunitySchema, references, databaseOnly=false }) {
+  if (!databaseOnly && env.VERIFY_STRIPE_BETA_RELEASE !== '1') return { skipped:true };
   const mode=env.STRIPE_BETA_RELEASE_MODE ?? 'disabled';
+  if (!databaseOnly) {
   if(!['disabled','sandbox','sandbox-trial'].includes(mode))throw new Error('Unknown Stripe beta release mode');
   if(mode==='disabled'){
     if (flags.some(name=>env[name] === '1') || Object.keys(env).some(name=>name.startsWith('STRIPE_TEST_') && env[name]==='1')) throw new Error('Disabled beta requires all Stripe test flags off');
@@ -55,6 +56,7 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
     }
     if(env.STRIPE_TEST_APP_URL!=='https://bundleen.com')throw new Error('Sandbox beta requires the approved application origin');
     if(['RECURRING_PLANS','RECURRING_TEST_PAYMENTS','HOA_REVENUE_SHARE','PRODUCT_ANALYTICS_ENABLED'].some(name=>env[name] && env[name]!=='0'))throw new Error('Unrelated beta programs must remain disabled');
+  }
   }
   if (!manifest?.size) throw new Error('Migration manifest is empty');
   let begun=false;
@@ -122,7 +124,7 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
       }
       boardVendorTransition=true;
     }
-    if(legacyCompatibility || boardVendorTransition || boardVendorRepaired || combinedRelease79 || chattyUpgrade){
+    if(databaseOnly || legacyCompatibility || boardVendorTransition || boardVendorRepaired || combinedRelease79 || chattyUpgrade){
       if(manifest.get(RESTORE_NAME)!==RESTORE_CHECKSUM || !history.some(row=>row.migration_name===RESTORE_NAME && row.checksum===RESTORE_CHECKSUM && row.finished_at)) throw new Error('Legacy compatibility requires the exact restore migration');
       const refs=await loadReferences();
       const matches=Array.isArray(refs)?refs.filter(row=>row.historySha256===historySha256):[];
@@ -138,7 +140,7 @@ export async function verifyStripeBetaRelease({ env=process.env, client, manifes
     const {rows:columns}=await client.query("SELECT table_name,column_name FROM information_schema.columns WHERE table_schema='public'");
     const has=(t,c)=>columns.some(row=>row.table_name===t&&row.column_name===c);
     async function zero(sql){const {rows}=await client.query(sql);if(rows.length!==1 || !/^0$/.test(String(rows[0].count)))throw new Error('Production rows are incompatible with disabled beta rollout');}
-    if(mode!=='sandbox' && has('HoaServiceRequest','stripeTestEnrollmentRequired')) await zero('SELECT count(*) AS count FROM "HoaServiceRequest" WHERE "stripeTestEnrollmentRequired"');
+    if(!databaseOnly && mode!=='sandbox' && has('HoaServiceRequest','stripeTestEnrollmentRequired')) await zero('SELECT count(*) AS count FROM "HoaServiceRequest" WHERE "stripeTestEnrollmentRequired"');
     if(present.has('ServiceQualityClaim')){
       await zero(`SELECT count(*) AS count FROM "ServiceQualityClaim" WHERE "resolution" NOT IN ('reported','redo_pending','refund_pending','redo_complete','refund_complete')`);
       if(has('ServiceQualityClaim','resolvedAt'))await zero(`SELECT count(*) AS count FROM "ServiceQualityClaim" WHERE ("resolvedAt" IS NOT NULL) IS DISTINCT FROM ("resolution" IN ('redo_complete','refund_complete'))`);

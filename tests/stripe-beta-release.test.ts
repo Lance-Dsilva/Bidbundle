@@ -281,3 +281,22 @@ it.each(['missing','duplicate','drift'] as const)('rejects %s current template r
  if(kind==='drift')f.collectCommunitySchema.mockResolvedValue({...target.schema,sha256:'0'.repeat(64)});
  await expect(verifyStripeBetaRelease(f)).rejects.toThrow(kind==='drift'?'does not match':'No unique approved schema reference');
 });
+
+it('database-only release verifies catalog with no beta flag or Stripe credentials', async () => {
+ const f=legacyFixture();
+ expect(await verifyStripeBetaRelease({...f, env:{STRIPE_MODE:'live',STRIPE_PAYMENTS_ENABLED:'0'},databaseOnly:true})).toMatchObject({skipped:false,applied:3,pending:0});
+ expect(f.collectCommunitySchema).toHaveBeenCalledWith(f.client);
+ expect(f.query.mock.calls.at(-1)?.[0]).toBe('ROLLBACK');
+});
+it('database-only release retains historical sandbox enrollment policy', async () => {
+ const f=legacyFixture();
+ f.data.columns.push({table_name:'HoaServiceRequest',column_name:'stripeTestEnrollmentRequired'});
+ f.data.count='1';
+ await expect(verifyStripeBetaRelease({...f,env:{},databaseOnly:true})).resolves.toMatchObject({skipped:false});
+ expect(f.query.mock.calls.some(([sql])=>sql.includes('WHERE "stripeTestEnrollmentRequired"'))).toBe(false);
+});
+it('database-only release rejects catalog drift even with beta verification off', async () => {
+ const f=legacyFixture();
+ f.collectCommunitySchema.mockImplementation(async()=>{const s=structuredClone(f.references[0].schema);s.categories.columns.sha256='drift';return s;});
+ await expect(verifyStripeBetaRelease({...f,env:{},databaseOnly:true})).rejects.toThrow('does not match');
+});

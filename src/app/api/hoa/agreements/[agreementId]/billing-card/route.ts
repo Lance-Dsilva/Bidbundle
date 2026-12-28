@@ -25,6 +25,6 @@ export async function POST(request: Request, context: { params: Promise<{ agreem
       : await verifyStripeTestCardSetup(gate.user.id, agreementId, parsed.data.setupIntentId);
     return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
-    return hoaErrorResponse("Stripe sandbox card setup", error);
+    return hoaErrorResponse("Card setup", error);
   }
 }

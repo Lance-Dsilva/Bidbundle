@@ -14,7 +14,7 @@ const noProgress = { homesToStart: null, currentPerHomeCents: null, nextPerHomeC
 function communityCard() { return { ...summary(), progress: noProgress }; }
 beforeEach(() => { vi.resetAllMocks(); m.request.mockResolvedValue(summary()); });
 it("renders the actual open page's enrollment CTA and accepted full-term price", async () => {
-  const html = renderToStaticMarkup(await RequestPage({ params })); expect(html).toContain("Continue to enrollment"); expect(html).toContain("save a test card"); expect(html).toContain("$120.00"); expect(html).toContain("full service term");
+  const html = renderToStaticMarkup(await RequestPage({ params })); expect(html).toContain("Continue to enrollment"); expect(html).toContain("save a card"); expect(html).toContain("$120.00"); expect(html).toContain("full service term");
 });
 it.each([
   ["closed", "Enrollment is closed"], ["not_ready", "Enrollment is not open yet"],
@@ -22,7 +22,7 @@ it.each([
 ] as const)("renders truthful %s without a nonfunctional enrollment CTA", async (enrollmentAvailability, message) => {
   m.request.mockResolvedValue({ ...summary(), enrollmentAvailability });
   const html = renderToStaticMarkup(await RequestPage({ params })); expect(html).toContain(message);
-  expect(html).not.toContain("Continue to enrollment"); expect(html).not.toContain("save a test card"); expect(html).not.toContain("Your final price is set when enrollment closes"); expect(html).not.toContain("more homes to unlock");
+  expect(html).not.toContain("Continue to enrollment"); expect(html).not.toContain("save a card"); expect(html).not.toContain("Your final price is set when enrollment closes"); expect(html).not.toContain("more homes to unlock");
   expect(html).toContain('href="/app/homeowner/community"'); expect(html).toContain("Already joined?"); expect(html).toContain("Provider-accepted pricing");
 });
 it("does not invent a price or render card enrollment on the actual unpriced page", async () => {

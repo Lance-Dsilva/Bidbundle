@@ -4,11 +4,13 @@ import { useRef, useState } from "react";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js";
 import { stripePublishableKeyForMode } from "@/lib/stripe-publishable-key";
+import { paymentCopy, publicPaymentMode } from "@/lib/payment-mode-copy";
 
 type Offer = { termsToken: string; currency: string; totalCents: number; visits: Array<{ visitNumber: number; providerCents: number; feeCents: number; amountCents: number }>; terms: string; acceptedAt: string | null };
 const publicKey = process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 const modeKey = stripePublishableKeyForMode(publicKey);
 const stripePromise = modeKey ? loadStripe(modeKey) : null;
+const copy = paymentCopy(publicPaymentMode());
 
 async function post<T>(agreementId: string, endpoint: "billing-consent" | "billing-card", body: unknown): Promise<T> {
   const response = await fetch(`/api/hoa/agreements/${encodeURIComponent(agreementId)}/${endpoint === "billing-consent" ? "billing-consent" : "billing-card"}`, {
@@ -44,11 +46,11 @@ export function ResidentBillingCard({ agreementId, title, offer, initialCard = n
     <h2 className="bb-card-title">{title}</h2>
     <ul className="space-y-1 text-sm">{offer.visits.map((visit) => <li key={visit.visitNumber}>Visit {visit.visitNumber}: {money(visit.amountCents)} ({money(visit.providerCents)} service + {money(visit.feeCents)} Bundleen fee), charged only after completion</li>)}</ul>
     <p className="text-sm font-semibold">Total for all visits, including Bundleen’s fee: {money(offer.totalCents)}</p>
-    {saved ? <div><p role="status">Test card saved: {saved.brand} ending {saved.last4}.</p><button type="button" className="bb-btn bb-btn-secondary mt-3 min-h-11" onClick={() => { setSaved(null); setClientSecret(null); setAccepted(false); attempt.current = null; }}>Replace test card</button></div> : <>
+    {saved ? <div><p role="status">{copy.cardSaved}: {saved.brand} ending {saved.last4}.</p><button type="button" className="bb-btn bb-btn-secondary mt-3 min-h-11" onClick={() => { setSaved(null); setClientSecret(null); setAccepted(false); attempt.current = null; }}>Replace {copy.card}</button></div> : <>
       {!clientSecret && <>
         <label className="flex items-start gap-3 text-sm"><input className="mt-1 h-5 w-5 shrink-0" type="checkbox" checked={accepted} onChange={(event) => setAccepted(event.target.checked)} disabled={busy} /><span>{offer.terms}</span></label>
-        <button type="button" className="bb-btn bb-btn-primary min-h-11" disabled={!stripePromise || !accepted || busy} onClick={() => void start()}>{busy ? "Preparing…" : "Continue to test card"}</button>
-        {!stripePromise && <p role="status">Sandbox card setup is not available yet.</p>}
+        <button type="button" className="bb-btn bb-btn-primary min-h-11" disabled={!stripePromise || !accepted || busy} onClick={() => void start()}>{busy ? "Preparing…" : copy.continueToCard}</button>
+        {!stripePromise && <p role="status">{copy.cardUnavailable}</p>}
       </>}
       {clientSecret && stripePromise && <Elements stripe={stripePromise} options={{ clientSecret }}><CardForm agreementId={agreementId} onSaved={setSaved} /></Elements>}
     </>}
@@ -78,7 +80,7 @@ function CardForm({ agreementId, onSaved }: { agreementId: string; onSaved: (car
     finally { inFlight.current = false; setBusy(false); }
   }}>
     <PaymentElement />
-    <button className="bb-btn bb-btn-primary min-h-11" type="submit" disabled={!stripe || busy}>{busy ? "Saving…" : "Save test card"}</button>
+    <button className="bb-btn bb-btn-primary min-h-11" type="submit" disabled={!stripe || busy}>{busy ? "Saving…" : `Save ${copy.card}`}</button>
     {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
   </form>;
 }
