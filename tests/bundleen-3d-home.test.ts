@@ -20,14 +20,6 @@ describe("Bundleen 3D homepage", () => {
     expect(html).toContain("Better rates.");
   });
 
-  it("lets existing members sign in from both versions", () => {
-    for (const file of ["index.html", "overview.html"]) {
-      const html = readFileSync(resolve(import.meta.dirname, "../public/bundleen-home", file), "utf8");
-      const header = html.slice(html.indexOf("<header>"), html.indexOf("</header>"));
-      expect(header).toContain('href="/sign-in"');
-    }
-  });
-
   it("keeps submissions disconnected on both versions", async () => {
     for (const path of ["/", "/overview.html", "/bundleen-home/index.html", "/bundleen-home/overview.html"]) {
       const policy = (await request(path)).headers.get("Content-Security-Policy");

@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import InformationPage from "@/app/[info]/page";
@@ -16,5 +18,13 @@ describe("public copy", () => {
     const { container } = render(await InformationPage({ params: Promise.resolve({ info: "help" }) }));
     expect(container.textContent).toContain("support@bundleen.com");
     expect(container.textContent).not.toMatch(/555-\d{4}/);
+  });
+
+  it("lets existing members sign in from both versions", () => {
+    for (const file of ["index.html", "overview.html"]) {
+      const html = readFileSync(resolve(import.meta.dirname, "../public/bundleen-home", file), "utf8");
+      const header = html.slice(html.indexOf("<header>"), html.indexOf("</header>"));
+      expect(header).toContain('href="/sign-in"');
+    }
   });
 });
