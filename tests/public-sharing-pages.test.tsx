@@ -67,3 +67,12 @@ it("sends residents to their account to join a standard service, without a card 
   expect(html).toContain("5 homes joined"); expect(html).toContain("Sign in to join"); expect(html).toContain("joining charges nothing");
   expect(html).not.toContain("Enrollment is closed"); expect(html).not.toContain("save a card");
 });
+
+it("says whether the shared request's prices include Bundleen's fee (#49)", async () => {
+  m.request.mockResolvedValue({ ...summary(), priceIncludesFee: true });
+  const open = renderToStaticMarkup(await RequestPage({ params })); expect(open).toContain("Prices shown include Bundleen’s fee."); expect(open).not.toContain("Prices shown are the provider’s");
+  m.request.mockResolvedValue({ ...summary(), priceIncludesFee: true, enrollmentAvailability: "closed" });
+  expect(renderToStaticMarkup(await RequestPage({ params }))).toContain("These prices include Bundleen’s fee.");
+  m.request.mockResolvedValue({ ...summary(), enrollmentAvailability: "closed" });
+  expect(renderToStaticMarkup(await RequestPage({ params }))).toContain("Bundleen’s fee is added to each charge.");
+});

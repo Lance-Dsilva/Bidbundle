@@ -2,6 +2,7 @@ import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
 import { stripeMode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import { stripePublishableKeyForMode } from "@/lib/stripe-publishable-key";
 import { chargeFeeConfig } from "@/lib/server/charge-fee-config";
+import { maximumWithPerChargeFees } from "@/lib/fee-on-top-amounts";
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { validatePriceLadder, type PriceLadderTier } from "@/lib/price-ladder";
@@ -55,7 +56,7 @@ const publicSelect = {
   bids: { where: { status: "submitted" as const }, select: { validUntil: true, provider: { select: { role: true, providerProfile: { select: { ...providerVerificationSelect, accountStatus: true } } } } } },
   _count: { select: { participations: { where: { response: "joined" as const, unitId: { not: null } } } } },
 } as const;
-export type PublicRequestSummary = { enrollmentAvailability: PublicEnrollmentAvailability; service: string; status: string; joinedHomes: number; minimumHomes: number | null; enrollmentClosesAt: string | null; path: string; priceLadder: { tiers: PriceLadderTier[]; guaranteedPerHomeCents: number } | null; providerName: string | null; verifiedBidders: number };
+export type PublicRequestSummary = { enrollmentAvailability: PublicEnrollmentAvailability; service: string; status: string; joinedHomes: number; minimumHomes: number | null; enrollmentClosesAt: string | null; path: string; priceLadder: { tiers: PriceLadderTier[]; guaranteedPerHomeCents: number } | null; /** True when priceLadder is what a resident pays, with Bundleen’s fee. */ priceIncludesFee?: boolean; providerName: string | null; verifiedBidders: number };
 type PublicRow = Prisma.HoaServiceRequestGetPayload<{ select: typeof publicSelect }>;
 async function legacyBillingReviewRequests(rows: readonly PublicRow[]) {
   const candidates = rows.filter(row => row.stripeTestEnrollmentRequired === false).map(row => row.id);
@@ -153,12 +154,30 @@ export async function getPublicCommunity(communityToken: string): Promise<Public
   };
 }
 
+/** The same full-term price the community page shows (#49): the provider's price plus Bundleen's fee on each visit. */
+function withResidentPrices(summary: PublicRequestSummary, row: PublicRow): PublicRequestSummary {
+  const ladder = summary.priceLadder;
+  if (!ladder || row.poolTemplate || !Number.isSafeInteger(row.totalOccurrences) || row.totalOccurrences < 1) return summary;
+  const fees = chargeFeeConfig();
+  try {
+    const residentPays = (cents: number) => maximumWithPerChargeFees(cents, row.totalOccurrences, fees);
+    return { ...summary, priceIncludesFee: true, priceLadder: {
+      tiers: ladder.tiers.map(tier => ({ ...tier, perHomeCents: residentPays(tier.perHomeCents) })),
+      guaranteedPerHomeCents: residentPays(ladder.guaranteedPerHomeCents),
+    } };
+  } catch (error) {
+    // A price too small to split across the visits keeps the provider's figure, labelled as such.
+    if (error instanceof RangeError) return summary;
+    throw error;
+  }
+}
+
 export async function getPublicRequest(communityToken: string, requestToken: string): Promise<PublicRequestSummary | null> {
   if (!publicSharingEnabled() || !validShareToken(communityToken) || !validShareToken(requestToken)) return null;
   const share = await db.requestPublicShare.findFirst({ where: { token: requestToken, enabled: true, request: { kind: "optional_group", status: { in: [...PUBLIC_REQUEST_STATUSES] }, community: { status: "active", type: "hoa", publicShare: { token: communityToken } } } }, select: { request: { select: publicSelect } } });
   if (!share) return null;
   const legacyReview = await legacyBillingReviewRequests([share.request]);
-  return serialize(share.request, `/c/${communityToken}/r/${requestToken}`, legacyReview.has(share.request.id));
+  return withResidentPrices(serialize(share.request, `/c/${communityToken}/r/${requestToken}`, legacyReview.has(share.request.id)), share.request);
 }
 
 export async function getManagedRequestShare(userId: string, requestId: string) {

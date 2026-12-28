@@ -19,7 +19,7 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 it("announces open enrollment only from a supported accepted request snapshot", async () => {
   const summary = await getPublicRequest(communityToken, requestToken); expect(summary?.enrollmentAvailability).toBe("open");
-  expect(Object.keys(summary!).sort()).toEqual(["enrollmentAvailability", "enrollmentClosesAt", "joinedHomes", "minimumHomes", "path", "priceLadder", "providerName", "service", "status", "verifiedBidders"].sort());
+  expect(Object.keys(summary!).sort()).toEqual(["enrollmentAvailability", "enrollmentClosesAt", "joinedHomes", "minimumHomes", "path", "priceIncludesFee", "priceLadder", "providerName", "service", "status", "verifiedBidders"].sort());
   expect(JSON.stringify(summary)).not.toMatch(/participantsLockedAt|maxHomes|totalOccurrences|poolTemplate|acceptedAt|sk_test_|pk_test_|private_request_id|stripeTestEnrollmentRequired/);
 });
 it.each(["open_for_bids", "bidding_closed", "awarded", "scheduled", "in_progress"])("keeps published %s summaries visible but closes enrollment", async status => {
@@ -46,7 +46,7 @@ it.each([0, -1, 11000, 12000.5])("withholds arbitrary/invalid cap %s rather than
 });
 it("preserves a legitimately retained lower tier after homes withdraw", async () => {
   const request = row(); request.priceCommitment.guaranteedPerHomeCents = 10000; m.request.mockResolvedValue({ request });
-  const result = await getPublicRequest(communityToken, requestToken); expect(result?.enrollmentAvailability).toBe("open"); expect(result?.priceLadder?.guaranteedPerHomeCents).toBe(10000); expect(result?.joinedHomes).toBe(2);
+  const result = await getPublicRequest(communityToken, requestToken); expect(result?.enrollmentAvailability).toBe("open"); expect(result?.priceLadder?.guaranteedPerHomeCents).toBe(11000); expect(result?.joinedHomes).toBe(2);
 });
 it("withholds the capped-card CTA for structured pool requests", async () => {
   m.request.mockResolvedValue({ request: { ...row(), poolTemplate: { version: 1 } } }); const result = await getPublicRequest(communityToken, requestToken);
