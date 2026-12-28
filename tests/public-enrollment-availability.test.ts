@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ request: vi.fn(), community: vi.fn(), counts: vi.fn(), streets: vi.fn(), interest: vi.fn() }));
-vi.mock("@/lib/server/db", () => ({ db: { requestPublicShare: { findFirst: m.request }, communityPublicShare: { findFirst: m.community }, hoaRequestParticipation: { groupBy: m.counts, findMany: m.streets }, serviceInterest: { groupBy: m.interest } } }));
+const m = vi.hoisted(() => ({ request: vi.fn(), community: vi.fn(), counts: vi.fn(), streets: vi.fn(), enrollments: vi.fn(), interest: vi.fn() }));
+vi.mock("@/lib/server/db", () => ({ db: { requestPublicShare: { findFirst: m.request }, communityPublicShare: { findFirst: m.community }, hoaRequestParticipation: { groupBy: m.counts, findMany: m.streets }, serviceTemplateEnrollment: { findMany: m.enrollments }, serviceInterest: { groupBy: m.interest } } }));
 import { getPublicRequest, getPublicCommunity } from "@/lib/server/public-request-sharing";
 const communityToken = "C".repeat(32), requestToken = "R".repeat(32), now = new Date("2026-11-28T12:00:00Z");
 function row() { return { id: "private_request_id", stripeTestEnrollmentRequired: true, category: "lawn", status: "collecting_interest", participantsLockedAt: null as Date | null, enrollmentClosesAt: null as Date | null,
@@ -14,6 +14,7 @@ beforeEach(() => {
   m.counts.mockResolvedValue([]);
   m.streets.mockResolvedValue([]);
   m.interest.mockResolvedValue([]);
+  m.enrollments.mockResolvedValue([]);
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 it("announces open enrollment only from a supported accepted request snapshot", async () => {
@@ -107,4 +108,30 @@ it('opens only current-mode requests with fully configured enabled live payments
  expect((await getPublicRequest(communityToken,requestToken))?.enrollmentAvailability).toBe('unavailable');
  vi.stubEnv('STRIPE_PAYMENTS_ENABLED','1');m.request.mockResolvedValue({request:{...row(),stripeMode:'test'}});
  expect((await getPublicRequest(communityToken,requestToken))?.enrollmentAvailability).toBe('unavailable');
+});
+
+// Pool care and gardening residents enroll on the agreement, after the award (#122).
+function standardService(change: Record<string, unknown> = {}) {
+  return { ...row(), serviceTemplateKey: "pool_weekly", status: "awarded", participantsLockedAt: now, minHomes: null, maxHomes: null, priceCommitment: null, _count: { participations: 0 },
+    agreement: { status: "active", _count: { templateEnrollments: 5 }, provider: { providerProfile: { companyName: "Example Pools" } } }, ...change };
+}
+it("counts enrolled homes and invites residents to join an awarded standard service", async () => {
+  vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", "1"); m.request.mockResolvedValue({ request: standardService() });
+  expect(await getPublicRequest(communityToken, requestToken)).toMatchObject({ joinedHomes: 5, enrollmentAvailability: "join_in_account", providerName: "Example Pools" });
+});
+it.each([
+  ["before a provider is chosen", { status: "open_for_bids", agreement: null }, "1", "not_ready"],
+  ["when the agreement is not active", { agreement: { ...standardService().agreement, status: "cancelled" } }, "1", "not_ready"],
+  ["while standard services are paused", {}, "0", "unavailable"],
+] as const)("does not offer to join a standard service %s", async (_name, change, flag, expected) => {
+  vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", flag); m.request.mockResolvedValue({ request: standardService(change) });
+  expect((await getPublicRequest(communityToken, requestToken))?.enrollmentAvailability).toBe(expected);
+});
+it("counts enrolled homes by street on the community page", async () => {
+  vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", "1");
+  m.community.mockResolvedValue({ community: { id: "c1", name: "Example HOA", hoaRequests: [{ ...standardService(), publicShare: { token: requestToken } }] } });
+  m.enrollments.mockResolvedValue([{ requestId: "private_request_id", unit: { addressLine1: "12 Cedar Lane" } }, { requestId: "private_request_id", unit: { addressLine1: "14 Cedar Lane" } }]);
+  const community = await getPublicCommunity(communityToken);
+  expect(community?.requests[0]).toMatchObject({ joinedHomes: 5, progress: { streets: [{ street: "Cedar Lane", homes: 2 }] } });
+  expect(m.enrollments).toHaveBeenCalledWith(expect.objectContaining({ where: { requestId: { in: ["private_request_id"] }, status: "active" } }));
 });
