@@ -16,7 +16,7 @@ const pages: Record<string, InfoPage> = {
     sections: [
       { heading: "Getting started", body: "Create an account, choose your role, confirm your service area, and Bundleen will take you to the right dashboard." },
       { heading: "Requests and bids", body: "Homeowners can post a service request and review competing offers. Providers can browse nearby opportunities and submit bids." },
-      { heading: "Contact support", body: "For account or service questions, email support@bundleen.com or call +1 (512) 555-0148 during business hours." },
+      { heading: "Contact support", body: "For account or service questions, email support@bundleen.com." },
     ],
   },
   safety: {
