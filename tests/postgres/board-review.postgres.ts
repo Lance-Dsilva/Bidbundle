@@ -554,3 +554,32 @@ describe("vendor and ladder mutation guards survive merged migration order", () 
     expect(visits.reduce((sum, visit) => sum + (visit.allocatedVisitCents ?? 0), 0)).toBe(20000);
   });
 });
+
+describe("rate-card proposals (#122)",()=>{
+  it("lets a board review, approve and award a standard-service rate card",async()=>{
+    vi.stubEnv("SERVICE_TEMPLATE_REQUESTS","1");
+    const f=await seed();
+    const voters=f.residents.map(r=>r.user);
+    for(const voter of voters)await boardMember(f,voter);
+    await run(first,()=>setBoardPolicy(f.manager.id,f.community.id,{rule:"board_majority",quorumN:null,expectedVersion:0}));
+    const p=await provider(f,"rate-card",{approved:true});
+    const requestId=await run(first,()=>createHoaRequest(f.manager.id,f.community.id,hoaRequestCreateSchema.parse({title:"Weekly pool care",category:"pool_care",
+      description:"Standard weekly pool care",kind:"optional_group",publish:true,serviceTemplateKey:"pool_care",
+      recurrenceLabel:null,recurrenceIntervalDays:null,totalOccurrences:1,minHomes:null,maxHomes:null,enrollmentClosesAt:null,
+      biddingClosesAt:new Date(Date.now()+8*86400000).toISOString()})));
+    const bid=await run(first,()=>submitBid(p.id,requestId,bidSubmitSchema.parse({pricingBasis:"rate_card",validUntil:new Date(Date.now()+86400000).toISOString(),
+      rateCard:{serviceKey:"pool_care",tierCents:{"3_5":17000,"6_9":15500,"10_19":13500,"20_plus":11500},adjustmentCents:{pool_size:{large:2500},spa:{yes:1500}}}})));
+    const view=await run(first,()=>getBoardReview(voters[0].id,requestId));
+    expect(view.proposals).toHaveLength(1);
+    expect(view.proposals[0]).toMatchObject({bidId:bid.id,pricingBasis:"rate_card",rateCardSummary:{priceUnit:"per_home_per_month"}});
+    expect(view.proposals[0].rateCardSummary!.tiers.map(tier=>tier.cents)).toEqual([17000,15500,13500,11500]);
+    const input={bidId:bid.id,expectedBidVersion:bid.version};
+    await expect(run(first,()=>awardBid(f.manager.id,requestId,input))).rejects.toMatchObject({status:409});
+    const {roundId}=await run(first,()=>openBoardReview(f.manager.id,requestId,{bidIds:[bid.id],deadline:new Date(Date.now()+3600000).toISOString()}));
+    await run(first,()=>castBoardVote(voters[0].id,roundId,{bidId:bid.id,decision:"approve"}));
+    await expect(run(first,()=>awardBid(f.manager.id,requestId,input))).rejects.toMatchObject({status:409});
+    await run(first,()=>castBoardVote(voters[1].id,roundId,{bidId:bid.id,decision:"approve"}));
+    await run(first,()=>awardBid(f.manager.id,requestId,input));
+    expect(await first.boardReviewRound.findUniqueOrThrow({where:{id:roundId}})).toMatchObject({status:"awarded",awardedBidId:bid.id});
+  });
+});
