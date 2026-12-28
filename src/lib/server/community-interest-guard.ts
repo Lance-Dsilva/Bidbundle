@@ -41,9 +41,21 @@ export async function guardAddressRequest(request: Request): Promise<CommunityIn
   });
 }
 
+export const WEBSITE_INQUIRY_UNAVAILABLE = "We could not send your request. Please try again shortly.";
+
+/** The same protection for the public homepage forms. */
+export async function guardWebsiteInquiry(request: Request): Promise<CommunityInterestGuardFailure | null> {
+  return guardAnonymousIntake(request, {
+    limit: "websiteInquiry",
+    identifier: "website-inquiry-v1",
+    crossSite: "Send your request from this site.",
+    unavailable: WEBSITE_INQUIRY_UNAVAILABLE,
+  });
+}
+
 async function guardAnonymousIntake(
   request: Request,
-  options: { limit: "communityInterest" | "serviceInterest" | "addressRequest"; identifier: string; crossSite: string; unavailable: string },
+  options: { limit: "communityInterest" | "serviceInterest" | "addressRequest" | "websiteInquiry"; identifier: string; crossSite: string; unavailable: string },
 ): Promise<CommunityInterestGuardFailure | null> {
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");

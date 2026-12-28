@@ -3,6 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { websiteInquirySchema } from "@/lib/validation/website-inquiry";
+
 const source = (path: string) =>
   readFileSync(resolve(import.meta.dirname, "../public/bundleen-home", path), "utf8");
 
@@ -12,11 +14,13 @@ const samples: Record<string, string> = {
   business: "Example Company", area: "Irvine", credentials: "ready",
 };
 
-describe.each(["index.html", "overview.html"])("%s demo forms", page => {
+describe.each(["index.html", "overview.html"])("%s forms", page => {
   let panel: HTMLDialogElement;
-  const fetchSpy = vi.fn();
+  const fetchSpy = vi.fn<(url: string, init: RequestInit) => Promise<Response>>();
+  const answer = (status: number) => new Response("{}", { status });
   beforeEach(() => {
     vi.useFakeTimers();
+    fetchSpy.mockReset().mockImplementation(async () => answer(201));
     vi.stubGlobal("fetch", fetchSpy);
     history.replaceState(null, "", page === "index.html" ? "/" : "/overview.html");
     document.body.innerHTML = source(page).split(/<body[^>]*>/)[1].split("</body>")[0];
@@ -33,7 +37,6 @@ describe.each(["index.html", "overview.html"])("%s demo forms", page => {
   });
 
   afterEach(() => {
-    expect(fetchSpy).not.toHaveBeenCalled();
     expect(localStorage.length).toBe(0);
     expect(sessionStorage.length).toBe(0);
     vi.clearAllTimers();
@@ -54,15 +57,32 @@ describe.each(["index.html", "overview.html"])("%s demo forms", page => {
     return { form, link };
   }
 
-  it.each(["board", "address", "provider", "contact"])("completes %s locally and closes", type => {
+  /** Lets the pending request settle without moving the auto-close timer. */
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+  const title = () => panel.querySelector("#title");
+
+  it.each([
+    ["board", { name: "Example Resident", hoa: "Sample HOA", city: "Irvine", zip: "92614", email: "resident@example.org" }],
+    ["address", { street: "100 Sample St", city: "Irvine", zip: "92614", hoa: "Sample HOA", service: "pool", email: "resident@example.org" }],
+    ["provider", { business: "Example Company", name: "Example Resident", email: "resident@example.org", area: "Irvine", service: "pool", credentials: "ready" }],
+    ["contact", { email: "resident@example.org", message: "Sample question" }],
+  ])("sends %s to Bundleen, confirms and closes", async (type, fields) => {
     const { form, link } = open(type);
-    expect(panel.querySelector(".eyebrow")).toHaveTextContent(/demo/i);
-    expect(panel).not.toHaveTextContent(/sent or saved/i);
+    expect(panel).not.toHaveTextContent(/demo/i);
     expect(form.checkValidity()).toBe(true);
     form.requestSubmit();
-    expect(panel.querySelector("#title")).toHaveTextContent(/^Done$/);
+    expect(title()).not.toHaveTextContent("Done");
+    await settle();
+    expect(fetchSpy).toHaveBeenCalledOnce();
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(url).toBe("/api/website-inquiries");
+    expect(init.method).toBe("POST");
+    const sent = JSON.parse(String(init.body));
+    expect(sent).toEqual({ kind: type, ...fields });
+    // The exact body the page sends must be one the server accepts.
+    expect(websiteInquirySchema.safeParse(sent).success).toBe(true);
+    expect(title()).toHaveTextContent(/^Done$/);
     expect(panel.querySelector(".eyebrow")).not.toBeVisible();
-    expect(panel.querySelector("#inside")).toBeEmptyDOMElement();
     expect(panel.querySelector("form")).toBeNull();
     vi.advanceTimersByTime(1000);
     expect(panel.open).toBe(true);
@@ -73,6 +93,45 @@ describe.each(["index.html", "overview.html"])("%s demo forms", page => {
     link.click();
     expect(panel.querySelector(".eyebrow")).toBeVisible();
     expect(panel.querySelector("input[name=email]")).toHaveValue("");
+  });
+
+  it.each([
+    ["a server failure", async () => answer(503), "could not send"],
+    ["a rate limit", async () => answer(429), "Too many requests"],
+    ["a refused entry", async () => answer(400), "Check your entries"],
+    ["a lost connection", async () => { throw new TypeError("offline"); }, "could not send"],
+  ])("never says Done after %s and keeps the entries for a retry", async (_name, reply, message) => {
+    fetchSpy.mockImplementationOnce(reply);
+    const { form } = open("contact");
+    form.requestSubmit();
+    await settle();
+    expect(title()).not.toHaveTextContent("Done");
+    expect(panel.querySelector("[role=alert]")).toHaveTextContent(message);
+    expect(form.querySelector("textarea")).toHaveValue("Sample question");
+    form.requestSubmit();
+    await settle();
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(title()).toHaveTextContent(/^Done$/);
+  });
+
+  it("sends once when submitted twice", async () => {
+    const { form } = open("contact");
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await settle();
+    expect(fetchSpy).toHaveBeenCalledOnce();
+  });
+
+  it("does not disturb another form opened while the first was sending", async () => {
+    let finish!: (response: Response) => void;
+    fetchSpy.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    open("contact").form.requestSubmit();
+    panel.querySelector<HTMLButtonElement>(".close")!.click();
+    open("provider");
+    finish(answer(201));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(panel.open).toBe(true);
+    expect(panel.querySelector("input[name=business]")).not.toBeNull();
   });
 
   it("keeps invalid entries open for correction", () => {
@@ -87,10 +146,12 @@ describe.each(["index.html", "overview.html"])("%s demo forms", page => {
     expect(panel).toHaveTextContent("Complete each field");
     vi.advanceTimersByTime(3000);
     expect(panel.open).toBe(true);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("never closes a later form when the previous confirmation was dismissed", () => {
+  it("never closes a later form when the previous confirmation was dismissed", async () => {
     open("contact").form.requestSubmit();
+    await settle();
     panel.querySelector<HTMLButtonElement>(".close")!.click();
     open("provider");
     vi.advanceTimersByTime(3000);

@@ -34,13 +34,13 @@ const nextConfig = {
         { key: "Cache-Control", value: "private, no-store" },
       ],
     }));
-    // Keep both copies of the exported forms offline, even if an API with
-    // the same name is introduced in the app later.
-    const offlineForms = ["/", "/overview.html", "/bundleen-home/index.html", "/bundleen-home/overview.html"].map(source => ({
+    // The exported pages may only call this site's own API (homepage inquiries).
+    // Forms are sent by script, so native form submissions stay blocked.
+    const homepageForms = ["/", "/overview.html", "/bundleen-home/index.html", "/bundleen-home/overview.html"].map(source => ({
       source,
-      headers: [{ key: "Content-Security-Policy", value: "connect-src 'none'; form-action 'none'" }],
+      headers: [{ key: "Content-Security-Policy", value: "connect-src 'self'; form-action 'none'" }],
     }));
-    return [...privateRoutes, ...offlineForms];
+    return [...privateRoutes, ...homepageForms];
   },
   outputFileTracingIncludes: {
     "/api/board/requests/*/rounds/*/minutes": ["./src/assets/fonts/board-minutes/**/*"],
