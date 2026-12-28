@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ candidates: vi.fn(), claim: vi.fn(), update: vi.fn(), cold: vi.fn(), registered: vi.fn(), ordinary: vi.fn(), reconcile: vi.fn() }));
-vi.mock("@/lib/server/db", () => ({ db: { outboxEvent: { findMany: state.candidates, updateMany: state.claim, update: state.update } } }));
+vi.mock("@/lib/server/db", () => ({ db: { $queryRaw: state.candidates, outboxEvent: { findMany: state.candidates, updateMany: state.claim, update: state.update } } }));
 vi.mock("@/lib/server/vendor-outreach", () => ({ dispatchVendorOutreach: state.cold, dispatchRegisteredVendorEmail: state.registered }));
 vi.mock("@/lib/server/vendor-webhook", () => ({ reconcileVendorWebhookEvents: state.reconcile }));
 vi.mock("@/lib/server/email", () => ({ getEmailProvider: () => ({ send: state.ordinary }) }));

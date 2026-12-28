@@ -56,7 +56,7 @@ it("does not capture an old success using the time of a later duplicate or conse
   inbox.set("evt_duplicate", event("evt_duplicate", "payment_intent.succeeded", laterAt));
   m.consent.mockResolvedValue({ allowed: true, version: ANALYTICS_CONSENT_VERSION, epoch: "new_epoch", grantedAt: new Date("2026-01-04") });
   await finalizeFinitePaymentAnalytics("evt_duplicate", "visit"); expect(queued.size).toBe(0); expect(inbox.get("evt_duplicate")?.processedAt).toBeInstanceOf(Date);
-  expect(m.first).toHaveBeenCalledWith({ where: { objectId: "pi_owned", accountId: null, eventType: "payment_intent.succeeded" }, orderBy: [{ occurredAt: "asc" }, { id: "asc" }], select: { occurredAt: true } });
+  expect(m.first).toHaveBeenCalledWith({ where: { objectId: "pi_owned", accountId: null, eventType: "payment_intent.succeeded" }, orderBy: [{ occurredAt: "asc" }, { id: "asc" }], select: { occurredAt: true, stripeMode: true } });
 });
 it("records at most one failure per economic payment, not per recovery event", async () => {
   inbox.set("evt_first", event("evt_first", "payment_intent.payment_failed"));

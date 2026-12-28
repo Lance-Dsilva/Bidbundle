@@ -1,10 +1,32 @@
+import { readdirSync } from "node:fs";
+
+// The exported walkthrough uses root-relative URLs. Only map files in its
+// directory, so unrelated app paths and APIs stay on their existing routes.
+const homeRoutes = readdirSync(new URL("./public/bundleen-home/", import.meta.url), { recursive: true })
+  .filter(name => /\.(html|js|css|woff2|svg|webp)$/.test(name))
+  .map(name => {
+    const file = name.replaceAll("\\", "/");
+    return {
+      source: file === "index.html" ? "/" : "/" + file,
+      destination: "/bundleen-home/" + file,
+      // Other app pages retain the existing Next.js icon.
+      ...(file === "icon.svg" && {
+        has: [{ type: "header", key: "referer", value: "https?://[^/]+/(?:overview[.]html|privacy[.]html|terms[.]html)?(?:[?].*)?" }],
+      }),
+    };
+  });
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   async rewrites() {
-    return [{ source: "/test", destination: "/hoa-tour.html" }];
+    return {
+      beforeFiles: homeRoutes,
+      afterFiles: [{ source: "/test", destination: "/hoa-tour.html" }],
+      fallback: [],
+    };
   },
   async headers() {
-    return ["/test", "/hoa-tour.html", "/c/:path*", "/bid/:path*", "/vendor-unsubscribe/:path*", "/sign-in/:path*", "/get-started/:path*"].map(source => ({
+    const privateRoutes = ["/test", "/hoa-tour.html", "/c/:path*", "/bid/:path*", "/vendor-unsubscribe/:path*", "/sign-in/:path*", "/get-started/:path*"].map(source => ({
       source,
       headers: [
         { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },
@@ -12,6 +34,13 @@ const nextConfig = {
         { key: "Cache-Control", value: "private, no-store" },
       ],
     }));
+    // Keep both copies of the exported forms offline, even if an API with
+    // the same name is introduced in the app later.
+    const offlineForms = ["/", "/overview.html", "/bundleen-home/index.html", "/bundleen-home/overview.html"].map(source => ({
+      source,
+      headers: [{ key: "Content-Security-Policy", value: "connect-src 'none'; form-action 'none'" }],
+    }));
+    return [...privateRoutes, ...offlineForms];
   },
   outputFileTracingIncludes: {
     "/api/board/requests/*/rounds/*/minutes": ["./src/assets/fonts/board-minutes/**/*"],

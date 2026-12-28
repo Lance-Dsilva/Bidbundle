@@ -1,3 +1,7 @@
+import { stripeMode } from "@/lib/server/stripe-mode";
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
+import { customerField } from "@/lib/server/stripe-provenance";
+import { requireSandboxStripeStorage } from "@/lib/server/stripe-storage-guard";
 import "server-only";
 
 import { createHash } from "node:crypto";
@@ -35,8 +39,9 @@ async function readBillingOffer(
       request: { kind: "optional_group" },
       community: { type: "hoa", status: "active" },
     },
-    select: { currency: true, communityId: true },
+    select: { stripeMode: true, currency: true, communityId: true },
   });
+  if (agreement) requireStripeRecordMode(agreement);
   if (!agreement) throw new HoaWorkflowError("No billing offer is available.", 404);
 
   const membership = await client.communityMembership.findFirst({
@@ -65,8 +70,9 @@ async function readBillingOffer(
 
   const consent = await client.visitBillingConsent.findUnique({
     where: { agreementId_payerUserId_unitId: { agreementId, payerUserId, unitId } },
-    select: { termsToken: true, termsVersion: true, acceptedAt: true },
+    select: { stripeMode: true, termsToken: true, termsVersion: true, acceptedAt: true },
   });
+    if (consent) requireStripeRecordMode(consent);
   // An accepted consent keeps the fee settings it was accepted under; only new
   // offers use the current settings.
   const feeConfig = (consent && visitConsentFeeConfig(consent.termsVersion)) ?? chargeFeeConfig();
@@ -77,7 +83,7 @@ async function readBillingOffer(
     return { id: visit.id, visitNumber: visit.occurrence.sequence, providerCents, feeCents, amountCents: providerCents + feeCents };
   });
   const termsToken = createHash("sha256")
-    .update(JSON.stringify([TERMS_VERSION, TERMS, agreementId, payerUserId, unitId, agreement.currency, prices]))
+    .update(JSON.stringify([...(stripeMode() === "live" ? ["live"] : []), TERMS_VERSION, TERMS, agreementId, payerUserId, unitId, agreement.currency, prices]))
     .digest("hex");
 
   return {
@@ -99,6 +105,7 @@ async function readBillingOffer(
 }
 
 export async function getVisitBillingOffer(payerUserId: string, agreementId: string) {
+  requireSandboxStripeStorage();
   return (await readBillingOffer(db, payerUserId, agreementId)).offer;
 }
 
@@ -107,6 +114,7 @@ export async function acceptVisitBillingOffer(
   agreementId: string,
   termsToken: string,
 ) {
+  requireSandboxStripeStorage();
   return db.$transaction(async (tx) => {
     const prepared = await readBillingOffer(tx, payerUserId, agreementId);
     // Completion also locks the visit before it reads the agreement. Take the
@@ -147,8 +155,9 @@ export async function acceptVisitBillingOffer(
     });
     const consent = await tx.visitBillingConsent.findUniqueOrThrow({
       where: { agreementId_payerUserId_unitId: { agreementId, payerUserId, unitId } },
-      select: { termsToken: true, termsVersion: true, acceptedAt: true },
+      select: { stripeMode: true, termsToken: true, termsVersion: true, acceptedAt: true },
     });
+    if (consent) requireStripeRecordMode(consent);
     if (consent.termsToken !== termsToken || consent.termsVersion !== snapshot.termsVersion) {
       throw new HoaWorkflowError("The billing offer has changed. Review the current prices before accepting.", 409);
     }
@@ -163,6 +172,7 @@ export async function saveVerifiedStripeTestCard(
   expected: { termsToken: string; acceptedAt: string },
   card: { customerId: string; paymentMethodId: string; setupIntentId: string; brand: string; last4: string },
 ) {
+  requireSandboxStripeStorage();
   return db.$transaction(async (tx) => {
     const prepared = await readBillingOffer(tx, payerUserId, agreementId);
     await tx.$queryRaw`
@@ -179,14 +189,15 @@ export async function saveVerifiedStripeTestCard(
     `;
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${payerUserId} FOR SHARE`;
     const current = await readBillingOffer(tx, payerUserId, agreementId);
-    const payer = await tx.user.findUnique({ where: { id: payerUserId }, select: { stripeTestCustomerId: true } });
+    const payer = await tx.user.findUnique({ where: { id: payerUserId }, select: { stripeTestCustomerId: true, stripeLiveCustomerId: true } });
     if (current.unitId !== prepared.unitId || current.membershipId !== prepared.membershipId ||
         current.offer.termsToken !== expected.termsToken || current.offer.acceptedAt !== expected.acceptedAt ||
-        payer?.stripeTestCustomerId !== card.customerId) {
+        payer?.[customerField()] !== card.customerId) {
       throw new HoaWorkflowError("The billing offer has changed. Review the current prices before adding a card.", 409);
     }
     const key = { agreementId, payerUserId, unitId: current.unitId };
     const existing = await tx.stripeTestCard.findUnique({ where: { agreementId_payerUserId_unitId: key } });
+    if (existing) requireStripeRecordMode(existing);
     if (existing?.setupIntentId === card.setupIntentId && existing.customerId === card.customerId && existing.paymentMethodId === card.paymentMethodId) return;
     await tx.stripeTestCard.upsert({
       where: { agreementId_payerUserId_unitId: key },

@@ -1,3 +1,5 @@
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
 import "server-only";
 import { stripeLivemode, isStripeSecretKeyForMode } from "@/lib/server/stripe-mode";
 import Stripe from "stripe";
@@ -54,8 +56,9 @@ export async function enqueueVerifiedPaymentOutcome(tx: Store, event: StripeTest
   // cannot move an old economic milestone into a newer consent epoch.
   const first = await tx.stripeTestEvent.findFirst({
     where: { objectId: payment.stripePaymentIntentId, accountId: null, eventType: event.eventType },
-    orderBy: [{ occurredAt: "asc" }, { id: "asc" }], select: { occurredAt: true },
+    orderBy: [{ occurredAt: "asc" }, { id: "asc" }], select: { stripeMode: true, occurredAt: true },
   });
+    if (first) requireStripeRecordMode(first);
   if (!first?.occurredAt) return false;
   const category = productPropertiesSchema.shape.category.safeParse(request.category);
   return enqueueProductEvent(tx, { userId: payerId, event: eventName,
@@ -69,7 +72,7 @@ export async function enqueueVerifiedPaymentOutcome(tx: Store, event: StripeTest
 export async function finalizeFinitePaymentAnalytics(eventId: string, visitId: string): Promise<number | null> {
   if (!analyticsConfig()) return null; // Preserve the disabled worker's original path.
   const key = process.env.STRIPE_SECRET_KEY;
-  if (process.env.STRIPE_TEST_PAYMENTS !== "1" || !isStripeSecretKeyForMode(key)) {
+  if (!stripeFeatureEnabled("PAYMENTS") || !isStripeSecretKeyForMode(key)) {
     throw new Error("Payment analytics sandbox verification unavailable");
   }
   const stripe = new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
@@ -79,8 +82,10 @@ export async function finalizeFinitePaymentAnalytics(eventId: string, visitId: s
     await tx.$queryRaw`SELECT "visitId" FROM "StripeTestPayment" WHERE "visitId"=${visitId} FOR UPDATE`;
     await tx.$queryRaw`SELECT "id" FROM "StripeTestEvent" WHERE "id"=${eventId} FOR UPDATE`;
     const event = await tx.stripeTestEvent.findUniqueOrThrow({ where: { id: eventId } });
+    if (event) requireStripeRecordMode(event);
     if (event.processedAt) return 0;
     const payment = await tx.stripeTestPayment.findUniqueOrThrow({ where: { visitId } });
+    if (payment) requireStripeRecordMode(payment);
     if (event.accountId || event.objectId !== payment.stripePaymentIntentId) throw new Error("Payment analytics event ownership mismatch");
     if (outcome(event.eventType)) {
       const intent = await stripe.paymentIntents.retrieve(payment.stripePaymentIntentId!);

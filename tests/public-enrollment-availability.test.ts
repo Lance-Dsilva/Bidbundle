@@ -99,3 +99,12 @@ it("adds street counts and coming-soon interest to community cards without addre
   expect(m.streets.mock.calls[0][0].where).toEqual({ requestId: { in: ["private_request_id"] }, response: "joined", unitId: { not: null } });
   expect(JSON.stringify(result)).not.toMatch(/11804|11806|community_1|private_request_id/);
 });
+it('opens only current-mode requests with fully configured enabled live payments', async () => {
+ for (const [key,value] of Object.entries({STRIPE_MODE:'live',NEXT_PUBLIC_STRIPE_MODE:'live',STRIPE_PAYMENTS_ENABLED:'1',STRIPE_SECRET_KEY:'sk_live_fixture',NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:'pk_live_fixture',STRIPE_WEBHOOK_SECRET:'whsec_platform',STRIPE_CONNECT_WEBHOOK_SECRET:'whsec_connect',STRIPE_TEST_PAYMENTS:'0'})) vi.stubEnv(key,value);
+ m.request.mockResolvedValue({request:{...row(),stripeMode:'live'}});
+ expect((await getPublicRequest(communityToken,requestToken))?.enrollmentAvailability).toBe('open');
+ vi.stubEnv('STRIPE_PAYMENTS_ENABLED','0');
+ expect((await getPublicRequest(communityToken,requestToken))?.enrollmentAvailability).toBe('unavailable');
+ vi.stubEnv('STRIPE_PAYMENTS_ENABLED','1');m.request.mockResolvedValue({request:{...row(),stripeMode:'test'}});
+ expect((await getPublicRequest(communityToken,requestToken))?.enrollmentAvailability).toBe('unavailable');
+});

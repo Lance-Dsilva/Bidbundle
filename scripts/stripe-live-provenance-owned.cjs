@@ -1,0 +1,93 @@
+// Run from repository root: TEST_DATABASE_URL=<owned localhost reviewlive_* URL> node scripts/stripe-live-provenance-owned.cjs
+// Creates and drops its own unique database; never changes the supplied database. No processor calls.
+const {Client}=require(require.resolve('pg',{paths:[process.cwd()]}));
+const fs=require('fs'), assert=require('assert/strict');
+const root=process.cwd();
+const target=new URL(process.env.TEST_DATABASE_URL || 'postgresql://invalid');
+if(target.hostname!=='127.0.0.1' || !/^\/reviewlive_[a-zA-Z0-9_]+$/.test(target.pathname)) throw Error('TEST_DATABASE_URL must target an owned reviewlive_* database on 127.0.0.1');
+const name='reviewlive_behavior_'+require('crypto').randomUUID().replaceAll('-','');
+const admin=new Client({connectionString:target.href});let db;let passes=0;let created=false;
+async function insert(t,data){const cols=(await db.query('SELECT column_name FROM information_schema.columns WHERE table_schema=\'public\' AND table_name=$1',[t])).rows.map(x=>x.column_name);if(cols.includes('updatedAt'))data.updatedAt=new Date();let k=Object.keys(data);return (await db.query(`INSERT INTO "${t}" (${k.map(x=>'"'+x+'"').join(',')}) VALUES (${k.map((_,i)=>'$'+(i+1)).join(',')}) RETURNING *`,Object.values(data))).rows[0]}
+async function rejects(label,sql,args){await assert.rejects(db.query(sql,args), {code:"23514"});console.log('PASS '+label);passes++}
+async function mode(t,where,args,want){let r=await db.query(`SELECT "stripeMode" FROM "${t}" WHERE ${where}`,args);assert.equal(r.rows[0].stripeMode,want);console.log('PASS '+t+' '+want+' inheritance');passes++}
+(async()=>{await admin.connect();await admin.query('CREATE DATABASE '+name);created=true;target.pathname='/'+name;db=new Client({connectionString:target.href});await db.connect();const names=fs.readdirSync(root+'/prisma/migrations').filter(n=>fs.existsSync(root+'/prisma/migrations/'+n+'/migration.sql')).sort();for(const n of names.slice(0,90))await db.query(fs.readFileSync(root+'/prisma/migrations/'+n+'/migration.sql','utf8'));
+await insert('User',{id:'payer',clerkUserId:'payer',email:'payer@example.invalid',fullName:'Owned payer',role:'homeowner',stripeTestCustomerId:'cus_test',stripeLiveCustomerId:'cus_live'});
+await insert('User',{id:'provider',clerkUserId:'provider',email:'provider@example.invalid',fullName:'Owned provider',role:'provider'});
+await insert('ProviderProfile',{id:'profile',userId:'provider',accountStatus:'active',stripeTestAccountId:'acct_test',stripeLiveAccountId:'acct_live',stripeTestPayoutStatus:'active',stripeLivePayoutStatus:'active'});
+await insert('Community',{id:'community',name:'Owned fixture',type:'hoa',status:'active'});
+await insert('CommunityUnit',{id:'unit',communityId:'community',label:'Owned unit'});
+await insert('User',{id:'manager',clerkUserId:'manager',email:'manager@example.invalid',fullName:'Owned manager',role:'hoa_staff'});
+await insert('CommunityStaffAssignment',{id:'staff',communityId:'community',userId:'manager',role:'hoa_manager',status:'active'});
+const request={communityId:'community',createdByUserId:'manager',title:'Owned request',category:'cleaning',description:'Owned fixture',kind:'optional_group'};
+await insert('HoaServiceRequest',{id:'historical',...request});
+for(const n of names.slice(90))await db.query(fs.readFileSync(root+'/prisma/migrations/'+n+'/migration.sql','utf8'));
+await mode('HoaServiceRequest','id=$1',['historical'],'test');
+assert.deepEqual((await db.query('SELECT \"stripeTestCustomerId\",\"stripeLiveCustomerId\" FROM \"User\" WHERE id=\'payer\'')).rows[0],{stripeTestCustomerId:'cus_test',stripeLiveCustomerId:'cus_live'});console.log('PASS both customer identities preserved by migration');passes++;
+await insert('HoaServiceRequest',{id:'live',...request,stripeMode:'live',status:'open_for_bids',biddingClosesAt:new Date('2099-01-01'),participantsLockedAt:new Date()});
+await rejects('immutable request mode','UPDATE "HoaServiceRequest" SET "stripeMode"=\'live\' WHERE id=\'historical\'');
+await insert('ServiceBid',{id:'bid',requestId:'live',providerUserId:'provider',amountCents:1000,pricingBasis:'total',scope:'Owned service'});
+await insert('ServiceAgreement',{id:'agreement',requestId:'live',bidId:'bid',communityId:'community',providerUserId:'provider',amountCents:1000,pricingBasis:'total',scope:'Owned service',lockedHomeCount:1});
+await mode('ServiceAgreement','id=$1',['agreement'],'live');
+await insert('VisitBillingConsent',{agreementId:'agreement',payerUserId:'payer',unitId:'unit',termsToken:'terms',termsVersion:'v1'});
+await mode('VisitBillingConsent','"agreementId"=$1',['agreement'],'live');
+const card={agreementId:'agreement',payerUserId:'payer',unitId:'unit',customerId:'cus_test',paymentMethodId:'pm_live',setupIntentId:'seti_live',brand:'visa',last4:'4242'};
+await assert.rejects(insert('StripeTestCard',card), {code:'23514'});console.log('PASS rejects test customer on live card');passes++;
+await insert('StripeTestCard',{...card,customerId:'cus_live'});await mode('StripeTestCard','"agreementId"=$1',['agreement'],'live');
+await insert('ServiceOccurrence',{id:'occurrence',agreementId:'agreement',sequence:1,serviceDate:new Date()});
+await insert('ServiceVisit',{id:'visit',occurrenceId:'occurrence',unitId:'unit',billingPayerUserId:'payer',allocatedVisitCents:1000});
+await db.query('UPDATE "ServiceVisit" SET status=\'completed\',"completedAt"=clock_timestamp() WHERE id=\'visit\'');
+const payment={visitId:'visit',requestId:'live',agreementId:'agreement',communityId:'community',residentUserId:'payer',providerUserId:'provider',unitId:'unit',customerId:'cus_live',paymentMethodId:'pm_live',providerAccountId:'acct_live',termsToken:'terms',amountCents:1200,platformFeeCents:200,providerAmountCents:1000,hoaRevenueShareBps:0,currency:'usd'};
+await assert.rejects(insert('StripeTestPayment',{...payment,customerId:'cus_test'}), {code:'23514'});console.log('PASS rejects test customer on live payment');passes++;
+await assert.rejects(insert('StripeTestPayment',{...payment,providerAccountId:'acct_test'}), {code:'23514'});console.log('PASS rejects test provider on live payment');passes++;
+await assert.rejects(insert('StripeTestPayment',{...payment,requestId:'historical'}), {code:'23514'});console.log('PASS mixed request/agreement parent modes rejected');passes++;
+await insert('StripeTestPayment',payment);await mode('StripeTestPayment','"visitId"=$1',['visit'],'live');
+await db.query('UPDATE "StripeTestPayment" SET status=\'succeeded\',"stripePaymentIntentId"=\'pi_live\',"stripeChargeId"=\'ch_live\' WHERE "visitId"=\'visit\'');
+assert.equal((await db.query('SELECT count(*)::int n FROM "HoaShareEntry" WHERE "paymentVisitId"=\'visit\'')).rows[0].n,0);console.log('PASS live HOA accrual suppressed');passes++;
+await insert('StripeTestRefund',{id:'refund',visitId:'visit',actorUserId:'payer',reason:'requested_by_customer',amountCents:1200,refundedBeforeCents:0,cumulativeRefundCents:1200,reversedBeforeCents:0,reversalCents:0,chargeId:'ch_live'});await mode('StripeTestRefund','id=$1',['refund'],'live');
+for(const [table,key,id]of [['ServiceAgreement','id','agreement'],['VisitBillingConsent','agreementId','agreement'],['StripeTestCard','agreementId','agreement'],['StripeTestPayment','visitId','visit'],['StripeTestRefund','id','refund']])await rejects(table+' immutable mode',`UPDATE "${table}" SET "stripeMode"='test' WHERE "${key}"=$1`,[id]);
+await insert('CommunityMembership',{id:'membership',communityId:'community',userId:'payer',unitId:'unit',status:'active'});
+await insert('HoaServiceRequest',{id:'capped',...request,stripeMode:'live',status:'collecting_interest',stripeTestEnrollmentRequired:true,minHomes:1,enrollmentClosesAt:new Date('2099-01-01')});
+await insert('PriceLadderCommitment',{id:'commitment',requestId:'capped',providerUserId:'provider',actorUserId:'manager',scope:'Capped service',guaranteedPerHomeCents:1000});
+await insert('ServiceBidPriceTier',{id:'tier',commitmentId:'commitment',minHomes:1,perHomeCents:1000});
+await db.query('UPDATE "PriceLadderCommitment" SET "acceptedAt"=clock_timestamp() WHERE id=\'commitment\'');
+await insert('EnrollmentBillingConsent',{id:'enrollment',requestId:'capped',payerUserId:'payer',unitId:'unit',membershipId:'membership',commitmentId:'commitment',providerUserId:'provider',maximumCents:1000,currency:'usd',termsToken:'capped-terms',termsVersion:'capped-completed-visit-v2;bundleen-fee-on-top:1000bps:min200'});
+await mode('EnrollmentBillingConsent','id=$1',['enrollment'],'live');
+const ec={consentId:'enrollment',customerId:'cus_live',paymentMethodId:'pm_capped',setupIntentId:'seti_capped',brand:'visa',last4:'4242'};
+await assert.rejects(insert('EnrollmentBillingCard',{...ec,customerId:'cus_test'}),{code:'23514'});console.log('PASS capped card rejects test customer');passes++;
+await insert('EnrollmentBillingCard',ec);await mode('EnrollmentBillingCard','"consentId"=$1',['enrollment'],'live');
+const participation={id:'participation',requestId:'capped',userId:'payer',unitId:'unit',response:'joined',enrollmentConsentId:'enrollment'};
+await db.query('UPDATE "User" SET "stripeLiveCustomerId"=\'cus_changed\' WHERE id=\'payer\'');
+await assert.rejects(insert('HoaRequestParticipation',participation),{code:'P1744'});console.log('PASS capped join rechecks live customer');passes++;
+await db.query('UPDATE "User" SET "stripeLiveCustomerId"=\'cus_live\' WHERE id=\'payer\'');
+await insert('HoaRequestParticipation',participation);console.log('PASS live capped join');passes++;
+await db.query('UPDATE "HoaServiceRequest" SET status=\'open_for_bids\',"participantsLockedAt"=clock_timestamp(),"biddingClosesAt"=\'2099-01-01\' WHERE id=\'capped\'');
+const ca={id:'capped-agreement',requestId:'capped',bidId:'ladder:commitment',communityId:'community',providerUserId:'provider',amountCents:1000,pricingBasis:'per_home',perHomeCents:1000,scope:'Capped service',lockedHomeCount:1};
+await db.query('UPDATE "ProviderProfile" SET "stripeLivePayoutStatus"=\'pending\' WHERE "userId"=\'provider\'');
+await assert.rejects(insert('ServiceAgreement',ca),{code:'P1743'});console.log('PASS capped award requires active live payout');passes++;
+await db.query('UPDATE "ProviderProfile" SET "stripeLivePayoutStatus"=\'active\' WHERE "userId"=\'provider\'');
+await db.query('UPDATE "User" SET "stripeLiveCustomerId"=\'cus_changed\' WHERE id=\'payer\'');
+await assert.rejects(insert('ServiceAgreement',ca),{code:'P1744'});console.log('PASS capped award rechecks live customer');passes++;
+await db.query('UPDATE "User" SET "stripeLiveCustomerId"=\'cus_live\' WHERE id=\'payer\'');
+await insert('ServiceAgreement',ca);await mode('AgreementBillingAuthorization','"agreementId"=$1',['capped-agreement'],'live');
+await db.query("SELECT bundleen_assert_stripe_mode_award_payouts('provider','acct_live','live')");
+await assert.rejects(db.query("SELECT bundleen_assert_stripe_mode_award_payouts('provider','acct_test','live')"),{code:'P1743'});console.log('PASS live payout helper selects live identity');passes++;
+
+await db.query('UPDATE "HoaServiceRequest" SET status=\'open_for_bids\',"biddingClosesAt"=\'2099-01-01\' WHERE id=\'historical\'');
+await insert('ServiceBid',{id:'old-bid',requestId:'historical',providerUserId:'provider',amountCents:1000,pricingBasis:'total',scope:'Historical service'});
+await insert('ServiceAgreement',{id:'old-agreement',requestId:'historical',bidId:'old-bid',communityId:'community',providerUserId:'provider',amountCents:1000,pricingBasis:'total',scope:'Historical service',lockedHomeCount:1});
+await insert('ServiceOccurrence',{id:'old-occurrence',agreementId:'old-agreement',sequence:1,serviceDate:new Date()});
+await insert('ServiceVisit',{id:'old-visit',occurrenceId:'old-occurrence',unitId:'unit'});
+for(let i=0;i<101;i++)await insert('OutboxEvent',{id:'old-job-'+i,kind:'stripe_test_visit_charge',dedupeKey:'old-job-'+i,payload:{visitId:'old-visit'},nextAttemptAt:new Date('2000-01-01')});
+await insert('OutboxEvent',{id:'live-job',kind:'stripe_test_visit_charge',dedupeKey:'live-job',payload:{visitId:'visit'},nextAttemptAt:new Date('2001-01-01')});
+await insert('OutboxEvent',{id:'ordinary-job',kind:'notification_email',dedupeKey:'ordinary-job',payload:{},nextAttemptAt:new Date('2001-01-01')});
+// Execute the actual production candidate SQL, replacing only its bound expressions.
+const source=fs.readFileSync(root+'/src/lib/server/notifications.ts','utf8');
+const raw=source.slice(source.indexOf('export async function deliverPendingOutbox')).match(/Prisma\.sql`([\s\S]*?)`/)[1];
+let n=0;const candidateSql=raw.replace(/\$\{[^}]+\}/g,()=>'$'+(++n));assert.equal(n,5);
+const selected=await db.query(candidateSql,[new Date('2099-01-01'),'stripe_test_visit_charge',true,'live',100]);
+assert.deepEqual(selected.rows.map(r=>r.id),['live-job','ordinary-job']);console.log('PASS production outbox query filters 101 old-mode jobs before limit');passes++;
+const disabled=await db.query(candidateSql,[new Date('2099-01-01'),'stripe_test_visit_charge',false,'live',100]);
+assert.deepEqual(disabled.rows.map(r=>r.id),['ordinary-job']);console.log('PASS disabled live payments preserve ordinary outbox delivery');passes++;
+
+console.log(JSON.stringify({database:name,passes,migrations:names.length}));
+})().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{await db?.end();if(created)await admin.query('DROP DATABASE '+name);await admin.end()});
