@@ -26,7 +26,7 @@ it('binds the authenticated actor and projects only the authorized recovery fiel
 });
 it('passes exact accepted terms and setup identity to the domain without accepting an amount',async()=>{
  m.retry.mockResolvedValue({amountCents:1001,currency:'usd',termsToken:'terms',status:'succeeded',clientSecret:null});
- const input={action:'retry',setupIntentId:'seti_valid',termsToken:'terms',accepted:true};
+ const input={action:'retry',setupIntentId:'seti_valid',termsToken:'terms',accepted:true,useForLater:true};
  expect((await recurringRecoveryAction(req(input),ctx)).status).toBe(200);
  expect(m.retry).toHaveBeenCalledWith('original','charge',input);
 });

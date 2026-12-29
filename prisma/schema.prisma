@@ -3485,6 +3485,8 @@ model RecurringChargeRecovery {
   setupIntentId String @unique
   termsToken String
   termsVersion String @default("recurring-recovery-exact-v1")
+  /// The resident agreed to pay later bills of this subscription with this card.
+  useForLater Boolean @default(false)
   acceptedAt DateTime @default(now())
   @@unique([chargeId, sequence])
 }

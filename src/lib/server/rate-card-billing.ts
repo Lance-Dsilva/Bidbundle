@@ -110,6 +110,24 @@ function offerTerms(plan: RecurringPlan, terms: RateCardTerms, enrollment: Enrol
   return { ...identity, termsToken: subscriptionConsentToken(plan.termsToken, identity) };
 }
 
+/**
+ * The group size that sets this home's price once billing is open: homes with a
+ * saved card, or the month's final count. Null before that, when every joined
+ * home counts. The headline price uses it, so it matches the bill.
+ */
+export async function pricedHomes(client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth">, agreementId: string, enrollmentId: string | null): Promise<number | null> {
+  if (!rateCardBillingEnabled()) return null;
+  const plan = await client.recurringPlan.findUnique({ where: { agreementId } });
+  if (!plan || plan.pricingSource !== "rate_card") return null;
+  const mine = enrollmentId ? await client.recurringSubscription.findFirst({ where: { planId: plan.id, enrollmentId, status: "active" } }) : null;
+  if (mine) {
+    const today = zonedDateKey(new Date(), plan.timezone);
+    const counted = await client.recurringPlanMonth.findMany({ where: { planId: plan.id, month: { in: [(plan.anchorDate > today ? plan.anchorDate : today).slice(0, 7)] } } });
+    if (counted[0]) return counted[0].pricedHomes;
+  }
+  return Math.max(1, (await client.recurringSubscription.count({ where: { planId: plan.id, status: "active" } })) + (mine ? 0 : 1));
+}
+
 /** Billing part of the resident's service card. Null while billing is off or the home has not joined. */
 export async function enrollmentBilling(
   client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth">,

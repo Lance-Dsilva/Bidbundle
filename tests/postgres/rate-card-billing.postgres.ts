@@ -180,6 +180,8 @@ it("bills pool care by the month: counts homes with a card, holds the price, and
   for (let index = 0; index < 5; index++) subs.push(await saveCard(f, index));
   const waiting = (await getServiceEnrollment(f.residents[5], f.requestId)).billing!;
   expect(waiting).toMatchObject({ state: "card_needed", homesReady: 5, offer: { monthlyMaximumCents: 18_700 } });
+  // The headline price counts the same homes as the bill: six joined, five have a card.
+  expect(await getServiceEnrollment(f.residents[0], f.requestId)).toMatchObject({ homesJoined: 6, countsSavedCards: true, quote: { homeCount: 5, totalCents: 18_700 } });
 
   await travel(addDaysToDateKey(anchor, -8));
   expect(await generateRecurringMonth(planId, m1)).toEqual({ created: 0 });
@@ -196,6 +198,7 @@ it("bills pool care by the month: counts homes with a card, holds the price, and
   await generateRecurringMonth(planId, m1);
   expect((await visits(subs[5], m1)).map((visit) => visit.cents)).toEqual([4_250, 4_250, 4_250, 4_250]);
   expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ state: "active", homesReady: 6, prices: [{ month: m1, homes: 5, totalCents: 18_700, final: true }, { month: m2, homes: 6, totalCents: 17_050, final: false }] });
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).quote).toMatchObject({ homeCount: 5, totalCents: 18_700 });
 
   // The database refuses to edit a counted month, a price, or a notice period.
   await expect(db.$executeRaw`UPDATE "RecurringPlanMonth" SET "pricedHomes"=9 WHERE "planId"=${planId}`).rejects.toThrow("counted month is final");
@@ -416,4 +419,50 @@ it("does not pay ahead while a problem report is open", async () => {
   await travel(addDaysToDateKey(f.monthEnd, 41));
   await work();
   expect(f.transfers()).toHaveLength(0);
+});
+
+it("bills the replacement card from then on, only when the resident agreed", async () => {
+  for (const useForLater of [true, false]) {
+    const f = await award(1, "pool_care", POOL, "pool_care");
+    const [resident] = f.residents;
+    const [m1, m2, m3] = [2, 3, 4].map(monthKey);
+    const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${m1}-05`);
+    await join(f, 0);
+    const sub = await saveCard(f, 0);
+    const original = await db.recurringSubscription.findUniqueOrThrow({ where: { id: sub } });
+    await travel(addDaysToDateKey(`${m1}-05`, -7));
+    await generateRecurringMonth(planId, m1);
+    for (const visit of await visits(sub, m1)) await complete(f, visit);
+    await generateRecurringMonth(planId, m2);
+    for (const visit of await visits(sub, m2)) await complete(f, visit);
+    await travel(addDaysToDateKey(`${m2}-01`, 4));
+    const charge = await chargeRecurringSource({ monthlyBillId: (await sealRecurringMonth(planId, sub, m1)).id });
+    expect(charge).toMatchObject({ status: "failed", paymentMethodId: original.paymentMethodId });
+
+    const card = { paymentMethodId: `pm_new_${charge.id}`, setupIntentId: `seti_new_${charge.id}` };
+    const termsToken = "a".repeat(64);
+    const swap = () => db.recurringSubscription.update({ where: { id: sub }, data: card });
+    await expect(swap()).rejects.toThrow("card identity is immutable");
+    await db.recurringRecoverySetup.create({ data: { chargeId: charge.id, sequence: 1, payerUserId: resident, customerId: charge.customerId, termsToken } });
+    await db.recurringRecoverySetup.updateMany({ where: { chargeId: charge.id }, data: { setupIntentId: card.setupIntentId } });
+    await db.recurringChargeRecovery.create({ data: { chargeId: charge.id, sequence: 1, payerUserId: resident, ...card, termsToken, useForLater } });
+    // Not before it has actually paid the bill.
+    await expect(swap()).rejects.toThrow("card identity is immutable");
+    money.intents.set(`pi_${charge.id}`, { ...money.intents.get(`pi_${charge.id}`)!, status: "succeeded", payment_method: card.paymentMethodId, latest_charge: `ch_${charge.id}` });
+    await getRecurringRecovery(resident, charge.id);
+    if (!useForLater) await expect(swap()).rejects.toThrow("card identity is immutable");
+
+    await travel(addDaysToDateKey(`${m3}-01`, 4));
+    const next = await prepareRecurringCharge({ monthlyBillId: (await sealRecurringMonth(planId, sub, m2)).id });
+    expect(next.paymentMethodId).toBe(useForLater ? card.paymentMethodId : original.paymentMethodId);
+    expect(await db.recurringSubscription.findUniqueOrThrow({ where: { id: sub } })).toMatchObject({ paymentMethodId: next.paymentMethodId, cardVerifiedAt: original.cardVerifiedAt, acceptedAt: original.acceptedAt });
+    await travel(null);
+  }
+});
+
+it("lets overlapping daily jobs finish without blocking each other", async () => {
+  for (let run = 0; run < 6; run++) {
+    const results = await Promise.all([1, 2, 3].map(() => runRecurringPlanLifecycle()));
+    expect(results.map((result) => result.failed)).toEqual([0, 0, 0]);
+  }
 });

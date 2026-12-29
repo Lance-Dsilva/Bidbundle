@@ -78,6 +78,7 @@ beforeEach(()=>{
  durable={id:'charge',amountCents:1001,referralCreditCents:0,currency:'usd',customerId:'cus_original',paymentMethodId:'pm_original',receiptEmail:'original@example.invalid',stripePaymentIntentId:null,createAttemptedAt:null,confirmAttemptedAt:null,reconciliationHoldReason:null,paidAt:null};
  dispatchMocks.db.$transaction.mockImplementation((fn:any)=>fn(dispatchMocks.tx));
  dispatchMocks.tx.recurringMonthlyBill.findUnique.mockResolvedValue({id:'bill',subscriptionId:'sub'});
+ dispatchMocks.tx.recurringCharge.findMany.mockResolvedValue([]);
  dispatchMocks.tx.recurringSubscription.findUniqueOrThrow.mockResolvedValue({id:'sub',planId:'plan'});
  dispatchMocks.tx.recurringPlan.findUniqueOrThrow.mockResolvedValue({id:'plan',agreementId:'agreement'});
  dispatchMocks.tx.recurringBillLine.findMany.mockResolvedValue([{visitId:'visit'}]);

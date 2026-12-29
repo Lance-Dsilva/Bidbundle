@@ -198,10 +198,11 @@ export async function runRecurringPlanLifecycle(){if(process.env.RECURRING_PLANS
   if(["active","ending"].includes(plan.status)){const month=zonedDateKey(new Date(),plan.timezone).slice(0,7);const next=recurringMonthBounds(month,plan.timezone).next.slice(0,7);generated+=(await generateRecurringMonth(plan.id,month)).created;generated+=(await generateRecurringMonth(plan.id,next)).created;
    const year=Number(month.slice(0,4));const today=zonedDateKey(new Date(),plan.timezone);if(year>Number(plan.anchorDate.slice(0,4))&&today.slice(5)>=plan.anchorDate.slice(5)&&(plan.lastReminderYear??0)<year){const {enqueueNotifications}=await import("@/lib/server/notifications");const managers=await db.communityStaffAssignment.findMany({where:{communityId:plan.communityId,role:"hoa_manager",status:"active"},include:{user:true}});
     await enqueueNotifications(managers.map(m=>({userId:m.userId,email:m.user.email,kind:"reminder" as const,title:"Review your recurring service price",body:"This recurring service has reached its annual review. Compare providers and create a new community request to re-bid; existing service remains under its current notice terms.",linkPath:"/app/hoa/dashboard",dedupeKey:`recurring-rebid:${plan.id}:${year}:${m.userId}`})));
-    await db.recurringPlan.update({where:{id:plan.id},data:{lastReminderYear:year}});
+    await db.$transaction(async tx=>{await lockPlan(tx,plan.id);await tx.recurringPlan.update({where:{id:plan.id},data:{lastReminderYear:year}});});
    }
   }processed++;
- }catch{failed++;}finally{await db.recurringPlan.update({where:{id:row.id},data:{updatedAt:new Date()}});}}
+ // Agreement before plan, like every other writer, so overlapping jobs cannot deadlock.
+ }catch{failed++;}finally{await db.$transaction(async tx=>{await lockPlan(tx,row.id);await tx.recurringPlan.update({where:{id:row.id},data:{updatedAt:new Date()}});});}}
  return{processed,generated,failed};}
 
 export async function listRecurringPlans(actor:string,communityId?:string){enabled();const user=await db.user.findUnique({where:{id:actor}});if(!user?.isVerified)throw new HoaWorkflowError("Verified account required.",403);

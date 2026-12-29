@@ -7,7 +7,7 @@ import { referralPaymentChargeHold } from "@/lib/server/referral-payment-evidenc
 import { randomUUID } from "node:crypto";
 import { paymentCashCents } from "@/lib/referral-credit-amounts";
 import { reserveReferralCredit, recordReferralPaymentSuccess } from "@/lib/server/referral-credits";
-import type { Prisma, RecurringCharge } from "@/generated/prisma/client";
+import type { Prisma, RecurringCharge, RecurringSubscription } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { recurringLineRefundBalance } from "@/lib/recurring-financial-amounts";
@@ -17,6 +17,16 @@ import { subscriptionConsentToken } from "@/lib/server/recurring-plans";
 
 function enabled() {
   if (!recurringMoneyEnabled()) throw new HoaWorkflowError("Recurring payments are unavailable.",503);
+}
+/** Bills the card that last paid a declined bill, if the resident agreed to that. The database checks it again. */
+async function useReplacementCard(tx: Prisma.TransactionClient, sub: RecurringSubscription) {
+  const paid = await tx.recurringCharge.findMany({where:{subscriptionId:sub.id,paidAt:{not:null}},select:{id:true}});
+  if (!paid.length) return sub;
+  const card = await tx.recurringChargeRecovery.findFirst({where:{chargeId:{in:paid.map(c=>c.id)},payerUserId:sub.payerUserId,useForLater:true},orderBy:{acceptedAt:"desc"}});
+  if (!card || card.setupIntentId===sub.setupIntentId) return sub;
+  // An attempt declined before the one that paid is not the card to keep.
+  if (await tx.recurringChargeRecovery.findFirst({where:{chargeId:card.chargeId,sequence:{gt:card.sequence}}})) return sub;
+  return tx.recurringSubscription.update({where:{id:sub.id},data:{paymentMethodId:card.paymentMethodId,setupIntentId:card.setupIntentId}});
 }
 /** Immutable source reservation only: no processor calls and no dispatch until SQL gates exist. */
 export async function prepareRecurringCharge(source: { monthlyBillId: string } | { visitId: string }) {
@@ -38,10 +48,11 @@ export async function prepareRecurringCharge(source: { monthlyBillId: string } |
     await tx.$queryRaw`SELECT "id" FROM "RecurringPlan" WHERE "id"=${initialPlan.id} FOR UPDATE`;
     const plan = await tx.recurringPlan.findUniqueOrThrow({where:{id:initialPlan.id}});
     requireStripeRecordMode(plan);
-    const sub = await tx.recurringSubscription.findUniqueOrThrow({where:{id:subscriptionId}});
+    let sub = await tx.recurringSubscription.findUniqueOrThrow({where:{id:subscriptionId}});
     const where = "monthlyBillId" in source ? {monthlyBillId:source.monthlyBillId} : {sourceVisitId:source.visitId};
     const existing = await tx.recurringCharge.findUnique({where});
     if (existing) return existing;
+    sub = await useReplacementCard(tx,sub);
     if (!plan.acceptedAt || !sub.customerId || !sub.paymentMethodId || !sub.cardVerifiedAt ||
         (bill ? plan.billingMode !== "monthly" : plan.billingMode !== "per_visit")) throw new HoaWorkflowError("Recurring payment authorization is incomplete.",409);
     const visits = await tx.serviceVisit.findMany({where:{id:{in:visitIds}},include:{occurrence:true},orderBy:{id:"asc"}});

@@ -17,7 +17,7 @@ import { requestTemplate } from "@/lib/server/service-template-requests";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 import { answerPrices, baselineAnswers, residentQuote, residentTierQuotes, type AnswerPrice, type ResidentQuote, type TierQuote } from "@/lib/service-templates/resident-quote";
 import type { FeeConfig } from "@/lib/resident-price";
-import { assertPlanTakesHomes, enrollmentBilling, rateCardBillingEnabled, type EnrollmentBillingView } from "@/lib/server/rate-card-billing";
+import { assertPlanTakesHomes, enrollmentBilling, pricedHomes, rateCardBillingEnabled, type EnrollmentBillingView } from "@/lib/server/rate-card-billing";
 import type { RateCard, ServiceTemplate } from "@/lib/service-templates/schema";
 
 export type ServiceEnrollmentView = {
@@ -26,6 +26,8 @@ export type ServiceEnrollmentView = {
   questions: Array<{ key: string; label: string; kind: "home_detail" | "service_detail"; answers: Array<{ key: string; label: string }> }>;
   /** Homes joined now, not counting a home that has not joined. */
   homesJoined: number;
+  /** Billing is open, so the price counts homes with a saved card, not every joined home. */
+  countsSavedCards: boolean;
   /** The resident's home is enrolled (by them or by another resident of the home). */
   joined: boolean;
   /** Only the resident who joined can cancel. */
@@ -108,7 +110,8 @@ async function load(client: Client, userId: string, requestId: string) {
   const homesJoined = await client.serviceTemplateEnrollment.count({ where: { agreementId: agreement.id, status: "active" } });
   const mine = await client.serviceTemplateEnrollment.findFirst({ where: { agreementId: agreement.id, unitId: membership.unitId, status: "active" } });
   const homeDetails = await client.communityUnitHomeDetail.findMany({ where: { unitId: membership.unitId }, select: { detailKey: true, answerKey: true } });
-  return { request, membership: { ...membership, unitId: membership.unitId }, template, agreement, rateCard, homesJoined, mine, homeDetails, userId };
+  const cardHomes = await pricedHomes(client, agreement.id, mine?.id ?? null);
+  return { request, membership: { ...membership, unitId: membership.unitId }, template, agreement, rateCard, homesJoined, cardHomes, mine, homeDetails, userId };
 }
 
 /** Saved home details this template asks, keeping only answers the template offers. */
@@ -134,11 +137,13 @@ function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown, 
   // so the card can show amounts for the details already on screen.
   const quotedAnswers = answersInput !== undefined ? parseAnswers(template, answersInput) : saved ?? { ...baselineAnswers(template), ...savedHomeDetails };
   // A home not yet joined is priced as one more home in the group.
-  const homeCount = mine ? homesJoined : homesJoined + 1;
+  // Once billing is open, only homes with a saved card count, as on the bill.
+  const homeCount = loaded.cardHomes ?? (mine ? homesJoined : homesJoined + 1);
   return {
     requestId: loaded.request.id,
     questions: template.priceQuestions.map((question) => ({ key: question.key, label: question.label, kind: question.kind, answers: question.answers.map(({ key, label }) => ({ key, label })) })),
     homesJoined,
+    countsSavedCards: loaded.cardHomes !== null,
     joined: Boolean(mine),
     joinedByYou: mine?.payerUserId === loaded.userId,
     joinedAt: mine?.joinedAt.toISOString() ?? null,

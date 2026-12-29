@@ -11,6 +11,7 @@ export type ServiceEnrollmentClientView = {
   requestId: string;
   questions: Array<{ key: string; label: string; kind: "home_detail" | "service_detail"; answers: Array<{ key: string; label: string }> }>;
   homesJoined: number;
+  countsSavedCards?: boolean;
   joined: boolean;
   joinedByYou: boolean;
   joinedAt: string | null;
@@ -208,7 +209,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
               ))}
             </ul>
             <p className="mt-1 text-xs text-[var(--muted)]">
-              Price for a group of {current.homeCount} {current.homeCount === 1 ? "home" : "homes"} ({current.tierLabel}). No other fees.
+              Price for a group of {current.homeCount} {current.homeCount === 1 ? "home" : "homes"} ({current.tierLabel}). No other fees.{view.countsSavedCards ? " Only homes with a saved card count toward the price." : ""}
             </p>
             {current.monthlyEstimateCents !== null && current.visitsPerYear !== null ? (
               <p className="text-xs font-semibold text-[var(--ink-900)]">
