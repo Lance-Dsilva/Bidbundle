@@ -7,8 +7,8 @@ if (url.protocol !== "postgresql:" || url.hostname !== "127.0.0.1" || url.port !
 process.env.DATABASE_URL = raw;
 delete process.env.DIRECT_URL;
 Object.assign(process.env, {
-  RECURRING_PLANS: "1", RECURRING_TEST_PAYMENTS: "1", STRIPE_TEST_PAYMENTS: "1", STRIPE_MODE: "test", STRIPE_SECRET_KEY: ["sk", "test", "fixtureOnly"].join("_"),
-  SERVICE_TEMPLATE_REQUESTS: "1", BUNDLEEN_FEE_BPS: "1000", BUNDLEEN_FEE_MIN_CENTS: "200",
+  RECURRING_PLANS: "1", STRIPE_TEST_APP_URL: "https://sandbox.example.invalid", RECURRING_TEST_PAYMENTS: "1", STRIPE_TEST_PAYMENTS: "1", STRIPE_MODE: "test", STRIPE_SECRET_KEY: ["sk", "test", "fixtureOnly"].join("_"),
+  SERVICE_TEMPLATE_REQUESTS: "1", SERVICE_QUALITY_INTAKE: "1", BUNDLEEN_FEE_BPS: "1000", BUNDLEEN_FEE_MIN_CENTS: "200",
   PROVIDER_DOCUMENT_BLOB_READ_WRITE_TOKEN: "owned-fixture-only", VISIT_PHOTO_BLOB_READ_WRITE_TOKEN: "owned-fixture-only", RATE_LIMIT_IDENTIFIER_SECRET: "owned-fixture-only",
 });
 export default defineConfig({

@@ -44,6 +44,8 @@ async function drain(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
 
+  // The platform stops this job at 60 seconds. Payment steps start no new work after these marks.
+  const started = Date.now();
   try {
     // Deadlines are advanced before reminders are queued, so a request whose
     // bidding window closed this minute is already `bidding_closed` when the
@@ -56,7 +58,7 @@ async function drain(request: Request): Promise<NextResponse> {
     const result = await deliverPendingOutbox(100);
     // Sandbox failures must not turn successful unrelated notification delivery into a failed job.
     let stripeTest: Awaited<ReturnType<typeof reconcileStripeTestPayments>> | null = null;
-    try { stripeTest = await reconcileStripeTestPayments(); } catch { stripeTest = { processed: 0, refreshed: 0, failed: 1 }; }
+    try { stripeTest = await reconcileStripeTestPayments(50, started + 20_000); } catch { stripeTest = { processed: 0, refreshed: 0, failed: 1 }; }
     let stripeRefundsFailed = false;
     try { await reconcileStripeTestRefunds(); } catch { stripeRefundsFailed = true; }
     let qualityResolutionsFailed = false;
@@ -67,7 +69,7 @@ async function drain(request: Request): Promise<NextResponse> {
     let recurringPlans: Awaited<ReturnType<typeof runRecurringPlanLifecycle>> | null = null;
     try { recurringPlans = await runRecurringPlanLifecycle(); } catch { recurringPlans = { processed: 0, generated: 0, failed: 1 }; }
     let recurringFinancial: Awaited<ReturnType<typeof runRecurringFinancialWorker>> | null = null;
-    try { recurringFinancial = await runRecurringFinancialWorker(); } catch { recurringFinancial = {prepared:0,reconciled:0,transferred:0,refunded:0,failed:1}; }
+    try { recurringFinancial = await runRecurringFinancialWorker(started + 40_000); } catch { recurringFinancial = {prepared:0,reconciled:0,transferred:0,advanced:0,refunded:0,failed:1}; }
     let analyticsCleanupFailed=false;
     try { await purgeExpiredAnonymousAnalytics(); } catch { analyticsCleanupFailed=true; }
     let accessNotesFailed = false;

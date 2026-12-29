@@ -1,4 +1,4 @@
-import { notifyRecurringPaymentProblem } from "@/lib/server/recurring-payment-notifications";
+import { notifyProviderAdvance, notifyRecurringPaymentProblem } from "@/lib/server/recurring-payment-notifications";
 import "server-only";
 import { stripeMode } from "@/lib/server/stripe-mode";
 import { recurringMoneyEnabled } from "@/lib/server/recurring-mode";
@@ -6,7 +6,7 @@ import { QUALITY_REPORT_WINDOW_MS } from "@/lib/validation/service-quality";
 import { db } from "@/lib/server/db";
 import { sealRecurringMonth } from "@/lib/server/recurring-plans";
 import { chargeRecurringSource } from "@/lib/server/recurring-payments";
-import { transferRecurringCharge } from "@/lib/server/recurring-transfers";
+import { ADVANCE_NEEDS_FUNDS, PROVIDER_ADVANCE_DAYS, transferRecurringCharge } from "@/lib/server/recurring-transfers";
 import { processRecurringRefund } from "@/lib/server/recurring-refunds";
 type Candidate={key:string;planId:string;subscriptionId:string;month:string;visitId:string|null};
 /** New bills wait until the problem-report window has closed for every visit they cover.
@@ -31,18 +31,37 @@ async function candidates(){const reportableAfter=new Date(Date.now()-QUALITY_RE
  await tx.recurringFinancialCursor.update({where:{id:"sources"},data:{lastKey:rows.at(-1)?.key??null}});
  return rows;
 });}
-export async function runRecurringFinancialWorker(){
- const result={prepared:0,reconciled:0,transferred:0,refunded:0,failed:0};
+const BATCH=10;
+/** Runs in rounds of 10 per step until nothing new is left or `deadline` passes. The job
+ * runs once a day, so one round alone would leave a second service's bills for tomorrow. */
+export async function runRecurringFinancialWorker(deadline=Date.now()+20_000){
+ const result={prepared:0,reconciled:0,transferred:0,advanced:0,refunded:0,failed:0};
  if(!recurringMoneyEnabled())return result;
- const mode=stripeMode();
- for(const source of await candidates()){
-  try{if(source.visitId)await chargeRecurringSource({visitId:source.visitId});else{const bill=await sealRecurringMonth(source.planId,source.subscriptionId,source.month);if(bill.amountCents>0)await chargeRecurringSource({monthlyBillId:bill.id});}result.prepared++;}catch{result.failed++;}
+ const mode=stripeMode(),done=new Set<string>();let round=0,worked=true;
+ // The first round always runs whole; later work starts only while there is time.
+ const next=(key:string)=>{if(done.has(key)||(round>0&&Date.now()>=deadline))return false;done.add(key);worked=true;return true;};
+ const skip=(step:string)=>({notIn:[...done].filter(key=>key.startsWith(`${step}:`)).map(key=>key.slice(step.length+1))});
+ for(;worked&&(round===0||Date.now()<deadline);round++){
+  worked=false;
+  for(const source of await candidates()){
+   if(!next(`source:${source.key}`))continue;
+   try{if(source.visitId)await chargeRecurringSource({visitId:source.visitId});else{const bill=await sealRecurringMonth(source.planId,source.subscriptionId,source.month);if(bill.amountCents>0)await chargeRecurringSource({monthlyBillId:bill.id});}result.prepared++;}catch{result.failed++;}
+  }
+  const pending=await db.recurringCharge.findMany({where:{id:skip("pending"),stripeMode:mode,status:{in:["pending","processing","failed","requires_action"]},reconciliationHoldReason:null},orderBy:{updatedAt:"asc"},take:BATCH});
+  for(const c of pending){if(!next(`pending:${c.id}`))continue;try{await chargeRecurringSource(c.monthlyBillId?{monthlyBillId:c.monthlyBillId}:{visitId:c.sourceVisitId!});await notifyRecurringPaymentProblem(c.id);result.reconciled++;}catch{result.failed++;}finally{await db.recurringCharge.update({where:{id:c.id},data:{updatedAt:new Date()}});}}
+  const refunds=await db.recurringChargeRefund.findMany({where:{id:skip("refund"),stripeMode:mode,status:{in:["pending","reversal_pending"]}},orderBy:{updatedAt:"asc"},take:BATCH});
+  for(const r of refunds){if(!next(`refund:${r.id}`))continue;try{await processRecurringRefund(r.id);result.refunded++;}catch{result.failed++;}finally{await db.recurringChargeRefund.update({where:{id:r.id},data:{updatedAt:new Date()}});}}
+  const unpaid=await db.recurringCharge.findMany({where:{id:skip("payout"),stripeMode:mode,stripeTransferId:null,status:{in:["succeeded","partially_refunded"]}},orderBy:{updatedAt:"asc"},take:BATCH});
+  for(const c of unpaid){if(!next(`payout:${c.id}`))continue;try{await transferRecurringCharge(c.id);result.transferred++;}catch{result.failed++;}finally{await db.recurringCharge.update({where:{id:c.id},data:{updatedAt:new Date()}});}}
+  for(const c of await overdueForProvider(mode)){if(!next(`advance:${c.id}`))continue;try{await transferRecurringCharge(c.id);if(await notifyProviderAdvance(c.id,"paid"))result.advanced++;}catch(error){result.failed++;if(error instanceof Error&&error.message===ADVANCE_NEEDS_FUNDS)await notifyProviderAdvance(c.id,"needs_funds").catch(()=>false);}finally{await db.recurringCharge.update({where:{id:c.id},data:{updatedAt:new Date()}});}}
  }
- const pending=await db.recurringCharge.findMany({where:{stripeMode:mode,status:{in:["pending","processing","failed","requires_action"]},reconciliationHoldReason:null},orderBy:{updatedAt:"asc"},take:10});
- for(const c of pending){try{await chargeRecurringSource(c.monthlyBillId?{monthlyBillId:c.monthlyBillId}:{visitId:c.sourceVisitId!});await notifyRecurringPaymentProblem(c.id);result.reconciled++;}catch{result.failed++;}finally{await db.recurringCharge.update({where:{id:c.id},data:{updatedAt:new Date()}});}}
- const refunds=await db.recurringChargeRefund.findMany({where:{stripeMode:mode,status:{in:["pending","reversal_pending"]}},orderBy:{updatedAt:"asc"},take:10});
- for(const r of refunds){try{await processRecurringRefund(r.id);result.refunded++;}catch{result.failed++;}finally{await db.recurringChargeRefund.update({where:{id:r.id},data:{updatedAt:new Date()}});}}
- const unpaid=await db.recurringCharge.findMany({where:{stripeMode:mode,stripeTransferId:null,status:{in:["succeeded","partially_refunded"]}},orderBy:{updatedAt:"asc"},take:10});
- for(const c of unpaid){try{await transferRecurringCharge(c.id);result.transferred++;}catch{result.failed++;}finally{await db.recurringCharge.update({where:{id:c.id},data:{updatedAt:new Date()}});}}
  return result;
 }
+/** Unpaid long enough after the service month that Bundleen pays the provider itself. */
+async function overdueForProvider(mode:string){return db.$queryRaw<Array<{id:string}>>`
+ SELECT c.id FROM "RecurringCharge" c JOIN "RecurringPlan" p ON p.id=c."planId"
+ WHERE c."stripeMode"=${mode} AND c."stripeTransferId" IS NULL AND c."reconciliationHoldReason" IS NULL
+  AND (c."providerAdvancedAt" IS NOT NULL OR (c."transferAttemptedAt" IS NULL AND c."paidAt" IS NULL AND c.status IN ('pending','failed','requires_action','canceled')))
+  AND coalesce(c."cashAmountCents",c."amountCents")>0
+  AND (clock_timestamp() AT TIME ZONE p.timezone)::date>=((c."localMonth"||'-01')::date+interval '1 month')::date+${PROVIDER_ADVANCE_DAYS}::integer
+ ORDER BY c."updatedAt",c.id LIMIT 10`;}

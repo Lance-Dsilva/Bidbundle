@@ -88,7 +88,7 @@ export async function getRecurringPaymentHistory(actor: string, planId: string) 
   return Promise.all(charges.map(async c=>{
     const lines=await db.recurringChargeLine.findMany({where:{chargeId:c.id},orderBy:{localDate:"asc"}});
     const providerNetCents=provider?lines.reduce((sum,l)=>sum+recurringLineRefundBalance(l,l.refundedCents).providerRemainingCents,0):null;
-    return {id:c.id,planId:c.planId,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,status:c.status,amountCents:c.amountCents,feeCents:c.platformFeeCents,cashAmountCents:paymentCashCents(c),referralCreditCents:c.referralCreditCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&recurringMoneyEnabled()&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
+    return {id:c.id,planId:c.planId,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,status:c.status,amountCents:c.amountCents,feeCents:c.platformFeeCents,cashAmountCents:paymentCashCents(c),referralCreditCents:c.referralCreditCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,providerAdvanced:provider&&!!c.providerAdvancedAt&&!!c.stripeTransferId&&!c.paidAt,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&recurringMoneyEnabled()&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
   }));
 }
 
@@ -118,9 +118,23 @@ export async function recordRecurringIntent(tx:Prisma.TransactionClient,charge:R
   const recoveries=await tx.recurringChargeRecovery.findMany({where:{chargeId:charge.id}});
   recurringIntentMatches(intent,charge,recoveries.map(r=>r.paymentMethodId));
   const hold=intent.status==="succeeded"?await referralPaymentChargeHold(recurringTestClient(),intent,charge):null;
-  const updated=await tx.recurringCharge.update({where:{id:charge.id},data:{...(hold?{reconciliationHoldReason:hold}:{}),status:charge.status==="disputed"||charge.reconciliationHoldReason==="processor_dispute"?"disputed":charge.refundedCents===charge.amountCents?"refunded":charge.refundedCents>0?"partially_refunded":remoteStatus(intent),stripeChargeId:typeof intent.latest_charge==="string"?intent.latest_charge:intent.latest_charge?.id??null,failureCode:intent.status==="requires_payment_method"?"payment_failed":null,...(intent.status==="succeeded"&&!charge.paidAt?{paidAt:new Date()}: {})}});
+  // A declined attempt has its own Stripe charge. Keep only the one that was paid,
+  // because the stored identity is final and a later card makes a new charge.
+  const updated=await tx.recurringCharge.update({where:{id:charge.id},data:{...(hold?{reconciliationHoldReason:hold}:{}),status:charge.status==="disputed"||charge.reconciliationHoldReason==="processor_dispute"?"disputed":charge.refundedCents===charge.amountCents?"refunded":charge.refundedCents>0?"partially_refunded":remoteStatus(intent),...(intent.status==="succeeded"?{stripeChargeId:typeof intent.latest_charge==="string"?intent.latest_charge:intent.latest_charge?.id??null}:{}),failureCode:intent.status==="requires_payment_method"?"payment_failed":null,...(intent.status==="succeeded"&&!charge.paidAt?{paidAt:new Date()}: {})}});
   if(updated.status==="succeeded")await recordReferralPaymentSuccess(tx,{kind:"recurring",id:charge.id});
   return updated;
+}
+/**
+ * The jobs run once a day, so a retry comes after Stripe may have forgotten the
+ * idempotency key. Look for the earlier attempt by our own metadata first. An
+ * intent moves no money until it is confirmed, and only the stored one is.
+ */
+async function earlierIntent(stripe:Stripe,charge:RecurringCharge) {
+  if(!charge.createAttemptedAt || Date.now()-charge.createAttemptedAt.getTime()<=23*60*60*1000)return null;
+  const list=await stripe.paymentIntents.list({customer:charge.customerId,created:{gte:Math.floor(charge.createAttemptedAt.getTime()/1000)-3600},limit:100});
+  const matches=list.data.filter(i=>i.metadata.bundleenRecurringChargeId===charge.id);
+  if(list.has_more||matches.length>1)throw new HoaWorkflowError("Recurring payment creation requires reconciliation.",409);
+  return matches[0]??null;
 }
 /** No caller may dispatch until the adapter feature gate and all SQL guards are installed. */
 export async function chargeRecurringSource(source:{monthlyBillId:string}|{visitId:string}) {
@@ -137,11 +151,10 @@ export async function chargeRecurringSource(source:{monthlyBillId:string}|{visit
       const c=await lockRecurringCharge(tx,charge.id);
       if(c.stripePaymentIntentId)return c;
       if(c.reconciliationHoldReason)throw new HoaWorkflowError("Recurring payment requires billing review.",409);
-      if(c.createAttemptedAt && Date.now()-c.createAttemptedAt.getTime()>23*60*60*1000) throw new HoaWorkflowError("Recurring payment creation requires reconciliation.",409);
       return c.createAttemptedAt?c:tx.recurringCharge.update({where:{id:c.id},data:{createAttemptedAt:new Date()}});
     });
     if(!charge.stripePaymentIntentId){
-      const intent=await stripe.paymentIntents.create({amount:paymentCashCents(charge),currency:charge.currency,customer:charge.customerId,payment_method:charge.paymentMethodId,receipt_email:charge.receiptEmail,allowed_payment_method_types:["card"],transfer_group:`recurring_${charge.id}`,metadata:{bundleenRecurringChargeId:charge.id}},{idempotencyKey:`recurring_create_${charge.id}`});
+      const intent=await earlierIntent(stripe,charge)??await stripe.paymentIntents.create({amount:paymentCashCents(charge),currency:charge.currency,customer:charge.customerId,payment_method:charge.paymentMethodId,receipt_email:charge.receiptEmail,allowed_payment_method_types:["card"],transfer_group:`recurring_${charge.id}`,metadata:{bundleenRecurringChargeId:charge.id}},{idempotencyKey:`recurring_create_${charge.id}`});
       recurringIntentMatches(intent,charge);
       if(intent.status!=="requires_confirmation")throw new HoaWorkflowError("Unexpected unconfirmed recurring intent.",409);
       await db.recurringCharge.updateMany({where:{id:charge.id,stripePaymentIntentId:null},data:{stripePaymentIntentId:intent.id}});
@@ -164,8 +177,9 @@ export async function chargeRecurringSource(source:{monthlyBillId:string}|{visit
     let intent=await stripe.paymentIntents.retrieve(c.stripePaymentIntentId);
     const attempts=await tx.recurringChargeRecovery.findMany({where:{chargeId:c.id}});
     recurringIntentMatches(intent,c,attempts.map(a=>a.paymentMethodId));
+    // Stripe says it is still unconfirmed, so confirming is safe however old the first attempt is.
     if(intent.status==="requires_confirmation" && !attempts.length) {
-      if(c.reconciliationHoldReason || !c.confirmAttemptedAt || Date.now()-c.confirmAttemptedAt.getTime()>23*60*60*1000)throw new HoaWorkflowError("Recurring confirmation requires reconciliation.",409);
+      if(c.reconciliationHoldReason || !c.confirmAttemptedAt)throw new HoaWorkflowError("Recurring confirmation requires reconciliation.",409);
       try { intent=await stripe.paymentIntents.confirm(intent.id,{off_session:true},{idempotencyKey:`recurring_confirm_${c.id}`}); }
       catch(error) {if(!(error instanceof Stripe.errors.StripeCardError))throw error;intent=await stripe.paymentIntents.retrieve(intent.id);}
     }

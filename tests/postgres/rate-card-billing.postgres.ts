@@ -15,7 +15,21 @@ import { PrismaClient } from "@/generated/prisma/client";
 const injection = vi.hoisted(() => ({ db: null as PrismaClient | null }));
 vi.mock("@/lib/server/db", () => ({ db: new Proxy({}, { get(_target, key) { const db = injection.db!; const value = Reflect.get(db, key); return typeof value === "function" ? value.bind(db) : value; } }) }));
 const setups = vi.hoisted(() => new Map<string, { id: string; customer: string; metadata: Record<string, string> }>());
+const money = vi.hoisted(() => ({ intents: new Map<string, Record<string, unknown>>(), transfers: [] as Array<Record<string, unknown>>, balance: 0 }));
 vi.mock("stripe", () => ({ default: class {
+  static errors = { StripeCardError: class extends Error {} };
+  paymentIntents = {
+    // Every card is declined. A test sets the intent to paid when the resident pays.
+    create: async (body: { metadata: Record<string, string> }) => { const intent = { ...body, id: `pi_${body.metadata.bundleenRecurringChargeId}`, livemode: false, status: "requires_confirmation", latest_charge: null }; money.intents.set(intent.id, intent); return intent; },
+    retrieve: async (id: string) => ({ ...money.intents.get(id)! }),
+    confirm: async (id: string) => { const intent = { ...money.intents.get(id)!, status: "requires_payment_method", payment_method: null, latest_charge: "ch_declined" }; money.intents.set(id, intent); return intent; },
+  };
+  accounts = { retrieve: async (id: string) => ({ id, metadata: { bundleenProviderUserId: (await injection.db!.providerProfile.findFirstOrThrow({ where: { stripeTestAccountId: id } })).userId }, capabilities: { transfers: "active" }, payouts_enabled: true }) };
+  balance = { retrieve: async () => ({ livemode: false, available: [{ currency: "usd", amount: money.balance }] }) };
+  transfers = {
+    list: async (query: { transfer_group: string }) => ({ data: money.transfers.filter((transfer) => transfer.transfer_group === query.transfer_group), has_more: false }),
+    create: async (body: Record<string, unknown>) => { const transfer = { source_transaction: null, ...body, id: `tr_${money.transfers.length}`, livemode: false, amount_reversed: 0 }; money.transfers.push(transfer); return transfer; },
+  };
   customers = { create: async (_body: unknown, options: { idempotencyKey: string }) => ({ id: `cus_${options.idempotencyKey.slice(-24)}`, livemode: false }) };
   setupIntents = {
     create: async (body: { customer: string; metadata: Record<string, string> }) => {
@@ -36,7 +50,10 @@ import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus }
 import { storeProviderCredential } from "@/lib/server/provider-credentials";
 import { updateProviderAdministration } from "@/lib/server/providers-admin";
 import { confirmEnrollmentBilling, listServicesToSchedule, setFirstServiceDate, startEnrollmentBilling } from "@/lib/server/rate-card-billing";
-import { prepareRecurringCharge } from "@/lib/server/recurring-payments";
+import { getRecurringRecovery } from "@/lib/server/recurring-payment-recovery";
+import { runRecurringFinancialWorker } from "@/lib/server/recurring-financial-worker";
+import { reportServiceQuality } from "@/lib/server/service-quality";
+import { chargeRecurringSource, getRecurringPaymentHistory, prepareRecurringCharge } from "@/lib/server/recurring-payments";
 import { endRecurringPlan, generateRecurringMonth, proposeRecurringPlan, requestRecurringStop, runRecurringPlanLifecycle, sealRecurringMonth } from "@/lib/server/recurring-plans";
 import { cancelServiceEnrollment, getServiceEnrollment, joinServiceEnrollment } from "@/lib/server/service-template-enrollment";
 import { addDaysToDateKey } from "@/lib/server/timezone";
@@ -104,7 +121,7 @@ async function award(homes: number, serviceKey: string, rateCard: unknown, sched
   vi.stubEnv("STRIPE_TEST_PAYMENTS", "0");
   const agreementId = await awardBid(manager.id, requestId, { bidId: bid.id, expectedBidVersion: bid.version });
   vi.unstubAllEnvs();
-  return { residents, provider: provider.id, manager: manager.id, requestId, agreementId };
+  return { residents, admin: admin.id, provider: provider.id, manager: manager.id, requestId, agreementId };
 }
 type Fixture = Awaited<ReturnType<typeof award>>;
 
@@ -304,4 +321,74 @@ it("stops billing when the resident's membership ends, so the next occupant owes
   await db.communityMembership.updateMany({ where: { userId: f.residents[0] }, data: { status: "removed" } });
   expect(await db.recurringSubscription.findUniqueOrThrow({ where: { id: sub } })).toMatchObject({ status: "cancelled", stopKind: "cancel" });
   expect((await visits(sub, month)).every((visit) => visit.status === "cancelled")).toBe(true);
+});
+
+/** One completed visit, then the resident leaves. The card is declined at month end. */
+async function declinedBill(beforeCharge?: (f: Fixture, visitId: string) => Promise<unknown>) {
+  const f = await award(1, "pool_care", POOL, "pool_care");
+  const month = monthKey(2);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
+  await join(f, 0);
+  const sub = await saveCard(f, 0);
+  await travel(addDaysToDateKey(`${month}-05`, -7));
+  await generateRecurringMonth(planId, month);
+  const [visit, next] = await visits(sub, month);
+  await complete(f, visit);
+  await beforeCharge?.(f, visit.id);
+  await travel(next.date);
+  await cancelServiceEnrollment(f.residents[0], f.requestId);
+  const monthEnd = `${monthOf(month, 1)}-01`;
+  await travel(addDaysToDateKey(monthEnd, 4));
+  const bill = await sealRecurringMonth(planId, sub, month);
+  const charge = await chargeRecurringSource({ monthlyBillId: bill.id });
+  expect(charge).toMatchObject({ status: "failed", amountCents: 4_675, providerAmountCents: 4_250, stripeChargeId: null });
+  return { ...f, planId, monthEnd, chargeId: charge.id, transfers: () => money.transfers.filter((transfer) => transfer.transfer_group === `recurring_${charge.id}`) };
+}
+const work = async () => { for (let run = 0; run < 3; run++) await runRecurringFinancialWorker(); };
+
+it("pays the provider from day 40 when the resident has not paid, and never twice", async () => {
+  const f = await declinedBill();
+  money.balance = 100_000;
+  await travel(addDaysToDateKey(f.monthEnd, 39));
+  await work();
+  expect(f.transfers()).toHaveLength(0);
+  await expect(db.recurringCharge.update({ where: { id: f.chargeId }, data: { transferAttemptedAt: new Date(), providerAdvancedAt: new Date(), transferAmountCents: 4_250, transferBaseProviderDebitCents: 0 } })).rejects.toThrow("advance is not due");
+  await expect(db.recurringCharge.update({ where: { id: f.chargeId }, data: { providerAdvancedAt: new Date() } })).rejects.toThrow("recorded once, with its transfer");
+
+  // Too little money in the Stripe balance: nothing moves and an admin is told once.
+  money.balance = 4_249;
+  await travel(addDaysToDateKey(f.monthEnd, 40));
+  await work();
+  expect(f.transfers()).toHaveLength(0);
+  const told = (title: string) => db.notification.findMany({ where: { userId: f.admin, title, dedupeKey: { contains: f.chargeId } } });
+  expect(await told("Add funds to pay a provider")).toHaveLength(1);
+
+  money.balance = 100_000;
+  await travel(addDaysToDateKey(f.monthEnd, 41));
+  await work();
+  expect(f.transfers()).toMatchObject([{ amount: 4_250, source_transaction: null }]);
+  expect((await told("Bundleen paid a provider for an unpaid bill"))[0].body).toContain("still owes $46.75");
+  expect(await db.recurringCharge.findUniqueOrThrow({ where: { id: f.chargeId } })).toMatchObject({ status: "failed", paidAt: null, transferAmountCents: 4_250 });
+  expect((await getRecurringPaymentHistory(f.provider, f.planId))[0]).toMatchObject({ providerAdvanced: true });
+  expect((await getRecurringPaymentHistory(f.residents[0], f.planId))[0]).toMatchObject({ providerAdvanced: false, canRecover: true });
+
+  // The resident pays later with another card. The declined charge does not block it.
+  const intent = money.intents.get(`pi_${f.chargeId}`)!;
+  const { paymentMethodId } = await db.recurringCharge.findUniqueOrThrow({ where: { id: f.chargeId } });
+  money.intents.set(`pi_${f.chargeId}`, { ...intent, status: "succeeded", payment_method: paymentMethodId, latest_charge: "ch_paid_later" + f.chargeId });
+  await getRecurringRecovery(f.residents[0], f.chargeId);
+  const paid = await db.recurringCharge.findUniqueOrThrow({ where: { id: f.chargeId } });
+  expect(paid).toMatchObject({ status: "succeeded", stripeChargeId: "ch_paid_later" + f.chargeId });
+  expect(paid.paidAt).not.toBeNull();
+  await travel(addDaysToDateKey(f.monthEnd, 45));
+  await work();
+  expect(f.transfers()).toHaveLength(1);
+});
+
+it("does not pay ahead while a problem report is open", async () => {
+  const f = await declinedBill((fixture, visitId) => reportServiceQuality(fixture.residents[0], visitId, { reason: "incomplete", description: "Synthetic pool visit was incomplete." }));
+  money.balance = 100_000;
+  await travel(addDaysToDateKey(f.monthEnd, 41));
+  await work();
+  expect(f.transfers()).toHaveLength(0);
 });

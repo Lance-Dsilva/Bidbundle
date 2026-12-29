@@ -12,6 +12,8 @@ export type RecurringPaymentSummary = {
   currency: string;
   refundedCents: number;
   providerNetCents: number | null;
+  /** Provider view only: Bundleen paid this share before the resident paid. */
+  providerAdvanced?: boolean;
   holdReason: string | null;
   canRecover?: boolean;
   receiptAvailable?: boolean;
@@ -50,7 +52,8 @@ export function RecurringPaymentHistory({payments}: {payments: RecurringPaymentS
         {payment.refundedCents > 0 && <><dt>Refunded</dt><dd>{money(payment.refundedCents, payment.currency)}</dd></>}
         {payment.providerNetCents !== null && <><dt>Provider share after refunds</dt><dd>{money(payment.providerNetCents, payment.currency)}</dd></>}
       </dl>
-      {payment.providerNetCents !== null && <p className="text-sm">Provider share is not confirmation that a payout has been sent.</p>}
+      {payment.providerAdvanced === true && <p className="text-sm">The resident has not paid yet. Bundleen sent you your share.</p>}
+      {payment.providerNetCents !== null && payment.providerAdvanced !== true && <p className="text-sm">Provider share is not confirmation that a payout has been sent.</p>}
       {payment.holdReason && <p>This payment needs review before processing can continue.</p>}
       {payment.receiptAvailable === true && <a className="underline inline-flex min-h-11 items-center" href={`/api/recurring-payments/${encodeURIComponent(payment.id)}/receipt`} target="_blank" rel="noopener noreferrer">View receipt</a>}
       {payment.canRecover === true && <RecurringPaymentRecovery chargeId={payment.id}/>}

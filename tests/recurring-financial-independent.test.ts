@@ -60,12 +60,12 @@ describe('independent recurring line accounting',()=>{
 const dispatchMocks=vi.hoisted(()=>{
  const table=()=>({findFirst:vi.fn(),findUnique:vi.fn(),findUniqueOrThrow:vi.fn(),findMany:vi.fn(),create:vi.fn(),createMany:vi.fn(),update:vi.fn(),updateMany:vi.fn()});
  const tx:any={$queryRaw:vi.fn(),recurringMonthlyBill:table(),recurringSubscription:table(),recurringPlan:table(),recurringBillLine:table(),recurringCharge:table(),recurringChargeLine:table(),serviceVisit:table(),user:table(),providerProfile:table(),community:table(),recurringChargeRefund:table(),serviceQualityClaim:table(),recurringChargeRecovery:table(),recurringRecoverySetup:table(),adminAuditLog:table()};
- return{tx,owner:vi.fn(),setupCreate:vi.fn(),setupList:vi.fn(),setupRetrieve:vi.fn(),refundCreate:vi.fn(),refundRetrieve:vi.fn(),refundList:vi.fn(),chargeRetrieve:vi.fn(),accountRetrieve:vi.fn(),transferCreate:vi.fn(),transferRetrieve:vi.fn(),transferList:vi.fn(),reversalCreate:vi.fn(),reversalRetrieve:vi.fn(),reversalList:vi.fn(),create:vi.fn(),retrieve:vi.fn(),confirm:vi.fn(),db:{$transaction:vi.fn(),recurringCharge:tx.recurringCharge,recurringChargeRefund:tx.recurringChargeRefund,recurringChargeRecovery:tx.recurringChargeRecovery,user:tx.user}};
+ return{tx,owner:vi.fn(),setupCreate:vi.fn(),setupList:vi.fn(),setupRetrieve:vi.fn(),refundCreate:vi.fn(),refundRetrieve:vi.fn(),refundList:vi.fn(),chargeRetrieve:vi.fn(),accountRetrieve:vi.fn(),transferCreate:vi.fn(),transferRetrieve:vi.fn(),transferList:vi.fn(),reversalCreate:vi.fn(),reversalRetrieve:vi.fn(),reversalList:vi.fn(),create:vi.fn(),retrieve:vi.fn(),confirm:vi.fn(),intentList:vi.fn(),db:{$transaction:vi.fn(),recurringCharge:tx.recurringCharge,recurringChargeRefund:tx.recurringChargeRefund,recurringChargeRecovery:tx.recurringChargeRecovery,user:tx.user}};
 });
 vi.mock('server-only',()=>({}));
 vi.mock('@/lib/server/db',()=>({db:dispatchMocks.db}));
 vi.mock('@/lib/server/stripe-test-refunds',()=>({requireStripeRefundOwner:dispatchMocks.owner}));
-vi.mock('stripe',()=>({default:class{static errors={StripeCardError:class extends Error{}};setupIntents={create:dispatchMocks.setupCreate,retrieve:dispatchMocks.setupRetrieve,list:dispatchMocks.setupList};refunds={create:dispatchMocks.refundCreate,retrieve:dispatchMocks.refundRetrieve,list:dispatchMocks.refundList};charges={retrieve:dispatchMocks.chargeRetrieve};accounts={retrieve:dispatchMocks.accountRetrieve};transfers={create:dispatchMocks.transferCreate,retrieve:dispatchMocks.transferRetrieve,list:dispatchMocks.transferList,createReversal:dispatchMocks.reversalCreate,retrieveReversal:dispatchMocks.reversalRetrieve,listReversals:dispatchMocks.reversalList};paymentIntents={create:dispatchMocks.create,retrieve:dispatchMocks.retrieve,confirm:dispatchMocks.confirm};}}));
+vi.mock('stripe',()=>({default:class{static errors={StripeCardError:class extends Error{}};setupIntents={create:dispatchMocks.setupCreate,retrieve:dispatchMocks.setupRetrieve,list:dispatchMocks.setupList};refunds={create:dispatchMocks.refundCreate,retrieve:dispatchMocks.refundRetrieve,list:dispatchMocks.refundList};charges={retrieve:dispatchMocks.chargeRetrieve};accounts={retrieve:dispatchMocks.accountRetrieve};transfers={create:dispatchMocks.transferCreate,retrieve:dispatchMocks.transferRetrieve,list:dispatchMocks.transferList,createReversal:dispatchMocks.reversalCreate,retrieveReversal:dispatchMocks.reversalRetrieve,listReversals:dispatchMocks.reversalList};paymentIntents={create:dispatchMocks.create,retrieve:dispatchMocks.retrieve,confirm:dispatchMocks.confirm,list:dispatchMocks.intentList};}}));
 import { afterEach, beforeEach, vi } from 'vitest';
 vi.mock('@/lib/server/referral-credits',()=>({reserveReferralCredit:vi.fn().mockResolvedValue(null),recordReferralPaymentSuccess:vi.fn(),recordReferralPaymentRefund:vi.fn()}));
 import { chargeRecurringSource, prepareRecurringCharge, getRecurringReceipt } from '@/lib/server/recurring-payments';
@@ -111,8 +111,17 @@ describe('independent recurring dispatcher replay and ownership',()=>{
  it.each(['below_minimum','unknown_adjustment'])('never mutates processor for %s hold',async hold=>{
   durable.reconciliationHoldReason=hold;await expect(chargeRecurringSource({monthlyBillId:'bill'})).rejects.toThrow('billing review');expect(dispatchMocks.create).not.toHaveBeenCalled();expect(dispatchMocks.confirm).not.toHaveBeenCalled();
  });
- it('refuses stale uncertain creation rather than obtaining a new processor identity',async()=>{
-  durable.createAttemptedAt=new Date(Date.now()-24*60*60*1000);await expect(chargeRecurringSource({monthlyBillId:'bill'})).rejects.toThrow('requires reconciliation');expect(dispatchMocks.create).not.toHaveBeenCalled();
+ it('retries a day-old creation only after asking Stripe for the earlier attempt',async()=>{
+  const earlier=remote('requires_confirmation');
+  durable.createAttemptedAt=new Date(Date.now()-24*60*60*1000);
+  dispatchMocks.intentList.mockResolvedValue({data:[earlier,{...earlier,id:'pi_second'}],has_more:false});
+  await expect(chargeRecurringSource({monthlyBillId:'bill'})).rejects.toThrow('requires reconciliation');expect(dispatchMocks.create).not.toHaveBeenCalled();
+  dispatchMocks.intentList.mockResolvedValue({data:[{...earlier,metadata:{bundleenRecurringChargeId:'another'}},earlier],has_more:false});
+  await chargeRecurringSource({monthlyBillId:'bill'});expect(dispatchMocks.create).not.toHaveBeenCalled();expect(durable.stripePaymentIntentId).toBe(earlier.id);
+ });
+ it('creates again after a day when Stripe has no earlier attempt, with the same key',async()=>{
+  durable.createAttemptedAt=new Date(Date.now()-24*60*60*1000);dispatchMocks.intentList.mockResolvedValue({data:[],has_more:false});
+  await chargeRecurringSource({monthlyBillId:'bill'});expect(dispatchMocks.create).toHaveBeenCalledTimes(1);expect(dispatchMocks.create.mock.calls[0][1]).toEqual({idempotencyKey:'recurring_create_charge'});
  });
  it.each([{id:'pi_foreign'},{livemode:true},{amount:1002},{currency:'eur'},{customer:'cus_new_occupant'},{payment_method:'pm_foreign'},{receipt_email:'changed@example.invalid'},{metadata:{bundleenRecurringChargeId:'another'}}])('rejects authoritative processor identity mismatch %j',async change=>{
   durable.stripePaymentIntentId='pi_owned';dispatchMocks.retrieve.mockResolvedValue(remote('requires_confirmation',change));await expect(chargeRecurringSource({monthlyBillId:'bill'})).rejects.toThrow('identity mismatch');expect(dispatchMocks.confirm).not.toHaveBeenCalled();
@@ -287,4 +296,11 @@ describe('independent original-payer receipt authority',()=>{
  it.each([{id:'ch_foreign'},{livemode:true},{paid:false},{payment_intent:'pi_foreign'},{customer:'cus_foreign'},{amount:1002},{currency:'eur'}])('rejects authoritative receipt mismatch %j',async change=>{receiptFixture();const current=await dispatchMocks.chargeRetrieve();dispatchMocks.chargeRetrieve.mockResolvedValue({...current,...change});await expect(getRecurringReceipt('original','charge')).rejects.toThrow('billing review');});
  it.each(['http://pay.stripe.com/receipts/x','https://pay.stripe.com.evil.test/receipts/x','https://user@pay.stripe.com/receipts/x','https://pay.stripe.com:8443/receipts/x','https://pay.stripe.com/elsewhere'])('rejects unsafe receipt URL %s',async url=>{receiptFixture();const current=await dispatchMocks.chargeRetrieve();dispatchMocks.chargeRetrieve.mockResolvedValue({...current,receipt_url:url});await expect(getRecurringReceipt('original','charge')).rejects.toThrow('unavailable');});
  it('revoked verification during processor fetch prevents receipt release',async()=>{receiptFixture();const current=await dispatchMocks.chargeRetrieve();dispatchMocks.chargeRetrieve.mockImplementation(async()=>{dispatchMocks.tx.user.findUnique.mockResolvedValue({isVerified:false});return current;});await expect(getRecurringReceipt('original','charge')).rejects.toThrow('Receipt not found');});
+});
+
+it('repeats a day-old provider transfer only when Stripe has none for the charge',async()=>{
+ financialFixture();Object.assign(durable,{transferAttemptedAt:new Date(Date.now()-24*60*60*1000),transferAmountCents:901,transferBaseProviderDebitCents:0});
+ dispatchMocks.transferList.mockResolvedValue({data:[],has_more:true});await expect(transferRecurringCharge('charge')).rejects.toThrow('needs reconciliation');expect(dispatchMocks.transferCreate).not.toHaveBeenCalled();
+ dispatchMocks.transferList.mockResolvedValue({data:[],has_more:false});await transferRecurringCharge('charge');
+ expect(dispatchMocks.transferCreate).toHaveBeenCalledTimes(1);expect(dispatchMocks.transferCreate.mock.calls[0][1]).toEqual({idempotencyKey:'recurring_transfer_charge'});expect(durable.stripeTransferId).toBe('tr_owned');
 });

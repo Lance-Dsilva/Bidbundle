@@ -112,7 +112,7 @@ it("bounds and orders payout recovery independently of pending charge recovery",
   await reconcileStripeTestPayments(999);
   expect(m.pending).toHaveBeenCalledWith({
     where: { stripeMode: "live", status: { in: ["succeeded", "partially_refunded"] }, stripeTransferId: null, stripePaymentIntentId: { not: null }, stripeChargeId: { not: null } },
-    orderBy: [{ updatedAt: "asc" }, { visitId: "asc" }], take: 3, select: { visitId: true },
+    orderBy: [{ updatedAt: "asc" }, { visitId: "asc" }], take: 50, select: { visitId: true },
   });
 });
 it("delivers the completed-visit outbox command through charging and one provider transfer", async () => {

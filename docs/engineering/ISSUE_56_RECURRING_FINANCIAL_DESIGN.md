@@ -60,3 +60,22 @@ Parent owns final UI integration, combined full suite/type/build, PR handoff and
 A subsequent integration regression found the original `ServiceOccurrence_sequence` check capped every occurrence at 104. Additive 17000 permits any positive integer sequence only for validated recurring-plan occurrences; ordinary finite occurrences retain 1–104. Existing plan/date foreign keys, immutable source guards and agreement sequence uniqueness remain in force.
 
 Recurring no-charge redos also need to remain possible after 104. Additive 18000 introduces an explicit immutable `recurringRedoOfVisitId` occurrence source, limited to a completed recurring original with an open redo claim. It requires exactly one zero-charge child linked by that claim and forbids moving the child to another occurrence. The application keeps Visit→Agreement locking and reserves the next sequence under the agreement lock. Arbitrary finite markers, bare source-tagged occurrences and unrelated children do not gain a sequence exemption. Existing payment/outbox redo exclusions remain unchanged. Verification stages are distinct: legacy PostgreSQL 80/80 plus HOA 9/9 at 62 migrations; foundation boundary 4/4 at 63 migrations; financial 9/9 plus finite-quality 8/8 at 64 migrations. Do not interpret the earlier suites as all having run at 64. The new case creates a real recurring original at sequence 105, schedules its audited redo at 106, completes it with required evidence, and confirms no payment/outbox charge. It rejects bare/unrelated sources and moving the redo child. Seventeen focused quality unit checks, typecheck and diff checks also passed. Reviewer approved the scoped correction. No shared migrations or real money operations were involved.
+
+## Paying a provider when the resident has not paid
+
+**Owner decision:** a provider is paid for completed visits within 45 days after the service month, even if the resident does not pay.
+
+- **When:** from day 40 after the month ends, in the HOA's time zone, while the charge is unpaid (`pending`, `failed`, `requires_action` or `canceled`). Day 40 leaves days to retry. The daily job does it.
+- **Money:** the transfer comes from Bundleen's Stripe balance, with no `source_transaction`, for the provider's full share. If the balance is too low, nothing moves, admins are told once per bill, and it is tried again each day.
+- **Once only:** `RecurringCharge.providerAdvancedAt` is set together with the transfer reservation and is final. The charge stays unpaid, so the resident can still pay it. A later payment does not pay the provider again.
+- **Held back by:** an open problem report, a pending refund, a billing review hold, or a provider account that cannot be paid. A payment still `processing` waits for its result.
+- **Not covered:** a month whose bill could not be turned into a charge, for example because the provider's payout account was not active at that time.
+- **Declined cards:** a declined attempt has its own Stripe charge id. It used to be stored as the final charge id, so a later successful payment with another card could not be recorded. Now only the paid charge is stored.
+
+## Running on one daily job
+
+**Owner decision:** stay on the free once-a-day schedule for now.
+
+- **Per run:** billing, retries, refunds and payouts run in rounds of 10 until nothing is left or 40 seconds have passed since the job started (the platform stops it at 60). The first round always runs. Stored Stripe events and one-time payments take up to 50 per run, with the first three always handled; before, it was three a day.
+- **Retries a day later:** Stripe may forget an idempotency key after 24 hours, and the daily job comes back about 24 hours later. Attempts older than 23 hours used to stop for manual review, so one network error would strand a bill or payout. Now the job first looks up the earlier attempt in Stripe by our own metadata. It adopts one match, repeats when there is none, and still stops when the answer is unclear.
+- **Pilot size:** 10 homes with one service each fit in the first round. More homes depend on Stripe's response time, which has not been measured.

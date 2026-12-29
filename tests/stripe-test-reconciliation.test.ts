@@ -33,7 +33,7 @@ it("checks Connect envelope identity and refreshes only the owning provider", as
 it("recovers pending intent state without requiring another webhook", async () => {
   m.pending.mockResolvedValue([{ visitId: "visit" }]);
   expect((await reconcileStripeTestPayments(999)).refreshed).toBe(1);
-  expect(m.pending).toHaveBeenCalledWith(expect.objectContaining({ take: 3 })); expect(m.charge).toHaveBeenCalledWith("visit");
+  expect(m.pending).toHaveBeenCalledWith(expect.objectContaining({ take: 50 })); expect(m.charge).toHaveBeenCalledWith("visit");
 });
 
 it("leaves failed notification delivery retryable without losing the payment event", async () => {
@@ -57,4 +57,9 @@ it("leaves enqueue failure retryable without separately committing a processed m
   expect((await reconcileStripeTestPayments()).failed).toBe(1);
   expect(m.mark).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ attempts: { increment: 1 } }) }));
   expect(m.mark.mock.calls.some(([arg]) => "processedAt" in arg.data)).toBe(false);
+});
+it("starts no payment beyond the first three once its time is up", async () => {
+  m.pending.mockResolvedValue(["a", "b", "c", "d", "e"].map((visitId) => ({ visitId })));
+  expect((await reconcileStripeTestPayments(50, Date.now() - 1)).refreshed).toBe(3);
+  expect((await reconcileStripeTestPayments(50, Date.now() + 60_000)).refreshed).toBe(5);
 });

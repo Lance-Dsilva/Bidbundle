@@ -28,6 +28,7 @@ export function paymentCashCents(payment: { amountCents: number; cashAmountCents
 export function paymentRefundedCashCents(payment: { amountCents: number; referralCreditCents?: number; amountRefundedCents?: number; refundedCents?: number }) {
   return referralRefundAmounts(payment.amountCents,payment.referralCreditCents ?? 0,payment.amountRefundedCents ?? payment.refundedCents ?? 0).refundedCashCents;
 }
-export function providerTransferSource(payment: { referralCreditCents?: number; stripeChargeId: string | null }) {
-  return (payment.referralCreditCents ?? 0)>0 ? null : payment.stripeChargeId;
+/** Null when Bundleen's own balance funds the transfer: a referral credit, or a provider paid before the resident paid. */
+export function providerTransferSource(payment: { referralCreditCents?: number; stripeChargeId: string | null; providerAdvancedAt?: Date | null }) {
+  return (payment.referralCreditCents ?? 0)>0 || payment.providerAdvancedAt ? null : payment.stripeChargeId;
 }
