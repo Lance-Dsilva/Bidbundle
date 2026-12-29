@@ -3409,6 +3409,8 @@ model RecurringCharge {
   lastRecoveryAttemptId String?
   stripeTransferId String? @unique
   transferAttemptedAt DateTime?
+  /// Bundleen paid the provider before the resident paid.
+  providerAdvancedAt DateTime?
   transferAmountCents Int?
   transferBaseProviderDebitCents Int?
   refundedCents Int @default(0)

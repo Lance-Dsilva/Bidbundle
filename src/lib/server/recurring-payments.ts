@@ -88,7 +88,7 @@ export async function getRecurringPaymentHistory(actor: string, planId: string) 
   return Promise.all(charges.map(async c=>{
     const lines=await db.recurringChargeLine.findMany({where:{chargeId:c.id},orderBy:{localDate:"asc"}});
     const providerNetCents=provider?lines.reduce((sum,l)=>sum+recurringLineRefundBalance(l,l.refundedCents).providerRemainingCents,0):null;
-    return {id:c.id,planId:c.planId,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,status:c.status,amountCents:c.amountCents,feeCents:c.platformFeeCents,cashAmountCents:paymentCashCents(c),referralCreditCents:c.referralCreditCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&recurringMoneyEnabled()&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
+    return {id:c.id,planId:c.planId,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,status:c.status,amountCents:c.amountCents,feeCents:c.platformFeeCents,cashAmountCents:paymentCashCents(c),referralCreditCents:c.referralCreditCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,providerAdvanced:provider&&!!c.providerAdvancedAt&&!!c.stripeTransferId&&!c.paidAt,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&recurringMoneyEnabled()&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
   }));
 }
 
@@ -118,7 +118,9 @@ export async function recordRecurringIntent(tx:Prisma.TransactionClient,charge:R
   const recoveries=await tx.recurringChargeRecovery.findMany({where:{chargeId:charge.id}});
   recurringIntentMatches(intent,charge,recoveries.map(r=>r.paymentMethodId));
   const hold=intent.status==="succeeded"?await referralPaymentChargeHold(recurringTestClient(),intent,charge):null;
-  const updated=await tx.recurringCharge.update({where:{id:charge.id},data:{...(hold?{reconciliationHoldReason:hold}:{}),status:charge.status==="disputed"||charge.reconciliationHoldReason==="processor_dispute"?"disputed":charge.refundedCents===charge.amountCents?"refunded":charge.refundedCents>0?"partially_refunded":remoteStatus(intent),stripeChargeId:typeof intent.latest_charge==="string"?intent.latest_charge:intent.latest_charge?.id??null,failureCode:intent.status==="requires_payment_method"?"payment_failed":null,...(intent.status==="succeeded"&&!charge.paidAt?{paidAt:new Date()}: {})}});
+  // A declined attempt has its own Stripe charge. Keep only the one that was paid,
+  // because the stored identity is final and a later card makes a new charge.
+  const updated=await tx.recurringCharge.update({where:{id:charge.id},data:{...(hold?{reconciliationHoldReason:hold}:{}),status:charge.status==="disputed"||charge.reconciliationHoldReason==="processor_dispute"?"disputed":charge.refundedCents===charge.amountCents?"refunded":charge.refundedCents>0?"partially_refunded":remoteStatus(intent),...(intent.status==="succeeded"?{stripeChargeId:typeof intent.latest_charge==="string"?intent.latest_charge:intent.latest_charge?.id??null}:{}),failureCode:intent.status==="requires_payment_method"?"payment_failed":null,...(intent.status==="succeeded"&&!charge.paidAt?{paidAt:new Date()}: {})}});
   if(updated.status==="succeeded")await recordReferralPaymentSuccess(tx,{kind:"recurring",id:charge.id});
   return updated;
 }

@@ -108,7 +108,7 @@ Standard services bill through the recurring billing already built for #56, usin
 - **Database** (`20261229000000_rate_card_monthly_billing`): `RecurringPlan.pricingSource`, `RecurringSubscription.enrollmentId`, the insert-only `RecurringPlanMonth`, and rate-card branches in the plan, subscription and visit guards. The guards recompute the group size, price and maximum themselves. Fixed-price plans keep their rules.
 - **Tests:** `tests/postgres/rate-card-billing.postgres.ts` runs months of billing on a disposable database with a moved clock, up to the prepared charge. Stripe is replaced in that test, so a real Stripe test-mode run is still needed before anyone turns this on.
 
-**Not built here:** paying a provider when a resident does not pay; pausing visits after a failed payment (#140).
+**Not built here:** pausing visits after a failed payment (#140).
 
 ## Not in this PR
 

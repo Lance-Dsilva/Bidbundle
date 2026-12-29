@@ -39,7 +39,7 @@ export async function reconcileRecurringFinancialEvent(eventId:string){
  await db.$transaction(async tx=>{
   const c=await lockRecurringCharge(tx,owner!.id);
   const currentEvent=await tx.stripeTestEvent.findUniqueOrThrow({where:{id:eventId}});if(currentEvent.processedAt)return;
-  if(!c.stripePaymentIntentId&&!(paymentCashCents(c)===0&&c.creditSettledAt&&eventTransfer))throw new HoaWorkflowError("Missing recurring intent identity.",409);
+  if(!c.stripePaymentIntentId&&!(eventTransfer&&(c.providerAdvancedAt||(paymentCashCents(c)===0&&c.creditSettledAt))))throw new HoaWorkflowError("Missing recurring intent identity.",409);
   const intent=c.stripePaymentIntentId?await stripe.paymentIntents.retrieve(c.stripePaymentIntentId):null;
   const updated=intent?await recordRecurringIntent(tx,c,intent):c;
   if(eventTransfer){eventTransfer=await stripe.transfers.retrieve(event.objectId);if(eventTransfer.id!==event.objectId)throw new HoaWorkflowError("Recurring transfer event identity mismatch.",409);}

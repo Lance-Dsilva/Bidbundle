@@ -67,7 +67,7 @@ async function drain(request: Request): Promise<NextResponse> {
     let recurringPlans: Awaited<ReturnType<typeof runRecurringPlanLifecycle>> | null = null;
     try { recurringPlans = await runRecurringPlanLifecycle(); } catch { recurringPlans = { processed: 0, generated: 0, failed: 1 }; }
     let recurringFinancial: Awaited<ReturnType<typeof runRecurringFinancialWorker>> | null = null;
-    try { recurringFinancial = await runRecurringFinancialWorker(); } catch { recurringFinancial = {prepared:0,reconciled:0,transferred:0,refunded:0,failed:1}; }
+    try { recurringFinancial = await runRecurringFinancialWorker(); } catch { recurringFinancial = {prepared:0,reconciled:0,transferred:0,advanced:0,refunded:0,failed:1}; }
     let analyticsCleanupFailed=false;
     try { await purgeExpiredAnonymousAnalytics(); } catch { analyticsCleanupFailed=true; }
     let accessNotesFailed = false;
