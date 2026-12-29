@@ -76,7 +76,8 @@ async function matchAddress(addressLine1: string, postalCode: string) {
 
 /**
  * A visitor's interest. One row per email per service; a repeat submission
- * updates the address. The response never says whether the email or address
+ * leaves existing details unchanged: an unverified email grants no authority
+ * to edit a prior signup. The response never says whether the email or address
  * was already known.
  */
 export async function submitVisitorInterest(input: VisitorServiceInterestInput): Promise<void> {
@@ -90,7 +91,7 @@ export async function submitVisitorInterest(input: VisitorServiceInterestInput):
   await db.serviceInterest.upsert({
     where: { serviceKey_email: { serviceKey: input.serviceKey, email: input.email } },
     create: { serviceKey: input.serviceKey, email: input.email, ...fields },
-    update: fields,
+    update: {},
   });
 }
 
