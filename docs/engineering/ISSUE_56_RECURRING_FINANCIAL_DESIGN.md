@@ -71,3 +71,11 @@ Recurring no-charge redos also need to remain possible after 104. Additive 18000
 - **Held back by:** an open problem report, a pending refund, a billing review hold, or a provider account that cannot be paid. A payment still `processing` waits for its result.
 - **Not covered:** a month whose bill could not be turned into a charge, for example because the provider's payout account was not active at that time.
 - **Declined cards:** a declined attempt has its own Stripe charge id. It used to be stored as the final charge id, so a later successful payment with another card could not be recorded. Now only the paid charge is stored.
+
+## Running on one daily job
+
+**Owner decision:** stay on the free once-a-day schedule for now.
+
+- **Per run:** billing, retries, refunds and payouts run in rounds of 10 until nothing is left or 40 seconds have passed since the job started (the platform stops it at 60). The first round always runs. Stored Stripe events and one-time payments take up to 50 per run, with the first three always handled; before, it was three a day.
+- **Retries a day later:** Stripe may forget an idempotency key after 24 hours, and the daily job comes back about 24 hours later. Attempts older than 23 hours used to stop for manual review, so one network error would strand a bill or payout. Now the job first looks up the earlier attempt in Stripe by our own metadata. It adopts one match, repeats when there is none, and still stops when the answer is unclear.
+- **Pilot size:** 10 homes with one service each fit in the first round. More homes depend on Stripe's response time, which has not been measured.

@@ -15,7 +15,7 @@ import { refreshStripeTestPayouts } from "@/lib/server/stripe-test-connect";
 import { finalizeFinitePaymentAnalytics } from "@/lib/server/product-analytics-payments";
 
 /** Authenticated job caller only. Inbox processing is retry-safe; event payloads are not trusted state. */
-export async function reconcileStripeTestPayments(limit = 3) {
+export async function reconcileStripeTestPayments(limit = 3, deadline = Infinity) {
   requireSandboxStripeStorage();
   const result = { processed: 0, refreshed: 0, failed: 0 };
   const payments = stripeFeatureEnabled("PAYMENTS");
@@ -23,16 +23,19 @@ export async function reconcileStripeTestPayments(limit = 3) {
   const transfers = stripeFeatureEnabled("TRANSFERS");
   const financial = isStripeSecretKeyForMode(process.env.STRIPE_SECRET_KEY);
   if (!payments && !connect && !transfers && !financial) return result;
-  const take = Math.min(3, Math.max(1, Math.floor(limit)));
+  const take = Math.min(50, Math.max(1, Math.floor(limit)));
   const types = [
     ...(financial ? FINANCIAL_EVENT_TYPES : []),
     ...(payments ? ["payment_intent.succeeded", "payment_intent.payment_failed", "payment_intent.requires_action"] : []),
     ...(connect ? ["account.updated"] : []),
   ];
   const events = await db.stripeTestEvent.findMany({ where: { stripeMode: stripeMode(), processedAt: null, OR: [{ nextAttemptAt: null }, { nextAttemptAt: { lte: new Date() } }], eventType: { in: types } }, orderBy: { receivedAt: "asc" }, take });
-  for (const event of events) {
+  // The first three of each kind always run; more only while there is time.
+  const late = (done: number) => done >= 3 && Date.now() >= deadline;
+  for (const [index, event] of events.entries()) {
+    if (late(index)) break;
     try {
-      if (stripeMode() === "test" && await reconcileRecurringFinancialEvent(event.id)) { result.processed += 1; continue; }
+      if ((stripeMode() === "test" || process.env.RECURRING_PLANS === "1") && await reconcileRecurringFinancialEvent(event.id)) { result.processed += 1; continue; }
       if (FINANCIAL_EVENT_TYPES.includes(event.eventType)) {
         await reconcileStripeFinancialEvent(event.id); result.processed += 1; continue;
       }
@@ -64,7 +67,8 @@ export async function reconcileStripeTestPayments(limit = 3) {
     // Outbox delivery means the command was attempted, not that payment settled.
     // Recover asynchronous processing or a lost webhook from the persisted intent.
     const pending = await db.stripeTestPayment.findMany({ where: { stripeMode: stripeMode(), status: { in: ["pending", "failed", "requires_action"] }, OR:[{stripePaymentIntentId: { not: null }},{cashAmountCents:0,referralCreditCents:{gt:0}}] }, orderBy: { updatedAt: "asc" }, take, select: { visitId: true } });
-    for (const row of pending) {
+    for (const [index, row] of pending.entries()) {
+      if (late(index)) break;
       try { await chargeStripeTestVisit(row.visitId); await notifyStripeTestPaymentProblem(row.visitId); result.refreshed += 1; }
       catch { result.failed += 1; }
     }
@@ -81,7 +85,8 @@ export async function reconcileStripeTestPayments(limit = 3) {
       },
       orderBy: [{ updatedAt: "asc" }, { visitId: "asc" }], take, select: { visitId: true },
     });
-    for (const row of unpaid) {
+    for (const [index, row] of unpaid.entries()) {
+      if (late(index)) break;
       try { await transferStripeTestPayment(row.visitId); result.refreshed += 1; }
       catch {
         result.failed += 1;

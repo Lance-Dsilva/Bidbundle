@@ -18,7 +18,6 @@ const ADVANCE_STATUSES=["pending","failed","requires_action","canceled"];
 export function providerAdvanceDue(c:Pick<RecurringCharge,"status"|"paidAt"|"localMonth"|"amountCents"|"cashAmountCents">,timezone:string,now=new Date()){
  return ADVANCE_STATUSES.includes(c.status)&&!c.paidAt&&paymentCashCents(c)>0&&zonedDateKey(now,timezone)>=addDaysToDateKey(recurringMonthBounds(c.localMonth,timezone).next,PROVIDER_ADVANCE_DAYS);
 }
-const WINDOW=23*60*60*1000;
 export const ADVANCE_NEEDS_FUNDS="Bundleen’s Stripe balance cannot cover this provider payment yet.";
 const remoteId=(v:string|{id:string}|null)=>typeof v==="string"?v:v?.id??null;
 async function eligibility(tx:Prisma.TransactionClient,c:RecurringCharge,advance:boolean){
@@ -58,6 +57,7 @@ export async function transferRecurringCharge(id:string){
  let c=await db.recurringCharge.findUniqueOrThrow({where:{id}});
  if(c.stripeTransferId)return;
  requireStripeRecordMode(c);
+ const checked=!!c.transferAttemptedAt;
  // Read-only recovery always precedes new eligibility checks, including new holds.
  if(c.transferAttemptedAt){
   const list=await stripe.transfers.list({transfer_group:`recurring_${c.id}`,limit:100});
@@ -74,7 +74,9 @@ export async function transferRecurringCharge(id:string){
   const amount=await eligibility(tx,current,advance);
   if(amount===0)return current;
   await verifyFunding(stripe,current,advance);
-  if(current.transferAttemptedAt){if(Date.now()-current.transferAttemptedAt.getTime()>WINDOW)throw new HoaWorkflowError("Recurring transfer attempt requires reconciliation.",409);return current;}
+  // An earlier attempt is safe to repeat: Stripe was just asked and has no transfer for
+  // this charge. Without that check, wait, because another run may have just reserved it.
+  if(current.transferAttemptedAt){if(!checked)throw new HoaWorkflowError("Another provider transfer attempt is in progress.",409);return current;}
   return tx.recurringCharge.update({where:{id},data:{transferAttemptedAt:new Date(),...(advance?{providerAdvancedAt:new Date()}:{}),transferAmountCents:amount,transferBaseProviderDebitCents:current.providerAmountCents-amount}});
  },{timeout:20000});
  if(c.stripeTransferId||!c.transferAttemptedAt||!c.transferAmountCents)return;
@@ -82,7 +84,7 @@ export async function transferRecurringCharge(id:string){
   const current=await lockRecurringCharge(tx,id);
   if(current.stripeTransferId)return;
   await eligibility(tx,current,!!current.providerAdvancedAt);
-  if(!current.transferAttemptedAt||Date.now()-current.transferAttemptedAt.getTime()>WINDOW)throw new HoaWorkflowError("Recurring payout requires reconciliation.",409);
+  if(!current.transferAttemptedAt)throw new HoaWorkflowError("Recurring payout requires reconciliation.",409);
   await verifyFunding(stripe,current,!!current.providerAdvancedAt);
   const transfer=await stripe.transfers.create({amount:current.transferAmountCents!,currency:current.currency,destination:current.providerAccountId,...(providerTransferSource(current)?{source_transaction:providerTransferSource(current)!}:{}),transfer_group:`recurring_${current.id}`,metadata:{bundleenRecurringChargeId:current.id}},{idempotencyKey:`recurring_transfer_${current.id}`});
   verify(transfer,current);
