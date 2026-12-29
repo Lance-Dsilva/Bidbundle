@@ -4,6 +4,8 @@ import type { Prisma } from "@/generated/prisma/client";
 import { buildAuditEntry } from "@/lib/server/audit";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
+import { currentHomeResidency, requireHomeResidency, saveHomeResidency } from "@/lib/server/home-residency";
+import type { HomeResidency, HomeResidencyInput } from "@/lib/home-residency";
 import { publicSharingEnabled, validShareToken, PUBLIC_REQUEST_STATUSES } from "@/lib/server/public-request-sharing";
 import { CATEGORY_LABELS, normalizeServiceCategory } from "@/lib/service-categories";
 import { getEnrollmentBillingOffer, startEnrollmentBilling, confirmEnrollmentBilling } from "@/lib/server/enrollment-billing";
@@ -11,7 +13,7 @@ import { getEnrollmentBillingOffer, startEnrollmentBilling, confirmEnrollmentBil
 import { validReferralCode, referralCreditsEnabled, attributeNeighborReferral } from "@/lib/server/referral-credits";
 
 export type SharedEnrollmentAddress = { addressLine1: string; locality: string; region: string; postalCode: string; unitLabel?: string };
-export type SharedEnrollmentState = { stage: "address" | "card" | "joined" | "review" | "closed"; requestPath: string; service: string; expiresAt: string; ownAddress?: SharedEnrollmentAddress; message?: string };
+export type SharedEnrollmentState = { stage: "address" | "card" | "joined" | "review" | "closed"; requestPath: string; service: string; expiresAt: string; ownAddress?: SharedEnrollmentAddress; residency?: HomeResidency; message?: string };
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const unavailable = () => new HoaWorkflowError("This enrollment link is unavailable. Open the shared request again.", 404);
 const normalize = (value: string | null | undefined) => (value ?? "").trim().replace(/\s+/g, " ").toLocaleLowerCase("en-US");
@@ -54,8 +56,9 @@ function matches(input: SharedEnrollmentAddress, expected: SharedEnrollmentAddre
 async function state(tx: Prisma.TransactionClient, c: Awaited<ReturnType<typeof context>>, userId: string): Promise<SharedEnrollmentState> {
   const own = await membership(tx, userId, c.request.communityId);
   const joined = own && await tx.hoaRequestParticipation.findFirst({ where: { requestId: c.request.id, unitId: own.unitId, userId, response: "joined" } });
+  const residency = own ? await currentHomeResidency(tx, own.id) : null;
   const category = normalizeServiceCategory(c.request.category);
-  return { stage: joined ? "joined" : !open(c) ? "closed" : own && c.flow.confirmedMembershipId === own.id && c.flow.confirmedUnitId === own.unitId ? "card" : "address", requestPath: c.path, service: category ? CATEGORY_LABELS[category] : "Community service", expiresAt: c.flow.expiresAt.toISOString(), ...(own?.unit ? { ownAddress: address(own.unit, c.request.community) } : {}) };
+  return { stage: joined ? "joined" : !open(c) ? "closed" : own && residency && c.flow.confirmedMembershipId === own.id && c.flow.confirmedUnitId === own.unitId ? "card" : "address", requestPath: c.path, service: category ? CATEGORY_LABELS[category] : "Community service", expiresAt: c.flow.expiresAt.toISOString(), ...(residency ? { residency } : {}), ...(own?.unit ? { ownAddress: address(own.unit, c.request.community) } : {}) };
 }
 export async function createSharedEnrollmentFlow(communityToken: string, requestToken: string, referralCode?: string) {
   enabled();
@@ -80,7 +83,7 @@ export async function claimSharedEnrollmentFlow(userId: string, token: string) {
 export async function getSharedEnrollmentState(userId: string, token: string) {
   return db.$transaction(async tx => { const c = await context(tx, token, userId, true); if (c.flow.userId !== userId) throw unavailable(); return state(tx, c, userId); });
 }
-export async function confirmSharedEnrollmentAddress(userId: string, token: string, input: SharedEnrollmentAddress) {
+export async function confirmSharedEnrollmentAddress(userId: string, token: string, input: SharedEnrollmentAddress, residency: HomeResidencyInput) {
   if (!input || [input.addressLine1, input.locality, input.region, input.postalCode].some(v => typeof v !== "string" || !v.trim() || v.length > 200) || (input.unitLabel !== undefined && (typeof input.unitLabel !== "string" || input.unitLabel.length > 200))) throw new HoaWorkflowError("Enter your complete home address.", 400);
   return db.$transaction(async tx => {
     const c = await context(tx, token, userId, true, true);
@@ -111,6 +114,7 @@ export async function confirmSharedEnrollmentAddress(userId: string, token: stri
     await tx.$queryRaw`SELECT "id" FROM "CommunityUnit" WHERE "id"=${own.unit.id} FOR SHARE`;
     own = await membership(tx, userId, c.request.communityId);
     if (!own?.unit || !matches(input, address(own.unit, c.request.community))) return review();
+    await saveHomeResidency(tx, { id: own.id, unitId: own.unit.id }, residency);
     c.flow = await tx.sharedEnrollmentFlow.update({ where: { token }, data: { confirmedMembershipId: own.id, confirmedUnitId: own.unit.id } });
     return state(tx, c, userId);
   });
@@ -127,7 +131,7 @@ export async function getSharedEnrollmentOffer(userId: string, token: string) {
 }
 export async function startSharedEnrollmentBilling(userId: string, token: string, input: { accepted: true; termsToken: string; savedCardReference?: string }) {
   if (input.accepted !== true) throw new HoaWorkflowError("Accept the maximum price and payment terms first.", 400);
-  const c = await db.$transaction(tx => authorized(tx, userId, token));
+  const c = await db.$transaction(async tx => { const current = await authorized(tx, userId, token); await requireHomeResidency(tx, current.flow.confirmedMembershipId!); return current; });
   return startEnrollmentBilling(userId, c.request.id, c.flow.consentId, input.termsToken, input.savedCardReference, async tx => { const current = await authorized(tx, userId, token); if (current.flow.consentId !== c.flow.consentId) throw new HoaWorkflowError("Card enrollment was restarted. Review the current card step.", 409); });
 }
 export async function confirmSharedEnrollmentBilling(userId: string, token: string, setupIntentId: string) {

@@ -3244,6 +3244,7 @@ export async function getResidentHoaHub(userId: string): Promise<ResidentHoaHub>
     },
     select: {
       unitId: true,
+      residencies: { where: { endedAt: null }, select: { residency: true }, take: 1 },
       unit: { select: { id: true, label: true } },
       community: {
         select: {
@@ -3300,6 +3301,8 @@ export async function getResidentHoaHub(userId: string): Promise<ResidentHoaHub>
     // handoff visible while bounding each independent slice of the history.
     const visitScope = {
       unitId: membership.unitId,
+      // Visits billed to an earlier occupant of this home are not this resident's (#144).
+      OR: [{ billingPayerUserId: null }, { billingPayerUserId: userId }],
       occurrence: { agreement: { communityId: community.id } },
     };
     const visitSlices = membership.unitId ? await Promise.all([
@@ -3331,6 +3334,7 @@ export async function getResidentHoaHub(userId: string): Promise<ResidentHoaHub>
       name: community.name,
       unitId: membership.unitId,
       unitLabel: membership.unit?.label ?? null,
+      residency: (membership.residencies?.[0]?.residency as "own" | "rent" | undefined) ?? null,
       requests: community.hoaRequests.map((request) => serializeRequest(request, userId, requestRatings.get(request.id))),
       bidsByRequest,
       agreements: community.serviceAgreements.map(serializeAgreement),

@@ -2,6 +2,7 @@ import { z } from "zod";
 import { hoaErrorResponse, readHoaBody, requireHoaMutation, validationErrorResponse } from "@/lib/server/hoa-api";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { fieldErrors } from "@/lib/validation/profile";
+import { requireHomeResidencyForRequest } from "@/lib/server/home-residency";
 import { startEnrollmentBilling, confirmEnrollmentBilling } from "@/lib/server/enrollment-billing";
 export const runtime = "nodejs";
 const schema = z.discriminatedUnion("action", [
@@ -15,6 +16,7 @@ export async function POST(request: Request, context: { params: Promise<{ reques
   const { requestId } = await context.params;
   try {
     const data = parsed.data;
+    if (data.action === "start") await requireHomeResidencyForRequest(gate.user.id, requestId);
     const result = data.action === "start" ? await startEnrollmentBilling(gate.user.id, requestId, data.consentId, data.termsToken, data.savedCardReference)
       : await confirmEnrollmentBilling(gate.user.id, requestId, data.consentId, data.setupIntentId);
     return Response.json(result, { headers: { "Cache-Control": "private, no-store" } });

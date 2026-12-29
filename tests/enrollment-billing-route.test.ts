@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ gate: true, start: vi.fn(), join: vi.fn(), error: vi.fn() }));
 vi.mock("@/lib/server/enrollment-billing", () => ({ startEnrollmentBilling: m.start, confirmEnrollmentBilling: m.join }));
+vi.mock("@/lib/server/home-residency", () => ({ requireHomeResidencyForRequest: async () => undefined }));
 vi.mock("@/lib/server/hoa-api", () => ({ requireHoaMutation: async () => m.gate ? { ok: true, user: { id: "payer" } } : { ok: false, response: new Response("unauthorized", { status: 401 }) },
  readHoaBody: async (request: Request) => ({ ok: true, value: await request.json() }), validationErrorResponse: () => new Response("invalid", { status: 400 }), hoaErrorResponse: m.error }));
 import { POST } from "@/app/api/hoa/requests/[requestId]/enrollment/route";
