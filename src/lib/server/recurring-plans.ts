@@ -164,7 +164,7 @@ export async function generateRecurringMonth(planId:string,month:string){enabled
   if(date.localDate<plan.anchorDate||date.localDate<today||(plan.endEffectiveDate&&date.localDate>=plan.endEffectiveDate))continue;
   const eligible=subscriptions.filter(sub=>(!terms||homeCents.get(sub.id)!.has(date.localDate))&&sub.startDate<=date.localDate&&(!sub.visitsResumeOn||sub.visitsResumeOn<=date.localDate)&&(!sub.stopEffectiveDate||date.localDate<sub.stopEffectiveDate));if(!eligible.length)continue;
   let occurrence=await tx.serviceOccurrence.findUnique({where:{recurringPlanId_recurringLocalDate:{recurringPlanId:planId,recurringLocalDate:date.localDate}}});
-  if(occurrence&&["completed","cancelled"].includes(occurrence.status))continue;
+  if(occurrence&&(["completed","cancelled"].includes(occurrence.status)||(occurrence.movedToDate&&occurrence.movedToDate<today)))continue;
   if(!occurrence)occurrence=await tx.serviceOccurrence.create({data:{agreementId:plan.agreementId,sequence:++sequence,serviceDate:date.serviceDate,recurringPlanId:planId,recurringLocalDate:date.localDate}});
   for(const sub of eligible){const old=await tx.serviceVisit.findFirst({where:{occurrenceId:occurrence.id,unitId:sub.unitId,recurringSubscriptionId:sub.id}});if(old){if(old.recurringSubscriptionId!==sub.id)throw new HoaWorkflowError("This unit already has another enrollment for that service day.",409);continue;}
    await tx.serviceVisit.create({data:{occurrenceId:occurrence.id,unitId:sub.unitId,billingPayerUserId:sub.payerUserId,allocatedVisitCents:terms?homeCents.get(sub.id)!.get(date.localDate)!:date.allocatedCents,requiresAfterPhoto:plan.requiresAfterPhoto,recurringSubscriptionId:sub.id,recurringMonth:month}});created++;

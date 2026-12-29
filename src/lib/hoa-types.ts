@@ -296,6 +296,11 @@ export type VisitSummary = {
   photos?: VisitPhotoRef[];
   canReview?: boolean;
   viewerReview?: { rating: number; comment: string; createdAt: string } | null;
+  /** Date of the service day, known before the provider publishes a plan. */
+  serviceDate?: string | null;
+  /** Last local date on which the resident can still skip this visit. Null when it cannot be skipped. */
+  skipUntil?: string | null;
+  skippedByResident?: boolean;
 };
 
 export type OccurrenceSummary = {
@@ -305,6 +310,10 @@ export type OccurrenceSummary = {
   serviceDate: string;
   status: "planned" | "in_progress" | "completed" | "cancelled";
   schedulePublishedAt: string | null;
+  /** Original route day, when the provider moved this day. */
+  movedFrom?: string | null;
+  /** Dates this day can move to. Null when it cannot move. */
+  move?: { earliest: string; latest: string } | null;
   visits: VisitSummary[];
 };
 

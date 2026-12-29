@@ -66,11 +66,11 @@ export async function applyPaymentPause(subscriptionId: string): Promise<"paused
       await tx.recurringSubscription.update({ where: { id: subscriptionId }, data: { paymentPausedAt: null, visitsResumeOn: from } });
       const until = [sub.stopEffectiveDate, plan.endEffectiveDate].filter((date): date is string => Boolean(date)).sort()[0];
       const held = await tx.serviceVisit.findMany({
-        where: { recurringSubscriptionId: subscriptionId, paymentHeld: true, status: "cancelled", occurrence: { recurringLocalDate: { gte: from, ...(until ? { lt: until } : {}) }, status: { notIn: ["completed", "cancelled"] } } },
-        select: { id: true, occurrence: { select: { recurringLocalDate: true } } },
+        where: { recurringSubscriptionId: subscriptionId, paymentHeld: true, status: "cancelled", occurrence: { recurringLocalDate: { gte: from, ...(until ? { lt: until } : {}) }, OR: [{ movedToDate: null }, { movedToDate: { gte: from } }], status: { notIn: ["completed", "cancelled"] } } },
+        select: { id: true, occurrence: { select: { recurringLocalDate: true, movedToDate: true } } },
       });
       if (held.length) await tx.serviceVisit.updateMany({ where: { id: { in: held.map((visit) => visit.id) } }, data: { status: "unscheduled", paymentHeld: false, statusChangedAt: new Date(), stopRank: null, scheduledDate: null } });
-      return { outcome: "resumed" as const, since: sub.paymentPausedAt, from: held.map((visit) => visit.occurrence.recurringLocalDate!).sort()[0] ?? null };
+      return { outcome: "resumed" as const, since: sub.paymentPausedAt, from: held.map((visit) => visit.occurrence.movedToDate ?? visit.occurrence.recurringLocalDate!).sort()[0] ?? null };
     }
     const overdue = await tx.recurringCharge.findFirst({
       where: { planId: sub.planId, payerUserId: sub.payerUserId, paidAt: null, status: { in: ["failed", "requires_action"] }, reconciliationHoldReason: null, firstFailedAt: { lt: new Date((utcDay(Date.now()) - PAUSE_AFTER_DAYS + 1) * DAY) }, OR: [{ status: "requires_action" }, { autoRetries: RETRY_DAYS.length }] },
@@ -78,7 +78,7 @@ export async function applyPaymentPause(subscriptionId: string): Promise<"paused
     });
     if (!overdue) return null;
     const paused = await tx.recurringSubscription.update({ where: { id: subscriptionId }, data: { paymentPausedAt: new Date() } });
-    const visits = await tx.serviceVisit.findMany({ where: { recurringSubscriptionId: subscriptionId, status: { in: ["unscheduled", "scheduled", "en_route"] }, occurrence: { recurringLocalDate: { gte: today } } }, select: { id: true } });
+    const visits = await tx.serviceVisit.findMany({ where: { recurringSubscriptionId: subscriptionId, status: { in: ["unscheduled", "scheduled", "en_route"] }, occurrence: { OR: [{ recurringLocalDate: { gte: today } }, { movedToDate: { gte: today } }] } }, select: { id: true } });
     if (visits.length) await tx.serviceVisit.updateMany({ where: { id: { in: visits.map((visit) => visit.id) } }, data: { status: "cancelled", paymentHeld: true, statusChangedAt: new Date() } });
     return { outcome: "paused" as const, since: paused.paymentPausedAt!, from: null };
   }, { timeout: 20_000 });

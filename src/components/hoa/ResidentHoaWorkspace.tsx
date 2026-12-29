@@ -125,6 +125,9 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
                     qualityReportingEnabled={qualityReportingEnabled}
                     busy={busy}
                     onRefresh={() => router.refresh()}
+                    onSkip={() =>
+                      void run(`skip-${visit.id}`, () => post(`/api/hoa/visits/${visit.id}/skip`, {}), "Visit skipped. You will not be charged for it.")
+                    }
                     onReview={(rating, comment) =>
                       void run(
                         `review-${visit.id}`,
@@ -364,6 +367,7 @@ export function ResidentVisitCard({
   visit,
   busy,
   onReview,
+  onSkip,
   qualityReportingEnabled = false,
   onRefresh,
 }: {
@@ -371,16 +375,19 @@ export function ResidentVisitCard({
   qualityReportingEnabled?: boolean;
   busy: string | null;
   onReview: (rating: number, comment: string) => void;
+  onSkip?: () => void;
   onRefresh?: () => void | Promise<unknown>;
 }) {
   const [rating, setRating] = useState<number | "">("");
   const [comment, setComment] = useState("");
   const [showReview, setShowReview] = useState(false);
+  const [confirmSkip, setConfirmSkip] = useState(false);
+  const day = visit.scheduledDate ?? visit.serviceDate ?? null;
 
   return (
     <article id={`visit-${visit.id}`} className="scroll-mt-6 rounded-xl border p-4" style={{ borderColor: "var(--line)" }}>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-[var(--ink-900)]">{visit.scheduledDate ? dateLabel(visit.scheduledDate) : "Not scheduled yet"}</p>
+        <p className="text-sm font-semibold text-[var(--ink-900)]">{day ? dateLabel(day) : "Not scheduled yet"}</p>
         <span className="rounded-full bg-[var(--teal-50)] px-2 py-1 text-[10px] font-bold uppercase text-[var(--teal-800)]">
           {visit.status.replace("_", " ")}
         </span>
@@ -389,6 +396,24 @@ export function ResidentVisitCard({
         {visit.stopLabel}
         {visit.windowStart ? ` · window ${visit.windowStart}–${visit.windowEnd ?? ""}` : ""}
       </p>
+      {visit.skippedByResident && <p className="mt-1 text-xs text-[var(--muted)]">You skipped this visit. You are not charged for it.</p>}
+      {visit.skipUntil && onSkip && (
+        <div className="mt-3 text-xs text-[var(--muted)]">
+          {confirmSkip ? (
+            <>
+              <p>Skip this visit? You will not be charged for it, and later visits stay as planned. This cannot be undone.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" className="min-h-11 rounded-lg border border-[var(--line)] px-3 font-semibold" disabled={busy !== null} onClick={onSkip}>Yes, skip it</button>
+                <button type="button" className="min-h-11 rounded-lg px-3 font-semibold" disabled={busy !== null} onClick={() => setConfirmSkip(false)}>Keep the visit</button>
+              </div>
+            </>
+          ) : (
+            <button type="button" className="min-h-11 rounded-lg border border-[var(--line)] px-3 font-semibold" disabled={busy !== null} onClick={() => setConfirmSkip(true)}>
+              Skip this visit (until the end of {dateLabel(`${visit.skipUntil}T12:00:00`)})
+            </button>
+          )}
+        </div>
+      )}
       <VisitPhotoPanel visitId={visit.id} photos={visit.photos ?? []} canConsent onUpdated={onRefresh} disabled={busy !== null} />
       {qualityReportingEnabled && visit.status === "completed" && <ServiceQualityReport visitId={visit.id} />}
       {visit.viewerReview ? <div className="mt-3 rounded-lg bg-[var(--teal-50)] p-3 text-xs text-[var(--teal-800)]"><p className="font-semibold">Your rating: {visit.viewerReview.rating}/5</p>{visit.viewerReview.comment && <p className="mt-1 break-words">{visit.viewerReview.comment}</p>}<p className="mt-1">Thank you — your review is saved.</p></div> : visit.status === "completed" && visit.canReview === true ? (

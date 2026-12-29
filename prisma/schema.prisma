@@ -1322,7 +1322,10 @@ model ServiceOccurrence {
   /// Historical name: unique audited no-charge quality redo source for finite or recurring visits.
   recurringRedoOfVisitId String? @unique
   recurringPlanId String?
+  /// Original route day. It fixes the billing month and never changes.
   recurringLocalDate String?
+  /// Local date the provider moved this day to; serviceDate follows it (#138).
+  movedToDate String?
   @@unique([recurringPlanId, recurringLocalDate])
   id          String           @id @default(cuid())
   agreementId String
@@ -1390,6 +1393,8 @@ model ServiceVisit {
   recurringMonth String?
   /// Cancelled by a payment pause; returns if the resident pays in time.
   paymentHeld Boolean @default(false)
+  /// The resident skipped this visit with notice, so it is not charged (#138).
+  skippedByResidentAt DateTime?
   redoOfVisitId String? @unique
   testPayment StripeTestPayment?
   id           String            @id @default(cuid())
