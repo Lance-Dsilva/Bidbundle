@@ -25,6 +25,8 @@ export const FIRST_SERVICE_LEAD_DAYS = 14;
 /** A home that saves its card today is first visited on a route day at least this far away. */
 export const JOIN_LEAD_DAYS = 2;
 const ROUTE_DAYS = 7;
+/** Homes that get visits and count toward the group price: neither unpaid (#140) nor paused by the resident (#131). */
+export const SERVED_HOMES = { status: "active", paymentPausedAt: null, residentPausedAt: null } as const;
 /** Months between visits, for frequencies of at most one visit a month. */
 const MONTHLY_INTERVAL: Record<string, number> = { monthly: 1, every_2_months: 2, quarterly: 3 };
 /** Most visits a frequency can put in one 31-day month. */
@@ -118,7 +120,7 @@ export async function countedMonth(tx: Tx, plan: PlanRow, terms: RateCardTerms, 
   if (existing) return { row: existing, notices: [] as MonthPriceNotice[] };
   const today = zonedDateKey(new Date(), plan.timezone);
   if (today < countOpensOn(plan, month) || recurringMonthBounds(month, plan.timezone).next <= plan.anchorDate) return null;
-  const subscriptions = await tx.recurringSubscription.findMany({ where: { planId: plan.id, status: "active", paymentPausedAt: null }, select: { payerUserId: true, enrollmentId: true } });
+  const subscriptions = await tx.recurringSubscription.findMany({ where: { planId: plan.id, ...SERVED_HOMES }, select: { payerUserId: true, enrollmentId: true } });
   if (!subscriptions.length) return null;
   // The database counts again and applies the late-count rule.
   await tx.recurringPlanMonth.create({ data: { planId: plan.id, month, countedHomes: subscriptions.length, pricedHomes: subscriptions.length, countedOn: today } });
