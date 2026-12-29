@@ -286,6 +286,19 @@ it('recurring visit105 has an audited zero-charge redo without bypassing finite 
  expect(await first.recurringChargeLine.count({where:{visitId:redo.id}})).toBe(0);expect(await first.recurringBillLine.count({where:{visitId:redo.id}})).toBe(0);expect(await first.stripeTestPayment.count({where:{visitId:redo.id}})).toBe(0);expect(await first.outboxEvent.count({where:{dedupeKey:`stripe-test-charge:${redo.id}`}})).toBe(0);
 });
 
+/** Visits are completed at the real current time, so move only the worker's clock. */
+async function afterReportWindow(work:()=>Promise<unknown>,hours=73){
+ vi.useFakeTimers({toFake:['Date'],now:Date.now()+hours*60*60*1000});
+ try{await work();}finally{vi.useRealTimers();}
+}
+it('waits until the 72-hour report window closes before creating a monthly charge',async()=>{
+ const f=await financialFixture();processor.create.mockRejectedValue(new Error('synthetic outage'));
+ const charges=()=>first.recurringCharge.count({where:{monthlyBillId:f.bill.id}});
+ const scan=async()=>{for(let n=0;n<4;n++)await runRecurringFinancialWorker();};
+ await scan();expect(await charges()).toBe(0);
+ await afterReportWindow(scan,71);expect(await charges()).toBe(0);
+ await afterReportWindow(scan,73);expect(await charges()).toBe(1);
+});
 describe('Stripe mode separation (#56)',()=>{
  afterEach(()=>{liveGate.open=false;vi.stubEnv('STRIPE_MODE','test');});
  it('charges a live plan with live identities only and stamps every row from its parent',async()=>{
@@ -315,10 +328,10 @@ describe('Stripe mode separation (#56)',()=>{
   await expect(chargeRecurringSource({monthlyBillId:f.bill.id})).rejects.toThrow('different payment environment');
   expect(processor.create).not.toHaveBeenCalled();
   // The scheduled worker must not pick it up either, however far its scan gets.
-  processor.create.mockRejectedValue(new Error('synthetic outage'));for(let n=0;n<4;n++)await runRecurringFinancialWorker();
+  processor.create.mockRejectedValue(new Error('synthetic outage'));await afterReportWindow(async()=>{for(let n=0;n<4;n++)await runRecurringFinancialWorker();});
   expect(await first.recurringCharge.count({where:{monthlyBillId:f.bill.id}})).toBe(0);
   vi.stubEnv('STRIPE_MODE','test');vi.stubEnv('STRIPE_SECRET_KEY','sk_test_fake');liveGate.open=false;
-  for(let n=0;n<4;n++)await runRecurringFinancialWorker();
+  await afterReportWindow(async()=>{for(let n=0;n<4;n++)await runRecurringFinancialWorker();});
   expect(await first.recurringCharge.count({where:{monthlyBillId:f.bill.id,stripeMode:'test'}})).toBe(1);
  });
  it('refuses a live charge in a community with an HOA share',async()=>{
