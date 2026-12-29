@@ -68,7 +68,7 @@ import { sweepServiceNotices } from "@/lib/server/service-notices";
 import { listMissedDays, sweepMissedVisits } from "@/lib/server/missed-visits";
 import { moveServiceDay, skipVisit } from "@/lib/server/visit-changes";
 import { addDaysToDateKey } from "@/lib/server/timezone";
-import { getServiceTemplate } from "@/lib/service-templates/catalog";
+import { getServiceTemplate, SERVICE_TEMPLATES } from "@/lib/service-templates/catalog";
 import { pricedQuestions } from "@/lib/service-templates/schema";
 import { storeVisitPhoto } from "@/lib/server/visit-photos";
 import { bidSubmitSchema, hoaRequestCreateSchema } from "@/lib/validation/hoa";
@@ -1025,4 +1025,39 @@ it("counts the homes that joined from a resident's invite link (#120)", async ()
     await setRequestSharing(f.manager, f.requestId, "disable");
     expect(await getInviteStatus(inviter, f.requestId)).toEqual({ available: false, joinedFromLink: 1 });
   } finally { vi.unstubAllEnvs(); }
+});
+
+/** Each home picks the most expensive answers, so every option on the rate card is in the price. */
+it.each([["pool_care", "pool_care"], ["gardener", "lawn"], ["pest_control", "pest_control"]])("first charges exactly the price shown before joining: %s (#118)", async (serviceKey, trade) => {
+  const template = getServiceTemplate(serviceKey)!;
+  const card = { serviceKey, tierCents: { "3_5": 9_000, "6_9": 8_000, "10_19": 7_000, "20_plus": 6_000 },
+    adjustmentCents: Object.fromEntries(pricedQuestions(template).map((question) => [question.key, Object.fromEntries(question.answers.filter((answer) => !answer.baseline).map((answer, index) => [answer.key, 700 * (index + 1)]))])) };
+  const answers = Object.fromEntries(template.priceQuestions.map((question) => [question.key, question.answers.at(-1)!.key]));
+  const f = await award(3, serviceKey, card, trade);
+  // What the resident sees before joining.
+  const shown = (await getServiceEnrollment(f.residents[0], f.requestId, answers)).quote;
+  expect(shown.lines.filter((line) => line.kind === "option")).toHaveLength(pricedQuestions(template).length);
+  expect(shown.lines.reduce((sum, line) => sum + line.cents, 0)).toBe(shown.totalCents);
+
+  const month = monthKey(2);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
+  await join(f, 0, answers);
+  const subscriptionId = await saveCard(f, 0);
+  await travel(addDaysToDateKey(`${month}-05`, -7));
+  await generateRecurringMonth(planId, month);
+  const planned = await visits(subscriptionId, month);
+  for (const visit of planned) await complete(f, visit);
+
+  await travel(`${monthOf(month, 1)}-01`);
+  const bill = await sealRecurringMonth(planId, subscriptionId, month);
+  const charge = await prepareRecurringCharge({ monthlyBillId: bill.id });
+  await chargeRecurringSource({ monthlyBillId: bill.id }).catch(() => undefined);
+  const units = template.priceUnit === "per_home_per_month" ? 1 : planned.length;
+  expect(units).toBeGreaterThan(0);
+  expect(money.intents.get(`pi_${charge.id}`)).toMatchObject({ amount: shown.totalCents * units });
+  expect(charge).toMatchObject({ amountCents: shown.totalCents * units, platformFeeCents: shown.feeCents * units, providerAmountCents: shown.providerCents * units });
+});
+
+it("covers every service template in the first-charge test (#118)", () => {
+  expect(SERVICE_TEMPLATES.map((template) => template.serviceKey).sort()).toEqual(["gardener", "pest_control", "pool_care"]);
 });
