@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vitest";
 
 const findMany = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/server/db", () => ({ db: { community: { findMany } } }));
+// Interest sign-ups (#134) are read next to the requests.
+vi.mock("@/lib/server/db", () => ({ db: { community: { findMany }, serviceInterest: { groupBy: vi.fn(async () => []) } } }));
 import { getLaunchDashboard } from "@/lib/server/launch-dashboard";
 
 const request = (change: Record<string, unknown>) => ({
