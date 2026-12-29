@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { EnrollmentBilling, type EnrollmentBillingClientView } from "@/components/hoa/EnrollmentBilling";
 import { PRICE_UNIT_LABELS, PRICE_UNIT_SHORT_LABELS } from "@/lib/service-templates/display";
 import { MIN_GROUP_HOMES } from "@/lib/service-templates/schema";
 import type { AnswerPrice, ResidentQuote, TierQuote } from "@/lib/service-templates/resident-quote";
@@ -20,6 +21,7 @@ export type ServiceEnrollmentClientView = {
   savedHomeDetails: Record<string, string>;
   answerPrices: Record<string, Record<string, AnswerPrice>>;
   baseAnswers: Record<string, string>;
+  billing?: EnrollmentBillingClientView | null;
 };
 
 /**
@@ -236,6 +238,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
       </div>
 
       <p className="mt-2 text-xs font-semibold text-[var(--teal-800)]">Nothing is charged now. You can leave any time.</p>
+      {view.billing ? <EnrollmentBilling path={path} unit={PRICE_UNIT_SHORT_LABELS[current.priceUnit]} billing={view.billing} onSaved={load} /> : null}
       {!view.joined && view.questions.some((question) => question.kind === "home_detail") ? (
         <p className="text-xs text-[var(--muted)]">Home details you join with are saved for your home, so other services can use them.</p>
       ) : null}
@@ -246,6 +249,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
         ) : view.joined ? (
           confirmLeave ? (
             <>
+              {view.billing?.state === "active" ? <p className="w-full text-xs text-[var(--ink-900)]">Visits from today on are cancelled, unless one has already started. You pay only for completed visits.</p> : null}
               <button type="button" className="min-h-11 rounded-xl bg-red-700 px-4 text-xs font-semibold text-white disabled:opacity-60" disabled={busy}
                 onClick={() => void act(leave, "You left this service.")}>Yes, leave</button>
               <button type="button" className="min-h-11 rounded-xl border px-4 text-xs font-semibold" style={{ borderColor: "var(--line)" }} disabled={busy}

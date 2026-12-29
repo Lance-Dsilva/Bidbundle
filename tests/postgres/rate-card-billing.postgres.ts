@@ -1,0 +1,307 @@
+/**
+ * Monthly billing from a rate card (#122 part 3), against real SQL guards.
+ *
+ * Time travel: the fixture puts its own clock_timestamp() ahead of the built-in
+ * one on this suite's connections only, and moves Date with it. Every guard
+ * runs as deployed. Only Stripe, storage and email delivery are replaced.
+ */
+import { randomUUID } from "node:crypto";
+import { PrismaPg } from "@prisma/adapter-pg";
+import { Pool } from "pg";
+import sharp from "sharp";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { PrismaClient } from "@/generated/prisma/client";
+
+const injection = vi.hoisted(() => ({ db: null as PrismaClient | null }));
+vi.mock("@/lib/server/db", () => ({ db: new Proxy({}, { get(_target, key) { const db = injection.db!; const value = Reflect.get(db, key); return typeof value === "function" ? value.bind(db) : value; } }) }));
+const setups = vi.hoisted(() => new Map<string, { id: string; customer: string; metadata: Record<string, string> }>());
+vi.mock("stripe", () => ({ default: class {
+  customers = { create: async (_body: unknown, options: { idempotencyKey: string }) => ({ id: `cus_${options.idempotencyKey.slice(-24)}`, livemode: false }) };
+  setupIntents = {
+    create: async (body: { customer: string; metadata: Record<string, string> }) => {
+      const id = `seti_${body.metadata.bundleenRecurringSubscriptionId.replaceAll("-", "")}`;
+      setups.set(id, { id, customer: body.customer, metadata: body.metadata });
+      return { id, customer: body.customer, livemode: false, client_secret: `${id}_secret` };
+    },
+    retrieve: async (id: string) => {
+      const setup = setups.get(id)!;
+      return { ...setup, livemode: false, status: "succeeded", usage: "off_session", payment_method: { id: `pm_${id}`, type: "card", livemode: false, card: {}, customer: setup.customer } };
+    },
+  };
+} }));
+vi.mock("@vercel/blob", () => ({ put: vi.fn(async () => ({})), del: vi.fn(), get: vi.fn() }));
+vi.mock("@/lib/server/notifications", async (original) => ({ ...await original<object>(), scheduleOutboxDrain: vi.fn() }));
+
+import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus } from "@/lib/server/hoa-market";
+import { storeProviderCredential } from "@/lib/server/provider-credentials";
+import { updateProviderAdministration } from "@/lib/server/providers-admin";
+import { confirmEnrollmentBilling, listServicesToSchedule, setFirstServiceDate, startEnrollmentBilling } from "@/lib/server/rate-card-billing";
+import { prepareRecurringCharge } from "@/lib/server/recurring-payments";
+import { endRecurringPlan, generateRecurringMonth, proposeRecurringPlan, requestRecurringStop, runRecurringPlanLifecycle, sealRecurringMonth } from "@/lib/server/recurring-plans";
+import { cancelServiceEnrollment, getServiceEnrollment, joinServiceEnrollment } from "@/lib/server/service-template-enrollment";
+import { addDaysToDateKey } from "@/lib/server/timezone";
+import { getServiceTemplate } from "@/lib/service-templates/catalog";
+import { pricedQuestions } from "@/lib/service-templates/schema";
+import { storeVisitPhoto } from "@/lib/server/visit-photos";
+import { bidSubmitSchema, hoaRequestCreateSchema } from "@/lib/validation/hoa";
+
+const POOL = { serviceKey: "pool_care", tierCents: { "3_5": 17_000, "6_9": 15_500, "10_19": 13_500, "20_plus": 11_500 }, adjustmentCents: { pool_size: { large: 2_500 }, spa: { yes: 1_500 } } };
+const plain = { pool_size: "standard", spa: "no" };
+let db: PrismaClient;
+
+beforeAll(async () => {
+  const pool = new Pool({ connectionString: process.env.TEST_DATABASE_URL!, options: "-c search_path=fixture_clock,public,pg_catalog" });
+  db = new PrismaClient({ adapter: new PrismaPg(pool, { disposeExternalPool: true }) });
+  const [current] = await db.$queryRaw<Array<{ name: string }>>`SELECT current_database()::text AS name`;
+  if (current.name !== "bundleen_issue56_test_recurring") throw new Error("Wrong fixture database");
+  await db.$executeRawUnsafe(`CREATE SCHEMA IF NOT EXISTS fixture_clock`);
+  await db.$executeRawUnsafe(`CREATE TABLE IF NOT EXISTS fixture_clock.travel (ahead interval NOT NULL)`);
+  await db.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION fixture_clock.clock_timestamp() RETURNS timestamptz LANGUAGE sql VOLATILE AS $$ SELECT pg_catalog.clock_timestamp()+coalesce((SELECT ahead FROM fixture_clock.travel LIMIT 1),interval '0') $$`);
+  injection.db = db;
+});
+afterEach(async () => { await travel(null); });
+afterAll(async () => { await db?.$disconnect(); });
+
+/** Moves both clocks to noon in Los Angeles on this date. */
+async function travel(date: string | null) {
+  vi.useRealTimers();
+  await db.$executeRawUnsafe(`DELETE FROM fixture_clock.travel`);
+  if (!date) return;
+  const target = new Date(`${date}T20:00:00Z`);
+  await db.$executeRawUnsafe(`INSERT INTO fixture_clock.travel SELECT $1::timestamptz-pg_catalog.clock_timestamp()`, target.toISOString());
+  vi.useFakeTimers({ toFake: ["Date"], now: target });
+}
+/** The month `offset` months from now, so every date below is in the future when the test starts. */
+const monthKey = (offset: number) => { const now = new Date(); return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1)).toISOString().slice(0, 7); };
+
+async function award(homes: number, serviceKey: string, rateCard: unknown, scheduleTrade: string) {
+  const tag = `ratecard-${randomUUID()}`;
+  const admin = await db.user.create({ data: { clerkUserId: `${tag}-admin`, email: `${tag}-admin@example.invalid`, fullName: "Isolated admin", role: "admin", isVerified: true, adminAccess: { create: { email: `${tag}-admin@example.invalid`, status: "active", level: "admin" } } } });
+  const manager = await db.user.create({ data: { clerkUserId: `${tag}-manager`, email: `${tag}-manager@example.invalid`, fullName: "Isolated manager", role: "hoa_staff", isVerified: true } });
+  const community = await db.community.create({ data: { name: tag, type: "hoa", hoaProfile: { create: { legalName: tag, addressLine1: "1 Fixture St", locality: "Irvine", region: "CA", postalCode: "92602", totalHomes: homes, latitude: 33.7, longitude: -117.8, timezone: "America/Los_Angeles", addressVerificationStatus: "verified" } } } });
+  await db.communityStaffAssignment.create({ data: { communityId: community.id, userId: manager.id, role: "hoa_manager", status: "active" } });
+  const residents: string[] = [];
+  for (let index = 0; index < homes; index++) {
+    const user = await db.user.create({ data: { clerkUserId: `${tag}-r${index}`, email: `${tag}-r${index}@example.invalid`, fullName: `Resident ${index}`, role: "homeowner", isVerified: true, homeownerProfile: { create: { notifyEmail: false } } } });
+    const unit = await db.communityUnit.create({ data: { communityId: community.id, label: `Unit ${index}` } });
+    await db.communityMembership.create({ data: { communityId: community.id, userId: user.id, unitId: unit.id, status: "active" } });
+    residents.push(user.id);
+  }
+  const provider = await db.user.create({ data: { clerkUserId: `${tag}-provider`, email: `${tag}-provider@example.invalid`, fullName: "Isolated provider", role: "provider", isVerified: true,
+    providerProfile: { create: { companyName: "Fixture provider", trades: [scheduleTrade], accountStatus: "active", stripeTestAccountId: `acct_${tag}`, stripeTestPayoutStatus: "active", licenseNumber: `${tag}-L`, licenseState: "CA", insuranceProvider: "Fixture insurer", insurancePolicyNumber: `${tag}-P` } },
+    providerServiceAreas: { create: { label: "Area", centerLatitude: 33.7, centerLongitude: -117.8, radiusMiles: 10, postalCodes: [] } } } });
+  for (const kind of ["license", "insurance"] as const) {
+    await storeProviderCredential(provider.id, kind, new Blob([`%PDF-1.7\n${kind}\n%%EOF`], { type: "application/pdf" }));
+    const profile = await db.providerProfile.findUniqueOrThrow({ where: { userId: provider.id }, include: { licenseDocument: true, insuranceDocument: true } });
+    const document = kind === "license" ? profile.licenseDocument! : profile.insuranceDocument!;
+    await updateProviderAdministration(admin, provider.id, { [kind]: "verify", expectedUpdatedAt: profile.updatedAt.toISOString(), [`${kind}DocumentId`]: document.id, [`${kind}DocumentChecksum`]: document.checksum, [`${kind}ExpiresOn`]: "2099-12-31",
+      ...(kind === "insurance" ? { insuranceCoverageCents: 100_000_000, insuranceAdditionalInsured: true } : {}) });
+  }
+  const requestId = await createHoaRequest(manager.id, community.id, hoaRequestCreateSchema.parse({ title: tag, category: scheduleTrade, description: "Owned rate-card billing test", kind: "optional_group", publish: true, serviceTemplateKey: serviceKey,
+    recurrenceLabel: null, recurrenceIntervalDays: null, totalOccurrences: 1, minHomes: null, maxHomes: null, enrollmentClosesAt: null, biddingClosesAt: new Date(Date.now() + 8 * 86_400_000).toISOString() }));
+  const bid = await submitBid(provider.id, requestId, bidSubmitSchema.parse({ pricingBasis: "rate_card", validUntil: new Date(Date.now() + 86_400_000).toISOString(), rateCard }));
+  // With payments on, the award asks Stripe about payouts. That is another suite's subject.
+  vi.stubEnv("STRIPE_TEST_PAYMENTS", "0");
+  const agreementId = await awardBid(manager.id, requestId, { bidId: bid.id, expectedBidVersion: bid.version });
+  vi.unstubAllEnvs();
+  return { residents, provider: provider.id, manager: manager.id, requestId, agreementId };
+}
+type Fixture = Awaited<ReturnType<typeof award>>;
+
+async function join(f: Fixture, index: number, answers: Record<string, string> = plain) {
+  const { quote } = await getServiceEnrollment(f.residents[index], f.requestId, answers);
+  return joinServiceEnrollment(f.residents[index], f.requestId, { answers, expectedTotalCents: quote.totalCents });
+}
+async function saveCard(f: Fixture, index: number) {
+  const user = f.residents[index];
+  const { offer } = (await getServiceEnrollment(user, f.requestId)).billing!;
+  const setup = await startEnrollmentBilling(user, f.requestId, { termsToken: offer!.termsToken, accepted: true });
+  await confirmEnrollmentBilling(user, f.requestId, { subscriptionId: setup.subscriptionId, setupIntentId: setup.clientSecret.replace("_secret", "") });
+  return setup.subscriptionId;
+}
+async function visits(subscriptionId: string, month: string) {
+  const rows = await db.serviceVisit.findMany({ where: { recurringSubscriptionId: subscriptionId, recurringMonth: month }, include: { occurrence: true } });
+  return rows.map((row) => ({ id: row.id, occurrenceId: row.occurrenceId, date: row.occurrence.recurringLocalDate!, cents: row.allocatedVisitCents, status: row.status })).sort((a, b) => a.date.localeCompare(b.date));
+}
+async function finish(f: Fixture, visitId: string) {
+  const photo = await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } }).png().toBuffer();
+  await storeVisitPhoto(f.provider, visitId, "visit_after", new Blob([new Uint8Array(photo)], { type: "image/png" }));
+  await updateVisitStatus(f.provider, visitId, { status: "completed", completionNote: null });
+}
+async function complete(f: Fixture, visit: { id: string; occurrenceId: string; date: string }) {
+  await travel(visit.date);
+  const stops = await db.serviceVisit.findMany({ where: { occurrenceId: visit.occurrenceId, status: { not: "cancelled" } } });
+  if (stops.some((stop) => stop.status === "unscheduled")) await saveDayPlan(f.provider, visit.occurrenceId, { publish: true, stops: stops.map((stop, index) => ({ visitId: stop.id, stopRank: index + 1, windowStart: "10:00", windowEnd: "11:00" })) });
+  await finish(f, visit.id);
+}
+
+it("bills pool care by the month: counts homes with a card, holds the price, and stops at once on cancel", async () => {
+  const f = await award(6, "pool_care", POOL, "pool_care");
+  const [m1, m2, m3, m4] = [2, 3, 4, 5].map(monthKey);
+  const anchor = `${m1}-05`;
+  await join(f, 0);
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ state: "not_scheduled", offer: null });
+  await expect(startEnrollmentBilling(f.residents[0], f.requestId, { termsToken: "x", accepted: true })).rejects.toThrow("has not set the first service date");
+
+  // Only the awarded provider, at least 14 days ahead, once. The fixed-price proposal is refused.
+  expect((await listServicesToSchedule(f.provider)).map((row) => row.agreementId)).toEqual([f.agreementId]);
+  await expect(setFirstServiceDate(f.manager, f.agreementId, anchor)).rejects.toMatchObject({ status: 404 });
+  await expect(setFirstServiceDate(f.provider, f.agreementId, addDaysToDateKey(new Date().toISOString().slice(0, 10), 5))).rejects.toMatchObject({ status: 409 });
+  await expect(proposeRecurringPlan(f.manager, { id: randomUUID(), agreementId: f.agreementId, monthlyPriceCents: 9_900, billingMode: "monthly", anchorDate: anchor, cadenceDays: 7 })).rejects.toThrow("rate card");
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, anchor);
+  expect(await setFirstServiceDate(f.provider, f.agreementId, anchor)).toEqual({ id: planId });
+  await expect(setFirstServiceDate(f.provider, f.agreementId, addDaysToDateKey(anchor, 1))).rejects.toMatchObject({ status: 409 });
+  expect(await listServicesToSchedule(f.provider)).toEqual([]);
+
+  // Six homes join, five save a card. The sixth does not count.
+  for (let index = 1; index < 6; index++) await join(f, index);
+  const subs: string[] = [];
+  for (let index = 0; index < 5; index++) subs.push(await saveCard(f, index));
+  const waiting = (await getServiceEnrollment(f.residents[5], f.requestId)).billing!;
+  expect(waiting).toMatchObject({ state: "card_needed", homesReady: 5, offer: { monthlyMaximumCents: 18_700 } });
+
+  await travel(addDaysToDateKey(anchor, -8));
+  expect(await generateRecurringMonth(planId, m1)).toEqual({ created: 0 });
+  await travel(addDaysToDateKey(anchor, -7));
+  expect(await generateRecurringMonth(planId, m1)).toEqual({ created: 20 });
+  expect(await generateRecurringMonth(planId, m1)).toEqual({ created: 0 });
+  expect(await db.recurringPlanMonth.findMany({ where: { planId } })).toMatchObject([{ month: m1, countedHomes: 5, pricedHomes: 5 }]);
+  const first = await visits(subs[0], m1);
+  expect(first.map((visit) => visit.date)).toEqual(["05", "12", "19", "26"].map((day) => `${m1}-${day}`));
+  expect(first.map((visit) => visit.cents)).toEqual([4_250, 4_250, 4_250, 4_250]);
+
+  // A sixth card changes nothing this month and lowers next month.
+  subs.push(await saveCard(f, 5));
+  await generateRecurringMonth(planId, m1);
+  expect((await visits(subs[5], m1)).map((visit) => visit.cents)).toEqual([4_250, 4_250, 4_250, 4_250]);
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ state: "active", homesReady: 6, prices: [{ month: m1, homes: 5, totalCents: 18_700, final: true }, { month: m2, homes: 6, totalCents: 17_050, final: false }] });
+
+  // The database refuses to edit a counted month, a price, or a notice period.
+  await expect(db.$executeRaw`UPDATE "RecurringPlanMonth" SET "pricedHomes"=9 WHERE "planId"=${planId}`).rejects.toThrow("counted month is final");
+  await expect(db.$executeRaw`DELETE FROM "RecurringPlanMonth" WHERE "planId"=${planId}`).rejects.toThrow("counted month is final");
+  await expect(db.serviceVisit.update({ where: { id: first[0].id }, data: { allocatedVisitCents: 1 } })).rejects.toThrow("allocation is immutable");
+  await expect(db.recurringSubscription.update({ where: { id: subs[0] }, data: { stopKind: "cancel", status: "cancelled", stopEffectiveDate: anchor, stopRequestedAt: new Date(), stoppedAt: new Date() } })).rejects.toThrow();
+  await expect(requestRecurringStop(f.residents[0], subs[0], "pause")).rejects.toThrow("cannot be paused");
+
+  // Home 0 gets two visits, then leaves on the third route day.
+  await complete(f, first[0]);
+  await complete(f, first[1]);
+  await travel(first[2].date);
+  await expect(requestRecurringStop(f.residents[1], subs[0], "cancel")).rejects.toMatchObject({ status: 404 });
+  expect((await cancelServiceEnrollment(f.residents[0], f.requestId)).joined).toBe(false);
+  expect(await db.recurringSubscription.findUniqueOrThrow({ where: { id: subs[0] } })).toMatchObject({ status: "cancelled", stopKind: "cancel", stopEffectiveDate: first[2].date });
+  expect((await visits(subs[0], m1)).map((visit) => visit.status)).toEqual(["completed", "completed", "cancelled", "cancelled"]);
+  expect((await visits(subs[1], m1)).map((visit) => visit.status)).not.toContain("cancelled");
+
+  // Counted on time: five homes again, so next month stays at the smaller group's price.
+  await travel(addDaysToDateKey(`${m2}-01`, -7));
+  await generateRecurringMonth(planId, m2);
+  expect((await visits(subs[1], m2)).reduce((sum, visit) => sum + visit.cents!, 0)).toBe(17_000);
+
+  // The bill holds the two completed visits only, and the charge adds one fee.
+  await travel(`${m2}-01`);
+  const bill = await sealRecurringMonth(planId, subs[0], m1);
+  expect(bill.amountCents).toBe(8_500);
+  expect(await prepareRecurringCharge({ monthlyBillId: bill.id })).toMatchObject({ amountCents: 9_350, platformFeeCents: 850, providerAmountCents: 8_500 });
+
+  // Home 0 joins again: a group of six is counted for month three.
+  await join(f, 0);
+  subs[0] = await saveCard(f, 0);
+  await travel(addDaysToDateKey(`${m3}-01`, -7));
+  await generateRecurringMonth(planId, m3);
+  expect((await visits(subs[1], m3)).reduce((sum, visit) => sum + visit.cents!, 0)).toBe(15_500);
+  // It leaves, using the plan page. Counted late, month four cannot rise; month five can, with notice.
+  expect(await requestRecurringStop(f.residents[0], subs[0], "cancel")).toMatchObject({ status: "cancelled" });
+  await travel(addDaysToDateKey(`${m4}-01`, -3));
+  await generateRecurringMonth(planId, m4);
+  expect(await db.recurringPlanMonth.findUniqueOrThrow({ where: { planId_month: { planId, month: m4 } } })).toMatchObject({ countedHomes: 5, pricedHomes: 6 });
+  const told = () => db.notification.findMany({ where: { userId: f.residents[1], title: { startsWith: "Your price for" } } });
+  expect(await told()).toHaveLength(0);
+  const m5 = monthOf(m4, 1);
+  await travel(addDaysToDateKey(`${m5}-01`, -7));
+  await generateRecurringMonth(planId, m5);
+  expect((await told())[0].body).toContain("from $170.50 to $187.00");
+  expect(await told()).toHaveLength(1);
+});
+const monthOf = (month: string, add: number) => { const [year, number] = month.split("-").map(Number); return new Date(Date.UTC(year, number - 1 + add, 1)).toISOString().slice(0, 7); };
+
+it("keeps a visit the provider has started when the resident leaves that day", async () => {
+  const f = await award(1, "pool_care", POOL, "pool_care");
+  const month = monthKey(2);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
+  await join(f, 0);
+  const sub = await saveCard(f, 0);
+  await travel(addDaysToDateKey(`${month}-05`, -7));
+  await generateRecurringMonth(planId, month);
+  const [visit] = await visits(sub, month);
+  await travel(visit.date);
+  await saveDayPlan(f.provider, visit.occurrenceId, { publish: true, stops: [{ visitId: visit.id, stopRank: 1, windowStart: "10:00", windowEnd: "11:00" }] });
+  await updateVisitStatus(f.provider, visit.id, { status: "in_progress", completionNote: null });
+  await cancelServiceEnrollment(f.residents[0], f.requestId);
+  expect((await visits(sub, month)).map((row) => row.status)).toEqual(["in_progress", "cancelled", "cancelled", "cancelled"]);
+  await finish(f, visit.id);
+  await travel(`${monthOf(month, 1)}-01`);
+  expect((await sealRecurringMonth(planId, sub, month)).amountCents).toBe(4_250);
+});
+
+it("gives each gardening home its own frequency and per-visit price", async () => {
+  const template = getServiceTemplate("gardener")!;
+  const card = { serviceKey: "gardener", tierCents: { "3_5": 6_000, "6_9": 5_500, "10_19": 5_000, "20_plus": 4_500 },
+    adjustmentCents: Object.fromEntries(pricedQuestions(template).map((question) => [question.key, Object.fromEntries(question.answers.filter((answer) => !answer.baseline).map((answer) => [answer.key, 500]))])) };
+  const f = await award(3, "gardener", card, "lawn");
+  const view = await getServiceEnrollment(f.residents[0], f.requestId);
+  const base = view.baseAnswers;
+  const month = monthKey(2);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
+  const frequencies = ["weekly", "every_2_weeks", "monthly"];
+  const subs: string[] = [];
+  for (const [index, frequency] of frequencies.entries()) { await join(f, index, { ...base, frequency }); subs.push(await saveCard(f, index)); }
+  expect((await db.recurringSubscription.findMany({ where: { id: { in: subs } } })).map((row) => row.monthlyCapCents).sort((a, b) => a - b)).toEqual([6_000, 18_000, 30_000]);
+  await travel(addDaysToDateKey(`${month}-05`, -7));
+  await generateRecurringMonth(planId, month);
+  const days = async (index: number, key: string) => (await visits(subs[index], key)).map((visit) => visit.date.slice(8));
+  expect(await days(0, month)).toEqual(["05", "12", "19", "26"]);
+  expect(await days(1, month)).toEqual(["05", "19"]);
+  expect(await days(2, month)).toEqual(["05"]);
+  expect((await visits(subs[1], month)).every((visit) => visit.cents === 6_000)).toBe(true);
+  // An extra monthly visit is refused even by direct SQL.
+  const extra = (await visits(subs[0], month))[1];
+  const monthly = await db.recurringSubscription.findUniqueOrThrow({ where: { id: subs[2] } });
+  await expect(db.serviceVisit.create({ data: { occurrenceId: extra.occurrenceId, unitId: monthly.unitId, billingPayerUserId: monthly.payerUserId, allocatedVisitCents: 6_000, requiresAfterPhoto: false, recurringSubscriptionId: monthly.id, recurringMonth: month } })).rejects.toThrow("frequency this home chose");
+  const next = monthOf(month, 1);
+  await travel(addDaysToDateKey(`${next}-01`, -7));
+  await generateRecurringMonth(planId, next);
+  const second = await days(2, next);
+  expect(second).toHaveLength(1);
+  expect(Math.ceil(Number(second[0]) / 7)).toBe(1);
+});
+
+it("lets the provider end with 30 days' notice, taking no new homes meanwhile", async () => {
+  const f = await award(2, "pool_care", POOL, "pool_care");
+  const month = monthKey(2);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
+  await join(f, 0);
+  const sub = await saveCard(f, 0);
+  await endRecurringPlan(f.provider, planId);
+  await expect(join(f, 1)).rejects.toThrow("ending this service");
+  const plan = await db.recurringPlan.findUniqueOrThrow({ where: { id: planId } });
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ state: "ending", endDate: plan.endEffectiveDate });
+  await travel(plan.endEffectiveDate!);
+  // The lifecycle takes 25 plans a run, oldest first; other fixtures may be ahead.
+  for (let run = 0; run < 8 && (await db.recurringPlan.findUniqueOrThrow({ where: { id: planId } })).status !== "ended"; run++) await runRecurringPlanLifecycle();
+  expect(await db.recurringSubscription.findUniqueOrThrow({ where: { id: sub } })).toMatchObject({ status: "cancelled" });
+  expect(await db.serviceTemplateEnrollment.count({ where: { agreementId: f.agreementId, status: "active" } })).toBe(0);
+});
+
+it("stops billing when the resident's membership ends, so the next occupant owes nothing", async () => {
+  const f = await award(1, "pool_care", POOL, "pool_care");
+  const month = monthKey(2);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
+  await join(f, 0);
+  const sub = await saveCard(f, 0);
+  await travel(addDaysToDateKey(`${month}-05`, -7));
+  await generateRecurringMonth(planId, month);
+  await db.communityMembership.updateMany({ where: { userId: f.residents[0] }, data: { status: "removed" } });
+  expect(await db.recurringSubscription.findUniqueOrThrow({ where: { id: sub } })).toMatchObject({ status: "cancelled", stopKind: "cancel" });
+  expect((await visits(sub, month)).every((visit) => visit.status === "cancelled")).toBe(true);
+});
