@@ -58,3 +58,24 @@ describe("launch dashboard summary (#134)", () => {
     expect(sortByClosestToStart(rows).map((row) => row.id)).toEqual(["near", "far", "none", "active"]);
   });
 });
+
+describe("launch interest sign-ups (#127 in #134)", () => {
+  const base: LaunchCommunityInput = { id: "c1", name: "Willow", type: "hoa", onboardingStatus: "live", services: [] };
+
+  it("lists services with the most sign-ups first and drops empty ones", () => {
+    const community = summarizeLaunchCommunity({ ...base, interest: [
+      { serviceKey: "solar_cleaning", serviceName: "Solar panel cleaning", count: 2 },
+      { serviceKey: "pet_waste", serviceName: "Pet waste removal", count: 0 },
+      { serviceKey: "gardener", serviceName: "Gardener", count: 4 },
+      { serviceKey: "house_cleaning", serviceName: "House cleaning", count: 2 },
+    ] });
+    expect(community.interest.map((entry) => `${entry.serviceName} ${entry.count}`)).toEqual(["Gardener 4", "House cleaning 2", "Solar panel cleaning 2"]);
+  });
+
+  it("treats missing interest as none and leaves status and order unchanged", () => {
+    const community = summarizeLaunchCommunity(base);
+    expect(community.interest).toEqual([]);
+    expect(community.status).toBe("not_started");
+    expect(community.nextStep).toBe("Open a service request");
+  });
+});
