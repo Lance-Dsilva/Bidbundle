@@ -28,6 +28,9 @@ async function manager(tx:Tx,actor:string,communityId:string){
  await tx.$queryRaw`SELECT "id" FROM "CommunityStaffAssignment" WHERE "communityId"=${communityId} AND "userId"=${actor} FOR SHARE`;
  if(!user?.isVerified||!await tx.communityStaffAssignment.findFirst({where:{communityId,userId:actor,role:"hoa_manager",status:"active"}}))throw new HoaWorkflowError("An assigned HOA manager is required.",403);
 }
+/** A bill for this service that failed and is still unpaid. It follows the resident across sign-ups (#140). */
+export async function unpaidBill(tx:Pick<Tx,"recurringCharge">,planId:string,payerUserId:string){return tx.recurringCharge.findFirst({where:{planId,payerUserId,paidAt:null,firstFailedAt:{not:null},status:{not:"canceled"}},select:{id:true}});}
+export async function assertBillsPaid(tx:Pick<Tx,"recurringCharge">,planId:string,payerUserId:string){if(await unpaidBill(tx,planId,payerUserId))throw new HoaWorkflowError("You have an unpaid bill for this service. Pay it under Recurring services first, then try again.",409);}
 export async function lockPlan(tx:Tx,id:string){const initial=await tx.recurringPlan.findUnique({where:{id}});if(!initial)throw new HoaWorkflowError("Plan not found.",404);
  await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "id"=${initial.agreementId} FOR UPDATE`;
  await tx.$queryRaw`SELECT "id" FROM "RecurringPlan" WHERE "id"=${id} FOR UPDATE`;
@@ -98,6 +101,7 @@ export async function startRecurringSubscription(payerId:string,planId:string,in
   if(!parseDateKey(input.startDate)||input.startDate<plan.anchorDate||(!existing&&input.startDate<zonedDateKey(new Date(),plan.timezone)))throw new HoaWorkflowError("Review the enrollment start date.",409);
   const token=consentToken(plan.termsToken,payerId,membership.id,membership.unitId!,input.startDate,plan.monthlyPriceCents);if(token!==input.termsToken)throw new HoaWorkflowError("Review current recurring terms.",409);
   if(existing){if(existing.planId!==planId||existing.payerUserId!==payerId||existing.termsToken!==token||existing.status!=="pending")throw new HoaWorkflowError("Enrollment identity changed.",409);return existing;}
+  await assertBillsPaid(tx,planId,payerId);
   const email=payer.email.trim().toLowerCase();if(!z.string().email().max(254).safeParse(email).success)throw new HoaWorkflowError("A verified receipt email is required.",409);
   return tx.recurringSubscription.create({data:{id:input.id,planId,payerUserId:payerId,unitId:membership.unitId!,membershipId:membership.id,startDate:input.startDate,monthlyCapCents:plan.monthlyPriceCents,currency:plan.currency,termsVersion:RECURRING_TERMS_VERSION,termsToken:token,receiptEmail:email}});
  });

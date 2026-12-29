@@ -17,7 +17,7 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 import {
   FIRST_SERVICE_LEAD_DAYS, highestMonthlyCapCents, homeMonthlyCapCents, JOIN_LEAD_DAYS, nextRouteDay, RATE_CARD_TERMS_VERSION, rateCardTerms, type RateCardTerms,
 } from "@/lib/server/rate-card-months";
-import { audit, confirmRecurringSubscription, lockPlan, recurringCardClient, resident, setUpRecurringCard, subscriptionConsentToken } from "@/lib/server/recurring-plans";
+import { audit, confirmRecurringSubscription, assertBillsPaid, lockPlan, unpaidBill, recurringCardClient, resident, setUpRecurringCard, subscriptionConsentToken } from "@/lib/server/recurring-plans";
 import { recurringMonthBounds } from "@/lib/server/recurring-calendar";
 import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
 import { addDaysToDateKey, parseDateKey, zonedDateKey } from "@/lib/server/timezone";
@@ -96,7 +96,7 @@ export type EnrollmentBillingView = {
   homesReady: number;
   /** All-in price for the month being served, and for the next one. `final` once counted. */
   prices: Array<{ month: string; homes: number; totalCents: number; final: boolean }>;
-  /** An unpaid bill paused this home's visits (#140). Paying it resumes them. Only for the payer. */
+  /** An unpaid bill paused this home's visits, or stops it saving a card (#140). Only for the payer. */
   paymentPlanId: string | null;
   /** What the resident accepts when saving a card. Null when there is nothing to accept. */
   offer: { termsToken: string; monthlyMaximumCents: number; feeBps: number; feeMinCents: number } | null;
@@ -132,7 +132,7 @@ export async function pricedHomes(client: Pick<Tx, "recurringPlan" | "recurringS
 
 /** Billing part of the resident's service card. Null while billing is off or the home has not joined. */
 export async function enrollmentBilling(
-  client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth">,
+  client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge">,
   agreementId: string, template: ServiceTemplate, rateCard: RateCard, enrollment: EnrollmentRow | null, viewerId: string,
 ): Promise<EnrollmentBillingView | null> {
   if (!rateCardBillingEnabled() || !enrollment) return null;
@@ -153,11 +153,13 @@ export async function enrollmentBilling(
     return { month, homes, totalCents: residentQuote(template, rateCard, homes, answers, fees).totalCents, final: Boolean(row) };
   });
   const canAccept = plan.status === "active" && !mine && enrollment.payerUserId === viewerId;
-  const offer = canAccept ? offerTerms(plan, { template, rateCard }, enrollment) : null;
+  // Joined, but with a bill for this service that failed and is still unpaid: it is paid before a card is saved.
+  const owes = canAccept && Boolean(await unpaidBill(client, plan.id, viewerId));
+  const offer = canAccept && !owes ? offerTerms(plan, { template, rateCard }, enrollment) : null;
   return {
     state: plan.status === "ending" || plan.status === "ended" ? "ending" : mine ? "active" : "card_needed",
     firstServiceDate: plan.anchorDate, startDate: mine?.startDate ?? offer?.startDate ?? null, endDate: plan.endEffectiveDate, homesReady, prices,
-    paymentPlanId: mine?.paymentPausedAt && mine.payerUserId === viewerId ? plan.id : null,
+    paymentPlanId: owes || (mine?.paymentPausedAt && mine.payerUserId === viewerId) ? plan.id : null,
     offer: offer ? { termsToken: offer.termsToken, monthlyMaximumCents: recurringMonthlyMaximumWithFee({ monthlyPriceCents: offer.monthlyCapCents, billingMode: "monthly", cadenceDays: 7 }, fees), ...fees } : null,
   };
 }
@@ -180,6 +182,7 @@ export async function startEnrollmentBilling(userId: string, requestId: string, 
     // Read again under the plan lock: the resident may have just left.
     const { enrollment } = await myEnrollment(tx, userId, requestId);
     if (membership.id !== enrollment.membershipId || membership.unitId !== enrollment.unitId) throw new HoaWorkflowError("Your home changed. Leave this service and join again.", 409);
+    await assertBillsPaid(tx, plan.id, userId);
     const fees = chargeFeeConfig();
     if (enrollment.feeBps !== fees.feeBps || enrollment.feeMinCents !== fees.feeMinCents) throw new HoaWorkflowError("Bundleen’s fee changed since you joined. Leave this service and join again to see the new price.", 409);
     const offer = offerTerms(plan, await rateCardTerms(tx, plan.agreementId), enrollment);
@@ -204,8 +207,10 @@ export async function confirmEnrollmentBilling(userId: string, requestId: string
   await confirmRecurringSubscription(userId, planId, input.subscriptionId, input.setupIntentId);
 }
 
-/** A service whose provider gave notice, or that ended, takes no new homes. */
-export async function assertPlanTakesHomes(tx: Tx, agreementId: string) {
+/** A service whose provider gave notice, or that ended, takes no new homes. A resident pays an unpaid bill for it before joining again. */
+export async function assertPlanTakesHomes(tx: Tx, agreementId: string, userId: string) {
   const plan = await tx.recurringPlan.findUnique({ where: { agreementId }, select: { id: true } });
-  if (plan && (await lockPlan(tx, plan.id)).status !== "active") throw new HoaWorkflowError("The provider is ending this service, so it takes no new homes.", 409);
+  if (!plan) return;
+  if ((await lockPlan(tx, plan.id)).status !== "active") throw new HoaWorkflowError("The provider is ending this service, so it takes no new homes.", 409);
+  await assertBillsPaid(tx, plan.id, userId);
 }

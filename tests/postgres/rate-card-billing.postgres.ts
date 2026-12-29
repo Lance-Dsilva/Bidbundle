@@ -53,7 +53,7 @@ import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus }
 import { storeProviderCredential } from "@/lib/server/provider-credentials";
 import { updateProviderAdministration } from "@/lib/server/providers-admin";
 import { confirmEnrollmentBilling, listServicesToSchedule, setFirstServiceDate, startEnrollmentBilling } from "@/lib/server/rate-card-billing";
-import { applyPaymentPause, listFailedPayments } from "@/lib/server/recurring-payment-pause";
+import { applyPaymentPause, listFailedPayments, resumeAfterPayment } from "@/lib/server/recurring-payment-pause";
 import { getRecurringRecovery } from "@/lib/server/recurring-payment-recovery";
 import { runRecurringFinancialWorker } from "@/lib/server/recurring-financial-worker";
 import { reportServiceQuality } from "@/lib/server/service-quality";
@@ -560,7 +560,12 @@ it("returns held visits when the bill is paid in the same month, and never pause
   const f = await failedMonth();
   await travel(f.day(7));
   await work();
-  // The job did not run on day 3, so both retries are made before the pause.
+  // The job did not run on day 3. Three runs on day 7 still try the card once; the last try is a day later.
+  expect(f.tries()).toHaveLength(1);
+  await expect(db.recurringCharge.update({ where: { id: f.chargeId }, data: { autoRetries: 2 } })).rejects.toThrow("retry is not due");
+  expect((await db.recurringSubscription.findUniqueOrThrow({ where: { id: f.subs[0] } })).paymentPausedAt).toBeNull();
+  await travel(f.day(8));
+  await work();
   expect(f.tries()).toHaveLength(2);
   const held = () => db.serviceVisit.findMany({ where: { recurringSubscriptionId: f.subs[0], paymentHeld: true }, include: { occurrence: true } });
   const before = await held();
@@ -583,4 +588,65 @@ it("returns held visits when the bill is paid in the same month, and never pause
   await work();
   expect(g.tries()).toHaveLength(1);
   expect((await db.recurringSubscription.findUniqueOrThrow({ where: { id: g.subs[0] } })).paymentPausedAt).toBeNull();
+});
+
+/** The resident pays the failed bill with a card that works. */
+async function pay(userId: string, chargeId: string) {
+  const { paymentMethodId } = await db.recurringCharge.findUniqueOrThrow({ where: { id: chargeId } });
+  money.intents.set(`pi_${chargeId}`, { ...money.intents.get(`pi_${chargeId}`)!, status: "succeeded", payment_method: paymentMethodId, latest_charge: `ch_${chargeId}` });
+  await getRecurringRecovery(userId, chargeId);
+  await resumeAfterPayment(chargeId);
+}
+
+it("keeps a home with an unpaid bill from leaving and joining again to restart visits", async () => {
+  const f = await failedMonth();
+  const [resident] = f.residents;
+  await travel(f.day(1));
+  await cancelServiceEnrollment(resident, f.requestId);
+  await expect(join(f, 0)).rejects.toThrow("unpaid bill for this service");
+  await pay(resident, f.chargeId);
+  await expect(join(f, 0)).resolves.toMatchObject({ joined: true });
+  await expect(saveCard(f, 0)).resolves.toBeTruthy();
+});
+
+it("follows the bill when the home joined again before it failed", async () => {
+  for (const cardSaved of [true, false]) {
+    const f = await award(2, "pool_care", POOL, "pool_care");
+    const [resident] = f.residents;
+    const [m1, m2] = [2, 3].map(monthKey);
+    const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${m1}-05`);
+    await join(f, 0);
+    const old = await saveCard(f, 0);
+    await travel(addDaysToDateKey(`${m1}-05`, -7));
+    await generateRecurringMonth(planId, m1);
+    const [first, second] = await visits(old, m1);
+    await complete(f, first);
+    await travel(second.date);
+    await cancelServiceEnrollment(resident, f.requestId);
+    await join(f, 0);
+    const sub = cardSaved ? await saveCard(f, 0) : null;
+    if (sub) { await travel(addDaysToDateKey(`${m2}-01`, -7)); await generateRecurringMonth(planId, m2); }
+    await travel(`${m2}-04`);
+    const charge = await chargeRecurringSource({ monthlyBillId: (await sealRecurringMonth(planId, old, m1)).id });
+    expect(charge.status).toBe("failed");
+    if (!sub) {
+      // Joined without a card: the bill comes first, in the app and in the database.
+      expect((await getServiceEnrollment(resident, f.requestId)).billing).toMatchObject({ state: "card_needed", offer: null, paymentPlanId: planId });
+      await expect(startEnrollmentBilling(resident, f.requestId, { termsToken: "x", accepted: true })).rejects.toThrow("unpaid bill for this service");
+      const enrollment = await db.serviceTemplateEnrollment.findFirstOrThrow({ where: { payerUserId: resident, status: "active" } });
+      let startDate = `${m1}-05`;
+      while (startDate < `${m2}-08`) startDate = addDaysToDateKey(startDate, 7);
+      const row = await db.recurringSubscription.findUniqueOrThrow({ where: { id: old } });
+      await expect(db.recurringSubscription.create({ data: { ...row, id: randomUUID(), enrollmentId: enrollment.id, startDate, customerId: null, paymentMethodId: null, setupIntentId: null, cardVerifiedAt: null, stopKind: null, stopEffectiveDate: null, stopRequestedAt: null, stoppedAt: null, status: "pending" } })).rejects.toThrow("must be paid before joining again");
+      await pay(resident, charge.id);
+      await expect(saveCard(f, 0)).resolves.toBeTruthy();
+    } else {
+      for (const day of [3, 7]) { await travel(addDaysToDateKey(`${m2}-04`, day)); await work(); }
+      expect((await db.recurringSubscription.findUniqueOrThrow({ where: { id: sub } })).paymentPausedAt).not.toBeNull();
+      expect((await listFailedPayments()).find((row) => row.id === charge.id)).toMatchObject({ visitsPaused: true });
+      await pay(resident, charge.id);
+      expect((await db.recurringSubscription.findUniqueOrThrow({ where: { id: sub } })).paymentPausedAt).toBeNull();
+    }
+    await travel(null);
+  }
 });

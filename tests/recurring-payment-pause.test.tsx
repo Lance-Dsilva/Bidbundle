@@ -6,7 +6,7 @@ const m = vi.hoisted(() => ({ lock: vi.fn(), record: vi.fn(), retrieve: vi.fn(),
 vi.mock("@/lib/server/db", () => { const tx = { recurringCharge: { update: m.update }, recurringChargeRecovery: { findMany: m.recoveries } }; return { db: { ...tx, $transaction: (run: (client: typeof tx) => unknown) => run(tx) } }; });
 vi.mock("@/lib/server/recurring-payments", () => ({ lockRecurringCharge: m.lock, recordRecurringIntent: m.record, recurringIntentMatches: vi.fn(), recurringTestClient: () => ({ paymentIntents: { retrieve: m.retrieve, confirm: m.confirm } }) }));
 vi.mock("@/lib/server/recurring-payment-notifications", () => ({ notifyPaymentPause: vi.fn() }));
-vi.mock("@/lib/server/recurring-plans", () => ({ lockPlan: vi.fn() }));
+vi.mock("@/lib/server/recurring-plans", () => ({ lockPlan: vi.fn(), unpaidBill: vi.fn() }));
 vi.mock("@/lib/server/rate-card-months", () => ({ JOIN_LEAD_DAYS: 2 }));
 
 import Stripe from "stripe";
@@ -14,7 +14,7 @@ import { FailedPaymentList } from "@/components/admin/FailedPaymentList";
 import { EnrollmentBilling } from "@/components/hoa/EnrollmentBilling";
 import { retryFailedPayment } from "@/lib/server/recurring-payment-pause";
 
-const failed = { status: "failed", paidAt: null, reconciliationHoldReason: null, refundedCents: 0, stripePaymentIntentId: "pi_1", paymentMethodId: "pm_first", firstFailedAt: new Date("2026-03-01T15:00:00Z"), autoRetries: 0 };
+const failed = { status: "failed", paidAt: null, reconciliationHoldReason: null, refundedCents: 0, stripePaymentIntentId: "pi_1", paymentMethodId: "pm_first", firstFailedAt: new Date("2026-03-01T15:00:00Z"), autoRetries: 0, lastAutoRetryAt: null };
 
 beforeEach(() => {
   vi.resetAllMocks();
@@ -54,6 +54,7 @@ it.each([
   ["needs the resident's bank check", { status: "requires_action" }],
   ["on hold for review", { reconciliationHoldReason: "mismatch" }],
   ["second retry before day 7", { autoRetries: 1 }],
+  ["already tried today", { autoRetries: 1, firstFailedAt: new Date("2026-02-20T15:00:00Z"), lastAutoRetryAt: new Date("2026-03-04T01:00:00Z") }],
   ["both retries used", { autoRetries: 2 }],
 ])("does not try the card when it is %s", async (_name, change) => {
   m.lock.mockResolvedValue({ ...failed, ...change });
@@ -84,6 +85,8 @@ it("tells the resident visits are paused and links to the bill", () => {
   const { rerender } = render(<EnrollmentBilling {...props} billing={{ ...billing, paymentPlanId: "plan-1" }} />);
   expect(screen.getByText(/your visits are paused/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Pay the bill" })).toHaveAttribute("href", "/app/recurring-plans/plan-1");
+  rerender(<EnrollmentBilling {...props} billing={{ ...billing, state: "card_needed", paymentPlanId: "plan-1" }} />);
+  expect(screen.getByText(/You have an unpaid bill for this service/)).toHaveTextContent("Pay the bill first, then save a card here.");
   rerender(<EnrollmentBilling {...props} billing={{ ...billing, paymentPlanId: null }} />);
   expect(screen.queryByText(/your visits are paused/)).toBeNull();
 });

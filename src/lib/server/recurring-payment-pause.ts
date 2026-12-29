@@ -11,7 +11,7 @@ import { JOIN_LEAD_DAYS } from "@/lib/server/rate-card-months";
 import { recurringMoneyEnabled } from "@/lib/server/recurring-mode";
 import { notifyPaymentPause } from "@/lib/server/recurring-payment-notifications";
 import { lockRecurringCharge, recordRecurringIntent, recurringIntentMatches, recurringTestClient } from "@/lib/server/recurring-payments";
-import { lockPlan } from "@/lib/server/recurring-plans";
+import { lockPlan, unpaidBill } from "@/lib/server/recurring-plans";
 import { stripeMode } from "@/lib/server/stripe-mode";
 import { addDaysToDateKey, zonedDateKey } from "@/lib/server/timezone";
 
@@ -28,7 +28,7 @@ export async function retryFailedPayment(chargeId: string) {
   const attempt = await db.$transaction(async (tx) => {
     const charge = await lockRecurringCharge(tx, chargeId);
     const wait = RETRY_DAYS[charge.autoRetries];
-    if (charge.status !== "failed" || charge.paidAt || charge.reconciliationHoldReason || charge.refundedCents || !charge.stripePaymentIntentId || !charge.firstFailedAt || !wait || daysSince(charge.firstFailedAt) < wait) return null;
+    if (charge.status !== "failed" || charge.paidAt || charge.reconciliationHoldReason || charge.refundedCents || !charge.stripePaymentIntentId || !charge.firstFailedAt || !wait || daysSince(charge.firstFailedAt) < wait || (charge.lastAutoRetryAt && daysSince(charge.lastAutoRetryAt) < 1)) return null;
     // Counted before Stripe is called, so a crash loses one retry instead of repeating it forever.
     return (await tx.recurringCharge.update({ where: { id: chargeId }, data: { autoRetries: { increment: 1 } } })).autoRetries;
   });
@@ -51,9 +51,7 @@ export async function retryFailedPayment(chargeId: string) {
   return true;
 }
 
-const unpaid = { paidAt: null, firstFailedAt: { not: null } } as const;
-
-/** Pauses or resumes one home so it matches its bills. Safe to repeat. */
+/** Pauses or resumes one home so it matches its resident's bills for the service. Safe to repeat. */
 export async function applyPaymentPause(subscriptionId: string): Promise<"paused" | "resumed" | null> {
   const found = await db.recurringSubscription.findUnique({ where: { id: subscriptionId }, select: { planId: true } });
   if (!found) return null;
@@ -63,7 +61,7 @@ export async function applyPaymentPause(subscriptionId: string): Promise<"paused
     if (sub.status !== "active") return null;
     const today = zonedDateKey(new Date(), plan.timezone);
     if (sub.paymentPausedAt) {
-      if (await tx.recurringCharge.findFirst({ where: { subscriptionId, ...unpaid }, select: { id: true } })) return null;
+      if (await unpaidBill(tx, sub.planId, sub.payerUserId)) return null;
       const from = addDaysToDateKey(today, JOIN_LEAD_DAYS);
       await tx.recurringSubscription.update({ where: { id: subscriptionId }, data: { paymentPausedAt: null, visitsResumeOn: from } });
       const until = [sub.stopEffectiveDate, plan.endEffectiveDate].filter((date): date is string => Boolean(date)).sort()[0];
@@ -75,7 +73,7 @@ export async function applyPaymentPause(subscriptionId: string): Promise<"paused
       return { outcome: "resumed" as const, since: sub.paymentPausedAt, from: held.map((visit) => visit.occurrence.recurringLocalDate!).sort()[0] ?? null };
     }
     const overdue = await tx.recurringCharge.findFirst({
-      where: { subscriptionId, paidAt: null, status: { in: ["failed", "requires_action"] }, reconciliationHoldReason: null, firstFailedAt: { lt: new Date((utcDay(Date.now()) - PAUSE_AFTER_DAYS + 1) * DAY) }, OR: [{ status: "requires_action" }, { autoRetries: RETRY_DAYS.length }] },
+      where: { planId: sub.planId, payerUserId: sub.payerUserId, paidAt: null, status: { in: ["failed", "requires_action"] }, reconciliationHoldReason: null, firstFailedAt: { lt: new Date((utcDay(Date.now()) - PAUSE_AFTER_DAYS + 1) * DAY) }, OR: [{ status: "requires_action" }, { autoRetries: RETRY_DAYS.length }] },
       select: { id: true },
     });
     if (!overdue) return null;
@@ -89,6 +87,13 @@ export async function applyPaymentPause(subscriptionId: string): Promise<"paused
   return change.outcome;
 }
 
+/** After a bill is paid: brings back the visits of the home that now holds the resident's service. */
+export async function resumeAfterPayment(chargeId: string) {
+  const charge = await db.recurringCharge.findUnique({ where: { id: chargeId }, select: { planId: true, payerUserId: true } });
+  if (!charge) return;
+  for (const sub of await db.recurringSubscription.findMany({ where: { ...charge, status: "active", paymentPausedAt: { not: null } }, select: { id: true } })) await applyPaymentPause(sub.id);
+}
+
 /** Homes with a bill that failed and is still unpaid, and homes whose visits are paused. */
 export async function homesToCheck(exclude: string[]) {
   if (!recurringMoneyEnabled()) return [];
@@ -96,8 +101,8 @@ export async function homesToCheck(exclude: string[]) {
     SELECT s.id FROM "RecurringSubscription" s
     WHERE s."stripeMode"=${stripeMode()} AND s.status='active' AND NOT (s.id=ANY(${exclude}::text[]))
      AND CASE WHEN s."paymentPausedAt" IS NOT NULL
-      THEN NOT EXISTS(SELECT 1 FROM "RecurringCharge" c WHERE c."subscriptionId"=s.id AND c."paidAt" IS NULL AND c."firstFailedAt" IS NOT NULL)
-      ELSE EXISTS(SELECT 1 FROM "RecurringCharge" c WHERE c."subscriptionId"=s.id AND c."paidAt" IS NULL AND c."reconciliationHoldReason" IS NULL AND c.status IN ('failed','requires_action') AND (c.status='requires_action' OR c."autoRetries"=2) AND c."firstFailedAt"::date+${PAUSE_AFTER_DAYS}::integer<=(clock_timestamp() AT TIME ZONE 'UTC')::date) END
+      THEN NOT EXISTS(SELECT 1 FROM "RecurringCharge" c WHERE c."planId"=s."planId" AND c."payerUserId"=s."payerUserId" AND c.status<>'canceled' AND c."paidAt" IS NULL AND c."firstFailedAt" IS NOT NULL)
+      ELSE EXISTS(SELECT 1 FROM "RecurringCharge" c WHERE c."planId"=s."planId" AND c."payerUserId"=s."payerUserId" AND c."paidAt" IS NULL AND c."reconciliationHoldReason" IS NULL AND c.status IN ('failed','requires_action') AND (c.status='requires_action' OR c."autoRetries"=2) AND c."firstFailedAt"::date+${PAUSE_AFTER_DAYS}::integer<=(clock_timestamp() AT TIME ZONE 'UTC')::date) END
     ORDER BY s.id LIMIT 10`;
 }
 
@@ -105,18 +110,18 @@ export type FailedPaymentRow = { id: string; home: string; community: string; re
 
 /** Admin view. The caller has checked the admin role. */
 export async function listFailedPayments(): Promise<FailedPaymentRow[]> {
-  const charges = await db.recurringCharge.findMany({ where: { stripeMode: stripeMode(), ...unpaid }, orderBy: { firstFailedAt: "asc" }, take: 200 });
-  const ids = (key: "unitId" | "payerUserId" | "subscriptionId") => [...new Set(charges.map((charge) => charge[key]))];
+  const charges = await db.recurringCharge.findMany({ where: { stripeMode: stripeMode(), paidAt: null, firstFailedAt: { not: null } }, orderBy: { firstFailedAt: "asc" }, take: 200 });
+  const ids = (key: "unitId" | "payerUserId" | "planId") => [...new Set(charges.map((charge) => charge[key]))];
   const [units, payers, subscriptions] = await Promise.all([
     db.communityUnit.findMany({ where: { id: { in: ids("unitId") } }, select: { id: true, label: true, community: { select: { name: true } } } }),
     db.user.findMany({ where: { id: { in: ids("payerUserId") } }, select: { id: true, fullName: true, email: true } }),
-    db.recurringSubscription.findMany({ where: { id: { in: ids("subscriptionId") } }, select: { id: true, status: true, paymentPausedAt: true } }),
+    db.recurringSubscription.findMany({ where: { planId: { in: ids("planId") }, payerUserId: { in: ids("payerUserId") }, status: "active", paymentPausedAt: { not: null } }, select: { planId: true, payerUserId: true } }),
   ]);
   return charges.map((charge) => {
-    const unit = units.find((row) => row.id === charge.unitId), payer = payers.find((row) => row.id === charge.payerUserId), sub = subscriptions.find((row) => row.id === charge.subscriptionId);
+    const unit = units.find((row) => row.id === charge.unitId), payer = payers.find((row) => row.id === charge.payerUserId), paused = subscriptions.some((row) => row.planId === charge.planId && row.payerUserId === charge.payerUserId);
     return {
       id: charge.id, home: unit?.label ?? "Unknown home", community: unit?.community.name ?? "", resident: payer?.fullName ?? "Deleted account", email: payer?.email ?? "", month: charge.localMonth, amountCents: charge.cashAmountCents ?? charge.amountCents,
-      failedAt: charge.firstFailedAt!.toISOString(), retries: charge.autoRetries, visitsPaused: sub?.status === "active" && Boolean(sub.paymentPausedAt), providerPaid: Boolean(charge.providerAdvancedAt && charge.stripeTransferId), needsReview: Boolean(charge.reconciliationHoldReason),
+      failedAt: charge.firstFailedAt!.toISOString(), retries: charge.autoRetries, visitsPaused: paused, providerPaid: Boolean(charge.providerAdvancedAt && charge.stripeTransferId), needsReview: Boolean(charge.reconciliationHoldReason),
     };
   });
 }

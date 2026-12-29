@@ -3455,6 +3455,8 @@ model RecurringCharge {
   /// When this bill first failed. Retried 3 and 7 days later (#140).
   firstFailedAt DateTime?
   autoRetries Int @default(0)
+  /// At most one automatic retry a day.
+  lastAutoRetryAt DateTime?
   lastRecoveryAttemptId String?
   stripeTransferId String? @unique
   transferAttemptedAt DateTime?

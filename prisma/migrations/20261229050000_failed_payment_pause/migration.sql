@@ -1,7 +1,7 @@
 -- Failed monthly payments (#140): two automatic retries, then the home's visits
 -- pause until the resident pays. Additive: new columns with defaults and new
 -- branches in four guards. Nothing runs until the recurring switches are on.
-ALTER TABLE "RecurringCharge" ADD COLUMN "firstFailedAt" TIMESTAMP(3), ADD COLUMN "autoRetries" INTEGER NOT NULL DEFAULT 0 CHECK ("autoRetries" BETWEEN 0 AND 2);
+ALTER TABLE "RecurringCharge" ADD COLUMN "firstFailedAt" TIMESTAMP(3), ADD COLUMN "autoRetries" INTEGER NOT NULL DEFAULT 0 CHECK ("autoRetries" BETWEEN 0 AND 2), ADD COLUMN "lastAutoRetryAt" TIMESTAMP(3);
 ALTER TABLE "RecurringSubscription" ADD COLUMN "paymentPausedAt" TIMESTAMP(3), ADD COLUMN "visitsResumeOn" TEXT;
 ALTER TABLE "ServiceVisit" ADD COLUMN "paymentHeld" BOOLEAN NOT NULL DEFAULT false;
 
@@ -15,14 +15,15 @@ BEGIN
  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'Recurring charge audit cannot be deleted'; END IF;
  IF TG_OP='UPDATE' THEN
   PERFORM id FROM "Community" WHERE id=NEW."communityId" FOR UPDATE;
-  IF (to_jsonb(NEW)-ARRAY['status','failureCode','reconciliationHoldReason','stripePaymentIntentId','stripeChargeId','createAttemptedAt','confirmAttemptedAt','lastRecoveryAttemptId','stripeTransferId','transferAttemptedAt','firstFailedAt','autoRetries','providerAdvancedAt','transferAmountCents','transferBaseProviderDebitCents','refundedCents','providerReversedCents','observedRefundedCents','observedReversedCents','paidAt','creditSettledAt','updatedAt']) IS DISTINCT FROM
-     (to_jsonb(OLD)-ARRAY['status','failureCode','reconciliationHoldReason','stripePaymentIntentId','stripeChargeId','createAttemptedAt','confirmAttemptedAt','lastRecoveryAttemptId','stripeTransferId','transferAttemptedAt','firstFailedAt','autoRetries','providerAdvancedAt','transferAmountCents','transferBaseProviderDebitCents','refundedCents','providerReversedCents','observedRefundedCents','observedReversedCents','paidAt','creditSettledAt','updatedAt']) THEN RAISE EXCEPTION 'Recurring charge identity is immutable'; END IF;
+  IF (to_jsonb(NEW)-ARRAY['status','failureCode','reconciliationHoldReason','stripePaymentIntentId','stripeChargeId','createAttemptedAt','confirmAttemptedAt','lastRecoveryAttemptId','stripeTransferId','transferAttemptedAt','firstFailedAt','autoRetries','lastAutoRetryAt','providerAdvancedAt','transferAmountCents','transferBaseProviderDebitCents','refundedCents','providerReversedCents','observedRefundedCents','observedReversedCents','paidAt','creditSettledAt','updatedAt']) IS DISTINCT FROM
+     (to_jsonb(OLD)-ARRAY['status','failureCode','reconciliationHoldReason','stripePaymentIntentId','stripeChargeId','createAttemptedAt','confirmAttemptedAt','lastRecoveryAttemptId','stripeTransferId','transferAttemptedAt','firstFailedAt','autoRetries','lastAutoRetryAt','providerAdvancedAt','transferAmountCents','transferBaseProviderDebitCents','refundedCents','providerReversedCents','observedRefundedCents','observedReversedCents','paidAt','creditSettledAt','updatedAt']) THEN RAISE EXCEPTION 'Recurring charge identity is immutable'; END IF;
   IF (OLD."stripePaymentIntentId" IS NOT NULL AND NEW."stripePaymentIntentId" IS DISTINCT FROM OLD."stripePaymentIntentId") OR (OLD."stripeChargeId" IS NOT NULL AND NEW."stripeChargeId" IS DISTINCT FROM OLD."stripeChargeId") OR (OLD."stripeTransferId" IS NOT NULL AND NEW."stripeTransferId" IS DISTINCT FROM OLD."stripeTransferId") OR (OLD."createAttemptedAt" IS NOT NULL AND NEW."createAttemptedAt" IS DISTINCT FROM OLD."createAttemptedAt") OR (OLD."confirmAttemptedAt" IS NOT NULL AND NEW."confirmAttemptedAt" IS DISTINCT FROM OLD."confirmAttemptedAt") OR (OLD."transferAttemptedAt" IS NOT NULL AND (NEW."transferAttemptedAt",NEW."transferAmountCents",NEW."transferBaseProviderDebitCents") IS DISTINCT FROM (OLD."transferAttemptedAt",OLD."transferAmountCents",OLD."transferBaseProviderDebitCents")) THEN RAISE EXCEPTION 'Recurring operation identity is immutable'; END IF;
   IF NEW."providerAdvancedAt" IS DISTINCT FROM OLD."providerAdvancedAt" AND (OLD."providerAdvancedAt" IS NOT NULL OR OLD."transferAttemptedAt" IS NOT NULL OR NEW."transferAttemptedAt" IS NULL) THEN RAISE EXCEPTION 'A provider advance is recorded once, with its transfer'; END IF;
   IF (OLD."firstFailedAt" IS NOT NULL AND NEW."firstFailedAt" IS DISTINCT FROM OLD."firstFailedAt") OR NEW."autoRetries" NOT IN (OLD."autoRetries",OLD."autoRetries"+1) THEN RAISE EXCEPTION 'Failed payment history is immutable'; END IF;
   IF OLD."firstFailedAt" IS NULL AND NEW."firstFailedAt" IS NOT NULL THEN NEW."firstFailedAt":=clock_timestamp() AT TIME ZONE 'UTC'; END IF;
   -- The same payment is tried again 3 and 7 calendar days (UTC) after it first failed.
-  IF NEW."autoRetries">OLD."autoRetries" AND (NEW."firstFailedAt" IS NULL OR NEW."paidAt" IS NOT NULL OR (clock_timestamp() AT TIME ZONE 'UTC')::date<NEW."firstFailedAt"::date+(CASE WHEN NEW."autoRetries"=1 THEN 3 ELSE 7 END)) THEN RAISE EXCEPTION 'Payment retry is not due'; END IF;
+  IF NEW."autoRetries">OLD."autoRetries" AND (NEW."firstFailedAt" IS NULL OR NEW."paidAt" IS NOT NULL OR (clock_timestamp() AT TIME ZONE 'UTC')::date<NEW."firstFailedAt"::date+(CASE WHEN NEW."autoRetries"=1 THEN 3 ELSE 7 END) OR (OLD."lastAutoRetryAt" IS NOT NULL AND (clock_timestamp() AT TIME ZONE 'UTC')::date<=OLD."lastAutoRetryAt"::date)) THEN RAISE EXCEPTION 'Payment retry is not due'; END IF;
+  NEW."lastAutoRetryAt":=CASE WHEN NEW."autoRetries">OLD."autoRetries" THEN clock_timestamp() AT TIME ZONE 'UTC' ELSE OLD."lastAutoRetryAt" END;
   IF OLD."paidAt" IS NOT NULL AND NEW."paidAt" IS DISTINCT FROM OLD."paidAt" THEN RAISE EXCEPTION 'Recurring paid timestamp is immutable'; END IF;
   IF NEW."refundedCents"<OLD."refundedCents" OR NEW."providerReversedCents"<OLD."providerReversedCents" THEN RAISE EXCEPTION 'Recurring financial totals cannot decrease'; END IF;
   IF NEW."transferAttemptedAt" IS NOT NULL AND OLD."transferAttemptedAt" IS NULL THEN
@@ -102,10 +103,12 @@ BEGIN
  END IF;
  IF NEW."paymentPausedAt" IS DISTINCT FROM (CASE WHEN TG_OP='UPDATE' THEN OLD."paymentPausedAt" END) THEN
   -- Paused 7 days after a bill first failed; resumed only when no failed bill is left.
+  -- A bill follows the resident, so leaving and joining again does not clear it.
   IF TG_OP='INSERT' OR NEW."status"<>'active' OR (NEW."paymentPausedAt" IS NOT NULL AND OLD."paymentPausedAt" IS NOT NULL) OR
-   (NEW."paymentPausedAt" IS NOT NULL) IS DISTINCT FROM EXISTS(SELECT 1 FROM "RecurringCharge" fc WHERE fc."subscriptionId"=NEW."id" AND fc."paidAt" IS NULL AND fc."firstFailedAt" IS NOT NULL AND (NEW."paymentPausedAt" IS NULL OR fc."firstFailedAt"::date+7<=(clock_timestamp() AT TIME ZONE 'UTC')::date)) THEN RAISE EXCEPTION 'Payment pause does not match the unpaid bills'; END IF;
+   (NEW."paymentPausedAt" IS NOT NULL) IS DISTINCT FROM EXISTS(SELECT 1 FROM "RecurringCharge" fc WHERE fc."planId"=NEW."planId" AND fc."payerUserId"=NEW."payerUserId" AND fc.status<>'canceled' AND fc."paidAt" IS NULL AND fc."firstFailedAt" IS NOT NULL AND (NEW."paymentPausedAt" IS NULL OR fc."firstFailedAt"::date+7<=(clock_timestamp() AT TIME ZONE 'UTC')::date)) THEN RAISE EXCEPTION 'Payment pause does not match the unpaid bills'; END IF;
   IF NEW."paymentPausedAt" IS NOT NULL THEN NEW."paymentPausedAt":=clock_timestamp() AT TIME ZONE 'UTC'; END IF;
  END IF;
+ IF TG_OP='INSERT' AND EXISTS(SELECT 1 FROM "RecurringCharge" fc WHERE fc."planId"=NEW."planId" AND fc."payerUserId"=NEW."payerUserId" AND fc.status<>'canceled' AND fc."paidAt" IS NULL AND fc."firstFailedAt" IS NOT NULL) THEN RAISE EXCEPTION 'An unpaid bill must be paid before joining again'; END IF;
  IF TG_OP='INSERT' THEN
   IF NEW."status"<>'pending' OR NEW."customerId" IS NOT NULL OR NEW."paymentMethodId" IS NOT NULL OR NEW."setupIntentId" IS NOT NULL OR NEW."cardVerifiedAt" IS NOT NULL OR NEW."stopKind" IS NOT NULL OR NEW."stopEffectiveDate" IS NOT NULL OR NEW."stopRequestedAt" IS NOT NULL OR NEW."stoppedAt" IS NOT NULL THEN RAISE EXCEPTION 'New recurring consent requires unverified card'; END IF; NEW."acceptedAt":=clock_timestamp();
  ELSE
