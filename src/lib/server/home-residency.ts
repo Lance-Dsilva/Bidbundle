@@ -1,5 +1,6 @@
 import "server-only";
 
+import { sendServiceNotices } from "@/lib/server/service-notices";
 import { randomUUID } from "node:crypto";
 
 import type { Prisma } from "@/generated/prisma/client";
@@ -86,4 +87,5 @@ export async function moveOutOfHome(userId: string, communityId: string) {
     await tx.communityUnit.update({ where: { id: membership.unitId }, data: { occupancyStatus: "vacant" } });
     await tx.adminAuditLog.create({ data: buildAuditEntry({ actorUserId: userId, action: "member_removed", targetType: "membership", targetId: membership.id, communityId, metadata: { reason: "The resident said they moved out." } }) });
   });
+  await sendServiceNotices({ payerUserId: userId });
 }

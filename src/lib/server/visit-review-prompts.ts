@@ -2,6 +2,7 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/server/db";
+import { QUALITY_REPORT_WINDOW_MS } from "@/lib/validation/service-quality";
 
 export const VISIT_REVIEW_PROMPT_KIND = "visit_review_prompt";
 export const VISIT_REVIEW_DELAY_MS = 2 * 60 * 60 * 1000;
@@ -40,7 +41,7 @@ export async function resolveVisitReviewPrompt(payload: unknown, appUrl: (path: 
   if (visit.reviews.some((review) => review.reviewerUserId === resident.id)) return { kind: "skipped", reason: "already_reviewed" };
   const path = visit.occurrence.agreement.community.type === "neighborhood" ? "/app/homeowner/neighbourhood" : "/app/homeowner/community";
   const title = "How was your service visit?";
-  const body = `Your visit for “${visit.occurrence.agreement.request.title}” is complete. Review the service photos and leave a 1–5 star rating; a comment is optional.`;
+  const body = `Your visit for “${visit.occurrence.agreement.request.title}” is complete. Review the service photos and leave a 1–5 star rating; a comment is optional.${process.env.SERVICE_QUALITY_INTAKE === "1" ? ` If something was wrong, report a problem within ${QUALITY_REPORT_WINDOW_MS / 3_600_000} hours of the visit.` : ""}`;
   await db.notification.createMany({ data: [{
     id: randomUUID(), userId: resident.id, kind: "review", title, body, linkPath: path,
     dedupeKey: `visit-review-prompt:${visit.id}:${resident.id}`,

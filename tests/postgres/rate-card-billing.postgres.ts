@@ -60,6 +60,7 @@ import { reportServiceQuality } from "@/lib/server/service-quality";
 import { chargeRecurringSource, getRecurringPaymentHistory, prepareRecurringCharge } from "@/lib/server/recurring-payments";
 import { endRecurringPlan, generateRecurringMonth, proposeRecurringPlan, requestRecurringStop, runRecurringPlanLifecycle, sealRecurringMonth } from "@/lib/server/recurring-plans";
 import { cancelServiceEnrollment, getServiceEnrollment, joinServiceEnrollment } from "@/lib/server/service-template-enrollment";
+import { sweepServiceNotices } from "@/lib/server/service-notices";
 import { addDaysToDateKey } from "@/lib/server/timezone";
 import { getServiceTemplate } from "@/lib/service-templates/catalog";
 import { pricedQuestions } from "@/lib/service-templates/schema";
@@ -238,6 +239,7 @@ it("bills pool care by the month: counts homes with a card, holds the price, and
   await travel(addDaysToDateKey(`${m3}-01`, -7));
   await generateRecurringMonth(planId, m3);
   expect((await visits(subs[1], m3)).reduce((sum, visit) => sum + visit.cents!, 0)).toBe(15_500);
+  expect((await db.notification.findMany({ where: { userId: f.residents[1], title: { startsWith: "Your price drops in" } } })).map((row) => row.body)).toEqual([expect.stringContaining("from $187.00 to $170.50")]);
   // It leaves, using the plan page. Counted late, month four cannot rise; month five can, with notice.
   expect(await requestRecurringStop(f.residents[0], subs[0], "cancel")).toMatchObject({ status: "cancelled" });
   await travel(addDaysToDateKey(`${m4}-01`, -3));
@@ -649,4 +651,66 @@ it("follows the bill when the home joined again before it failed", async () => {
     }
     await travel(null);
   }
+});
+
+it("emails residents and the provider at each step, once", async () => {
+  const f = await award(2, "pool_care", POOL, "pool_care");
+  const [first, second] = f.residents;
+  const sent = async (userId: string) => (await db.notification.findMany({ where: { userId, dedupeKey: { startsWith: "service:" } }, orderBy: { createdAt: "asc" } })).map((row) => ({ title: row.title, body: row.body }));
+  const titles = async (userId: string) => (await sent(userId)).map((row) => row.title);
+  const month = monthKey(2), anchor = `${month}-05`;
+
+  await join(f, 0);
+  const [joined] = await sent(first);
+  expect(joined.title).toBe("You joined Weekly pool care");
+  for (const text of ["3–5 homes: $187.00", "20+ homes: $126.50", "including Bundleen’s fee", "Joining costs nothing"]) expect(joined.body).toContain(text);
+  expect(await titles(f.provider)).toEqual(["A home joined Weekly pool care"]);
+
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, anchor);
+  expect((await titles(first))[1]).toMatch(/^Weekly pool care starts /);
+  // A home that joins after the first day is set reaches the provider once its card is saved.
+  await join(f, 1);
+  expect(await titles(f.provider)).toHaveLength(1);
+  await saveCard(f, 0);
+  expect((await titles(first))[2]).toMatch(/^Your Weekly pool care visits start /);
+  expect(await titles(f.provider)).toEqual(["A home joined Weekly pool care", "A home joined Weekly pool care"]);
+
+  // Leaving without a card never mentions billing; leaving with one confirms that it stopped.
+  await cancelServiceEnrollment(second, f.requestId);
+  expect((await sent(second)).at(-1)).toMatchObject({ title: "Your Weekly pool care sign-up has ended", body: expect.stringContaining("nothing to pay") });
+  expect(await titles(f.provider)).toHaveLength(2);
+  await cancelServiceEnrollment(first, f.requestId);
+  expect((await sent(first)).at(-1)!.body).toContain("has stopped");
+  expect((await sent(f.provider)).at(-1)).toMatchObject({ title: "A home left Weekly pool care", body: expect.stringContaining("do not visit") });
+
+  const before = [await titles(first), await titles(second), await titles(f.provider)];
+  await sweepServiceNotices();
+  await sweepServiceNotices();
+  expect([await titles(first), await titles(second), await titles(f.provider)]).toEqual(before);
+
+  await join(f, 1);
+  await endRecurringPlan(f.provider, planId);
+  expect((await titles(second)).at(-1)).toMatch(/^Weekly pool care is ending at /);
+});
+
+it("tells a resident their payment went through, and a provider what it was sent last month", async () => {
+  const f = await failedMonth();
+  await pay(f.residents[0], f.chargeId);
+  await sweepServiceNotices();
+  const service = (userId: string, prefix: string) => db.notification.findMany({ where: { userId, dedupeKey: { startsWith: `service:${prefix}` } } });
+  expect((await service(f.residents[0], "receipt:"))[0].body).toContain("You paid $187.00");
+  // Stripe emails the receipt itself, so ours stays in the app.
+  expect(await db.outboxEvent.count({ where: { dedupeKey: { startsWith: `email:service:receipt:${f.chargeId}` } } })).toBe(0);
+
+  const g = await declinedBill();
+  money.balance = 100_000;
+  const paidOn = addDaysToDateKey(g.monthEnd, 41);
+  await travel(paidOn);
+  await work();
+  await sweepServiceNotices();
+  expect(await service(g.provider, "payout:")).toEqual([]);
+  await travel(`${monthOf(paidOn.slice(0, 7), 1)}-02`);
+  await sweepServiceNotices();
+  await sweepServiceNotices();
+  expect((await service(g.provider, "payout:")).map((row) => row.body)).toEqual([expect.stringContaining("sent $42.50")]);
 });

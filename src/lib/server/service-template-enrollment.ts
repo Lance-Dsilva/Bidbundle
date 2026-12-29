@@ -17,6 +17,7 @@ import { requestTemplate } from "@/lib/server/service-template-requests";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 import { answerPrices, baselineAnswers, residentQuote, residentTierQuotes, type AnswerPrice, type ResidentQuote, type TierQuote } from "@/lib/service-templates/resident-quote";
 import type { FeeConfig } from "@/lib/resident-price";
+import { sendServiceNotices } from "@/lib/server/service-notices";
 import { assertPlanTakesHomes, enrollmentBilling, pricedHomes, rateCardBillingEnabled, type EnrollmentBillingView } from "@/lib/server/rate-card-billing";
 import type { RateCard, ServiceTemplate } from "@/lib/service-templates/schema";
 
@@ -173,7 +174,7 @@ export async function getServiceEnrollment(userId: string, requestId: string, an
  */
 export async function joinServiceEnrollment(userId: string, requestId: string, input: { answers: unknown; expectedTotalCents: number }) {
   await authorize(db, userId, requestId);
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     // Serialise joins for this service so the group size is exact.
     await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "requestId" = ${requestId} FOR UPDATE`;
     const loaded = await load(tx, userId, requestId);
@@ -206,6 +207,8 @@ export async function joinServiceEnrollment(userId: string, requestId: string, i
     }
     return withBilling(tx, await load(tx, userId, requestId));
   });
+  await sendServiceNotices({ payerUserId: userId });
+  return result;
 }
 
 /**
@@ -215,7 +218,7 @@ export async function joinServiceEnrollment(userId: string, requestId: string, i
  */
 export async function cancelServiceEnrollment(userId: string, requestId: string) {
   await authorize(db, userId, requestId);
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "requestId" = ${requestId} FOR UPDATE`;
     const loaded = await load(tx, userId, requestId);
     if (!loaded.mine) throw new HoaWorkflowError("Your home has not joined this service.", 409);
@@ -223,4 +226,6 @@ export async function cancelServiceEnrollment(userId: string, requestId: string)
     await tx.serviceTemplateEnrollment.update({ where: { id: loaded.mine.id }, data: { status: "cancelled", cancelledAt: new Date() } });
     return withBilling(tx, await load(tx, userId, requestId));
   });
+  await sendServiceNotices({ payerUserId: userId });
+  return result;
 }
