@@ -19,7 +19,7 @@ function request(overrides: Partial<HoaRequestSummary> = {}): HoaRequestSummary 
 function show(workspace: string, r: HoaRequestSummary) {
  const common={id:"community",name:"Oakwood",requests:[r],bidsByRequest:{},agreements:[],surveys:[]};
  if(workspace==="manager") return render(<HoaManagerWorkspace dashboard={{communities:[{...common,profile:null,activeMemberCount:2,units:[],invitations:[],occurrencesByAgreement:{}}]}} />);
- if(workspace==="resident") return render(<ResidentHoaWorkspace hub={{communities:[{...common,unitId:"unit",unitLabel:"1",myVisits:[]}]}} />);
+ if(workspace==="resident") return render(<ResidentHoaWorkspace hub={{communities:[{...common,unitId:"unit",unitLabel:"1", residency: "own" as const,myVisits:[]}]}} />);
  state.hub={communityId:"community",communityName:"Oakwood",isManager:false,managerName:null,activeNeighbourCount:2,addressReady:true,requests:[{...r,minHomes:r.minHomes ?? 1,communityName:"Oakwood",categoryLabel:"Cleaning",budgetMinCents:null,budgetMaxCents:null,isOwner:false,createdByName:"Neighbour",permissions:{canRespond:false,canManage:false,canViewBids:false,canEdit:false},bids:null,participants:null,agreement:null,myVisits:[],occurrences:null}]};
  return render(<NeighbourhoodWorkspace />);
 }

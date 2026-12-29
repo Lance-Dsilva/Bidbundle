@@ -12,6 +12,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError, requireActiveResident } from "@/lib/server/hoa";
 import { FeeConfigError, readFeeConfig } from "@/lib/server/fee-config";
+import { requireHomeResidency } from "@/lib/server/home-residency";
 import { requestTemplate } from "@/lib/server/service-template-requests";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 import { answerPrices, baselineAnswers, residentQuote, residentTierQuotes, type AnswerPrice, type ResidentQuote, type TierQuote } from "@/lib/service-templates/resident-quote";
@@ -172,6 +173,7 @@ export async function joinServiceEnrollment(userId: string, requestId: string, i
     await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "requestId" = ${requestId} FOR UPDATE`;
     const loaded = await load(tx, userId, requestId);
     if (loaded.mine) throw new HoaWorkflowError("Your home has already joined this service.", 409);
+    await requireHomeResidency(tx, loaded.membership.id);
     if (rateCardBillingEnabled()) await assertPlanTakesHomes(tx, loaded.agreement.id);
     // One fee setting for the price shown and the price recorded (#118).
     const fees = feeConfig();

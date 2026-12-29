@@ -16,6 +16,7 @@ import { compareBidQuotes } from "@/lib/bid-pricing";
 import type { BidSummary, ResidentHoaHub, VisitSummary } from "@/lib/hoa-types";
 import { serviceCategoryLabel } from "@/lib/service-categories";
 import { PoolBidComparison } from "@/components/hoa/PoolBidComparison";
+import { HomeResidencyCard } from "@/components/hoa/HomeResidencyCard";
 import { ServiceEnrollmentCard } from "@/components/hoa/ServiceEnrollmentCard";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 import { POOL_TIER_LABELS, isPoolTier, type PoolTier } from "@/lib/pool-bid-template";
@@ -109,6 +110,8 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
               </p>
             </div>
           </div>
+
+          {community.unitId ? <HomeResidencyCard key={community.residency ?? "unanswered"} communityId={community.id} residency={community.residency} onChanged={() => router.refresh()} /> : null}
 
           {/* ── My visits ─────────────────────────────────────────────── */}
           {community.myVisits.length > 0 ? (

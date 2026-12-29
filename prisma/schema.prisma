@@ -695,6 +695,7 @@ model CommunityUnit {
   homeDetails         CommunityUnitHomeDetail[]
   templateEnrollments ServiceTemplateEnrollment[]
   serviceInterests    ServiceInterest[]
+  residencies         HomeResidency[]
   addressRequests     CommunityAddressRequest[]
 
   @@index([postalCode])
@@ -746,6 +747,26 @@ model CommunityMembership {
   @@index([communityId, status])
   @@index([unitId, status])
   templateEnrollments ServiceTemplateEnrollment[]
+  residencies         HomeResidency[]
+}
+
+/// Whether a resident owns or rents their home (#144). Never shown to the HOA.
+/// One current row per membership (partial unique index); earlier answers are kept.
+model HomeResidency {
+  id                 String              @id
+  membershipId       String
+  membership         CommunityMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  unitId             String
+  unit               CommunityUnit       @relation(fields: [unitId], references: [id], onDelete: Cascade)
+  /// own | rent
+  residency          String
+  /// The exact text a renter accepted. Null for an owner.
+  renterConfirmation String?
+  answeredAt         DateTime            @default(now())
+  endedAt            DateTime?
+
+  @@index([membershipId])
+  @@index([unitId])
 }
 
 /// Scoped operational access to one community.

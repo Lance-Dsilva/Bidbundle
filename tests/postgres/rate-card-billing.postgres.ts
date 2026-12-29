@@ -11,6 +11,7 @@ import { Pool } from "pg";
 import sharp from "sharp";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { PrismaClient } from "@/generated/prisma/client";
+import { RENTER_CONFIRMATION } from "@/lib/home-residency";
 
 const injection = vi.hoisted(() => ({ db: null as PrismaClient | null }));
 vi.mock("@/lib/server/db", () => ({ db: new Proxy({}, { get(_target, key) { const db = injection.db!; const value = Reflect.get(db, key); return typeof value === "function" ? value.bind(db) : value; } }) }));
@@ -46,6 +47,8 @@ vi.mock("stripe", () => ({ default: class {
 vi.mock("@vercel/blob", () => ({ put: vi.fn(async () => ({})), del: vi.fn(), get: vi.fn() }));
 vi.mock("@/lib/server/notifications", async (original) => ({ ...await original<object>(), scheduleOutboxDrain: vi.fn() }));
 
+import { moveOutOfHome, setHomeResidency } from "@/lib/server/home-residency";
+import { getResidentHoaHub } from "@/lib/server/hoa-market";
 import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus } from "@/lib/server/hoa-market";
 import { storeProviderCredential } from "@/lib/server/provider-credentials";
 import { updateProviderAdministration } from "@/lib/server/providers-admin";
@@ -121,11 +124,12 @@ async function award(homes: number, serviceKey: string, rateCard: unknown, sched
   vi.stubEnv("STRIPE_TEST_PAYMENTS", "0");
   const agreementId = await awardBid(manager.id, requestId, { bidId: bid.id, expectedBidVersion: bid.version });
   vi.unstubAllEnvs();
-  return { residents, admin: admin.id, provider: provider.id, manager: manager.id, requestId, agreementId };
+  return { residents, admin: admin.id, provider: provider.id, manager: manager.id, communityId: community.id, requestId, agreementId };
 }
 type Fixture = Awaited<ReturnType<typeof award>>;
 
 async function join(f: Fixture, index: number, answers: Record<string, string> = plain) {
+  await setHomeResidency(f.residents[index], f.communityId, { residency: "own" });
   const { quote } = await getServiceEnrollment(f.residents[index], f.requestId, answers);
   return joinServiceEnrollment(f.residents[index], f.requestId, { answers, expectedTotalCents: quote.totalCents });
 }
@@ -310,17 +314,38 @@ it("lets the provider end with 30 days' notice, taking no new homes meanwhile", 
   expect(await db.serviceTemplateEnrollment.count({ where: { agreementId: f.agreementId, status: "active" } })).toBe(0);
 });
 
-it("stops billing when the resident's membership ends, so the next occupant owes nothing", async () => {
+it("ends everything when the resident moves out, so the next occupant owes nothing and signs up separately", async () => {
   const f = await award(1, "pool_care", POOL, "pool_care");
+  const [leaving] = f.residents;
   const month = monthKey(2);
   const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
-  await join(f, 0);
+  const { quote } = await getServiceEnrollment(leaving, f.requestId, plain);
+  await expect(joinServiceEnrollment(leaving, f.requestId, { answers: plain, expectedTotalCents: quote.totalCents })).rejects.toThrow("own or rent");
+  await expect(setHomeResidency(leaving, f.communityId, { residency: "rent", confirmation: "older wording" })).rejects.toMatchObject({ status: 409 });
+  await setHomeResidency(leaving, f.communityId, { residency: "rent", confirmation: RENTER_CONFIRMATION });
+  await join(f, 0); // answers again, as an owner
   const sub = await saveCard(f, 0);
   await travel(addDaysToDateKey(`${month}-05`, -7));
   await generateRecurringMonth(planId, month);
-  await db.communityMembership.updateMany({ where: { userId: f.residents[0] }, data: { status: "removed" } });
+  const { unitId } = await db.serviceTemplateEnrollment.findFirstOrThrow({ where: { payerUserId: leaving } });
+  await db.communityUnit.update({ where: { id: unitId }, data: { accessNotes: "gate code", occupancyStatus: "occupied" } });
+
+  await moveOutOfHome(leaving, f.communityId);
   expect(await db.recurringSubscription.findUniqueOrThrow({ where: { id: sub } })).toMatchObject({ status: "cancelled", stopKind: "cancel" });
   expect((await visits(sub, month)).every((visit) => visit.status === "cancelled")).toBe(true);
+  expect(await db.communityUnit.findUniqueOrThrow({ where: { id: unitId } })).toMatchObject({ accessNotes: null, occupancyStatus: "vacant" });
+  const answers = await db.homeResidency.findMany({ where: { unitId }, orderBy: { answeredAt: "asc" } });
+  expect(answers).toMatchObject([{ residency: "rent", renterConfirmation: RENTER_CONFIRMATION }, { residency: "own", renterConfirmation: null }]);
+  expect(answers.every((row) => row.endedAt)).toBe(true);
+  await expect(db.homeResidency.update({ where: { id: answers[0].id }, data: { residency: "own" } })).rejects.toThrow(/only be ended/);
+  await expect(moveOutOfHome(leaving, f.communityId)).rejects.toMatchObject({ status: 403 });
+
+  const next = await db.user.create({ data: { clerkUserId: `next-${unitId}`, email: `next-${unitId}@example.invalid`, fullName: "Next occupant", role: "homeowner", isVerified: true, homeownerProfile: { create: { notifyEmail: false } } } });
+  await db.communityMembership.create({ data: { communityId: f.communityId, userId: next.id, unitId, status: "active" } });
+  expect(await getServiceEnrollment(next.id, f.requestId)).toMatchObject({ joined: false, billing: null });
+  const { communities: [home] } = await getResidentHoaHub(next.id);
+  expect(home).toMatchObject({ residency: null, myVisits: [] });
+  await expect(join({ ...f, residents: [next.id] }, 0)).resolves.toMatchObject({ joined: true, joinedByYou: true });
 });
 
 /** One completed visit, then the resident leaves. The card is declined at month end. */

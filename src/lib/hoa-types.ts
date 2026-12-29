@@ -377,6 +377,8 @@ export type ResidentHoaCommunity = {
   name: string;
   unitId: string | null;
   unitLabel: string | null;
+  /** The viewer's own answer (#144). Null until they answer. */
+  residency: "own" | "rent" | null;
   requests: HoaRequestSummary[];
   bidsByRequest: Record<string, BidSummary[]>;
   agreements: AgreementSummary[];

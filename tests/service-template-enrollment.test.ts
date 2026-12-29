@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   request: vi.fn(), count: vi.fn(), mine: vi.fn(), create: vi.fn(), update: vi.fn(), lock: vi.fn(), resident: vi.fn(),
-  details: vi.fn(), saveDetail: vi.fn(), fees: vi.fn(),
+  details: vi.fn(), saveDetail: vi.fn(), fees: vi.fn(), residency: vi.fn(),
 }));
 vi.mock("@/lib/server/hoa", () => ({
   HoaWorkflowError: class extends Error { constructor(message: string, readonly status = 400) { super(message); } },
@@ -19,6 +19,7 @@ vi.mock("@/lib/server/db", () => {
     hoaServiceRequest: { findUnique: m.request },
     serviceTemplateEnrollment: { count: m.count, findFirst: m.mine, create: m.create, update: m.update },
     communityUnitHomeDetail: { findMany: m.details },
+    homeResidency: { findFirst: m.residency },
     $executeRaw: m.saveDetail,
   };
   return { db: { ...tx, $transaction: (fn: (client: typeof tx) => unknown) => fn(tx) } };
@@ -50,9 +51,16 @@ beforeEach(() => {
   m.mine.mockResolvedValue(null);
   m.create.mockImplementation(async ({ data }) => data);
   m.details.mockResolvedValue([]);
+  m.residency.mockResolvedValue({ residency: "rent" });
 });
 
 describe("standard service enrollment (#122 part 2)", () => {
+  it("does not join a home until the resident says whether they own or rent it (#144)", async () => {
+    m.residency.mockResolvedValue(null);
+    await expect(joinServiceEnrollment("resident-1", "request-1", { answers: { pool_size: "standard", spa: "no" }, expectedTotalCents: 18_700 })).rejects.toMatchObject({ status: 409 });
+    expect(m.create).not.toHaveBeenCalled();
+  });
+
   it("prices a home that has not joined as one more home, from the cheapest answers", async () => {
     const view = await getServiceEnrollment("resident-1", "request-1");
     expect(view).toMatchObject({ joined: false, joinedByYou: false, homesJoined: 3, answers: null, quotedAnswers: { pool_size: "standard", spa: "no" },

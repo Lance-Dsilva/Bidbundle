@@ -68,7 +68,7 @@ describe("Services in [HOA name] on the resident community page (#126)", () => {
   afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
   function show(requests: HoaRequestSummary[], agreements: AgreementSummary[] = []) {
-    return render(<ResidentHoaWorkspace hub={{ communities: [{ id: "c", name: "Willow Terrace", unitId: "u", unitLabel: "12", requests, bidsByRequest: {}, agreements, myVisits: [], surveys: [] }] }} />);
+    return render(<ResidentHoaWorkspace hub={{ communities: [{ id: "c", name: "Willow Terrace", unitId: "u", unitLabel: "12", residency: "own" as const, requests, bidsByRequest: {}, agreements, myVisits: [], surveys: [] }] }} />);
   }
 
   it("shows Active, Gathering and Coming soon, with the homes count and no duplicate service", async () => {
@@ -105,8 +105,8 @@ describe("Services in [HOA name] on the resident community page (#126)", () => {
 
   it("shows Coming soon once for a resident in two HOAs, since interest is per account", async () => {
     render(<ResidentHoaWorkspace hub={{ communities: [
-      { id: "a", name: "Willow Terrace", unitId: "u", unitLabel: "12", requests: [], bidsByRequest: {}, agreements: [], myVisits: [], surveys: [] },
-      { id: "b", name: "Cedar Court", unitId: "v", unitLabel: "3", requests: [], bidsByRequest: {}, agreements: [], myVisits: [], surveys: [] },
+      { id: "a", name: "Willow Terrace", unitId: "u", unitLabel: "12", residency: "own" as const, requests: [], bidsByRequest: {}, agreements: [], myVisits: [], surveys: [] },
+      { id: "b", name: "Cedar Court", unitId: "v", unitLabel: "3", residency: "own" as const, requests: [], bidsByRequest: {}, agreements: [], myVisits: [], surveys: [] },
     ] }} />);
     expect(await screen.findByText("Pet waste removal")).toBeInTheDocument();
     expect(screen.getAllByRole("region", { name: "Coming soon" })).toHaveLength(1);

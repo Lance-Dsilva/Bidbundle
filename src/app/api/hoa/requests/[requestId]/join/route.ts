@@ -6,6 +6,7 @@ import {
   requireHoaMutation,
   validationErrorResponse,
 } from "@/lib/server/hoa-api";
+import { requireHomeResidencyForRequest } from "@/lib/server/home-residency";
 import { respondToOptionalRequest } from "@/lib/server/hoa-market";
 import { participationResponseSchema } from "@/lib/validation/hoa";
 import { fieldErrors } from "@/lib/validation/profile";
@@ -25,6 +26,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
   const { requestId } = await context.params;
 
   try {
+    if (parsed.data.response === "joined") await requireHomeResidencyForRequest(gate.user.id, requestId);
     await respondToOptionalRequest(gate.user.id, requestId, parsed.data);
     return NextResponse.json({ ok: true });
   } catch (error) {

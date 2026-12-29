@@ -59,7 +59,7 @@ describe("human-readable service labels after category migration", () => {
       declinedCount: 0, bidCount: 0, viewerResponse: null, createdAt: "2026-10-27T00:00:00Z",
     }));
     render(<ResidentHoaWorkspace hub={{ communities: [{
-      id: "hoa-1", name: "Test HOA", unitId: "unit-1", unitLabel: "Home 1", requests,
+      id: "hoa-1", name: "Test HOA", unitId: "unit-1", unitLabel: "Home 1", residency: "own" as const, requests,
       bidsByRequest: {}, agreements: [], myVisits: [], surveys: [],
     }] }} />);
     for (const label of ["Pool care", "Pest control", "Seasonal maintenance"]) {
