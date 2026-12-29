@@ -111,7 +111,7 @@ export type MonthPriceNotice = { payerUserId: string; month: string; beforeCents
 /**
  * The month's group size, counting it if its time has come. Null while it is
  * too early or no home has saved a card. Caller holds the plan lock.
- * `notices` lists homes whose all-in price rises against the month before.
+ * `notices` lists homes whose all-in price differs from the month before.
  */
 export async function countedMonth(tx: Tx, plan: PlanRow, terms: RateCardTerms, month: string) {
   const existing = await tx.recurringPlanMonth.findUnique({ where: { planId_month: { planId: plan.id, month } } });
@@ -132,7 +132,7 @@ export async function countedMonth(tx: Tx, plan: PlanRow, terms: RateCardTerms, 
     if (!answers) return [];
     const quote = (homes: number) => residentQuote(terms.template, terms.rateCard, homes, answers, fees).totalCents;
     const beforeCents = quote(before.pricedHomes), afterCents = quote(row.pricedHomes);
-    return afterCents > beforeCents ? [{ payerUserId: sub.payerUserId, month, beforeCents, afterCents, unit: PRICE_UNIT_SHORT_LABELS[terms.template.priceUnit] }] : [];
+    return afterCents !== beforeCents ? [{ payerUserId: sub.payerUserId, month, beforeCents, afterCents, unit: PRICE_UNIT_SHORT_LABELS[terms.template.priceUnit] }] : [];
   });
   return { row, notices };
 }

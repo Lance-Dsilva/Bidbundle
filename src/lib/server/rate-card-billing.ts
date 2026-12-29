@@ -17,6 +17,7 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 import {
   FIRST_SERVICE_LEAD_DAYS, highestMonthlyCapCents, homeMonthlyCapCents, JOIN_LEAD_DAYS, nextRouteDay, RATE_CARD_TERMS_VERSION, rateCardTerms, type RateCardTerms,
 } from "@/lib/server/rate-card-months";
+import { sendServiceNotices } from "@/lib/server/service-notices";
 import { audit, confirmRecurringSubscription, assertBillsPaid, lockPlan, unpaidBill, recurringCardClient, resident, setUpRecurringCard, subscriptionConsentToken } from "@/lib/server/recurring-plans";
 import { recurringMonthBounds } from "@/lib/server/recurring-calendar";
 import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
@@ -53,7 +54,7 @@ export async function listServicesToSchedule(providerId: string) {
 export async function setFirstServiceDate(providerId: string, agreementId: string, date: string) {
   requireEnabled();
   if (!parseDateKey(date)) throw new HoaWorkflowError("Choose the first service date.", 400);
-  return db.$transaction(async (tx) => {
+  const plan = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "id"=${agreementId} FOR UPDATE`;
     const source = await tx.serviceAgreement.findUnique({ where: { id: agreementId }, include: { request: true, community: { include: { hoaProfile: true } } } });
     if (!source || source.providerUserId !== providerId || source.pricingBasis !== "rate_card") throw new HoaWorkflowError("Service not found.", 404);
@@ -83,6 +84,8 @@ export async function setFirstServiceDate(providerId: string, agreementId: strin
     await audit(tx, providerId, source.communityId, id, "rate_card_first_service_date");
     return { id };
   });
+  await sendServiceNotices({ agreementId });
+  return plan;
 }
 
 export type EnrollmentBillingView = {
@@ -205,6 +208,7 @@ export async function startEnrollmentBilling(userId: string, requestId: string, 
 export async function confirmEnrollmentBilling(userId: string, requestId: string, input: { subscriptionId: string; setupIntentId: string }) {
   const { planId } = await db.$transaction((tx) => myEnrollment(tx, userId, requestId));
   await confirmRecurringSubscription(userId, planId, input.subscriptionId, input.setupIntentId);
+  await sendServiceNotices({ payerUserId: userId });
 }
 
 /** A service whose provider gave notice, or that ended, takes no new homes. A resident pays an unpaid bill for it before joining again. */
