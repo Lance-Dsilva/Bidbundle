@@ -63,6 +63,20 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
     expect(screen.getByRole("button", { name: "Leave this service" })).toBeTruthy();
   });
 
+  it("says how many more homes lower the price, skipping group sizes that cost the same (#130)", async () => {
+    const tier = (minHomes: number, maxHomes: number | null, providerCents: number) => { const { homeCount: _count, ...rest } = quote(minHomes, providerCents); return { ...rest, tierLabel: `${minHomes} homes`, minHomes, maxHomes }; };
+    const tiers = [tier(3, 5, 17_000), tier(6, 9, 17_000), tier(10, 19, 15_000), tier(20, null, 11_500)];
+    const joined = { joined: true, joinedByYou: true, answers: { pool_size: "standard", spa: "no" }, tiers };
+    fetchMock.mockResolvedValueOnce(ok(view({ ...joined, quote: quote(9, 17_000) })));
+    const { unmount } = render(<ServiceEnrollmentCard requestId="r1" />);
+    expect(await screen.findByText("1 more home would bring your price down to $165.00.")).toBeTruthy();
+    unmount();
+    fetchMock.mockResolvedValueOnce(ok(view({ ...joined, quote: quote(20, 11_500) })));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    await screen.findByRole("button", { name: "Leave this service" });
+    expect(screen.queryByText(/bring your price down/)).toBeNull();
+  });
+
   it("never shows a price for other answers while a quote is loading or after it fails", async () => {
     let fail503!: (response: Response) => void;
     fetchMock.mockResolvedValueOnce(ok(view())).mockResolvedValueOnce(preview()).mockReturnValueOnce(new Promise<Response>((resolve) => { fail503 = resolve; }));
