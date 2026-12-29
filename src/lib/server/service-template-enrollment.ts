@@ -52,7 +52,7 @@ export type ServiceEnrollmentView = {
   billing: EnrollmentBillingView | null;
 };
 
-type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment" | "communityUnitHomeDetail" | "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge">;
+type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment" | "communityUnitHomeDetail" | "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge" | "serviceVisit">;
 
 function feeConfig() {
   try {

@@ -204,6 +204,10 @@ it("bills pool care by the month: counts homes with a card, holds the price, and
   const first = await visits(subs[0], m1);
   expect(first.map((visit) => visit.date)).toEqual(["05", "12", "19", "26"].map((day) => `${m1}-${day}`));
   expect(first.map((visit) => visit.cents)).toEqual([4_250, 4_250, 4_250, 4_250]);
+  // The resident's page (#126): the next visit, and the homes that joined, theirs first.
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ nextVisitDate: `${m1}-05` });
+  expect((await getServiceEnrollment(f.residents[5], f.requestId)).billing).toMatchObject({ nextVisitDate: null });
+  expect((await getResidentHoaHub(f.residents[0])).communities[0].requests[0]).toMatchObject({ joinedCount: 6, viewerResponse: "joined" });
 
   // The month is counted at five, so the home still without a card is shown the price it would be billed.
   expect((await getServiceEnrollment(f.residents[5], f.requestId)).quote).toMatchObject({ homeCount: 5, totalCents: 18_700 });
@@ -225,6 +229,7 @@ it("bills pool care by the month: counts homes with a card, holds the price, and
   // Home 0 gets two visits, then leaves on the third route day.
   await complete(f, first[0]);
   await complete(f, first[1]);
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ nextVisitDate: first[2].date });
   await travel(first[2].date);
   await expect(requestRecurringStop(f.residents[1], subs[0], "cancel")).rejects.toMatchObject({ status: 404 });
   expect((await cancelServiceEnrollment(f.residents[0], f.requestId)).joined).toBe(false);
