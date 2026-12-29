@@ -3275,6 +3275,9 @@ model HoaShareJobCursor {
 /// Explicit new open-ended contract, never inferred from finite billing consent.
 model RecurringPlan {
   stripeMode String @default("test")
+  /// fixed | rate_card. A rate-card plan follows a standard service (#122): each month is
+  /// priced by the group size in RecurringPlanMonth; monthlyPriceCents is the most any home can owe.
+  pricingSource String @default("fixed")
   id String @id
   agreementId String @unique
   requestId String
@@ -3302,8 +3305,20 @@ model RecurringPlan {
   updatedAt DateTime @updatedAt
   @@index([status, updatedAt])
 }
+/// Group size that prices one month of a rate-card plan, counted 7 days before it starts. Final once saved.
+model RecurringPlanMonth {
+  planId String
+  month String
+  countedHomes Int
+  pricedHomes Int
+  countedOn String
+  createdAt DateTime @default(now())
+  @@id([planId, month])
+}
 model RecurringSubscription {
   stripeMode String @default("test")
+  /// The home's enrollment, for a rate-card plan. Leaving that service stops this subscription at once.
+  enrollmentId String?
   id String @id
   planId String
   payerUserId String
@@ -3329,6 +3344,7 @@ model RecurringSubscription {
   updatedAt DateTime @updatedAt
   @@index([planId, status])
   @@index([payerUserId, status])
+  @@index([enrollmentId])
 }
 model RecurringMonthlyBill {
   id String @id

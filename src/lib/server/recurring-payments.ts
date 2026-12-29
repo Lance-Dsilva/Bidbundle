@@ -13,7 +13,7 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 import { recurringLineRefundBalance } from "@/lib/recurring-financial-amounts";
 import { recurringChargeLines, recurringMonthlyMaximumWithFee } from "@/lib/fee-on-top-amounts";
 import { chargeFeeConfig, withFeeReview } from "@/lib/server/charge-fee-config";
-import { recurringConsentToken } from "@/lib/server/recurring-plans";
+import { subscriptionConsentToken } from "@/lib/server/recurring-plans";
 
 function enabled() {
   if (!recurringMoneyEnabled()) throw new HoaWorkflowError("Recurring payments are unavailable.",503);
@@ -59,7 +59,7 @@ export async function prepareRecurringCharge(source: { monthlyBillId: string } |
     // Fee on top (#137): the resident pays the sealed provider total plus one
     // Bundleen fee for the charge, spread across its visit lines.
     const feeConfig=chargeFeeConfig();
-    if (sub.termsToken!==recurringConsentToken(plan.termsToken,sub.payerUserId,sub.membershipId,sub.unitId,sub.startDate,sub.monthlyCapCents)) throw new HoaWorkflowError("Recurring terms changed. The resident must accept the current terms.",409);
+    if (sub.termsToken!==subscriptionConsentToken(plan.termsToken,sub)) throw new HoaWorkflowError("Recurring terms changed. The resident must accept the current terms.",409);
     const amounts=withFeeReview(()=>recurringChargeLines(visits.map(v=>v.allocatedVisitCents!),feeConfig,community.hoaRevenueShareBps));
     const lines=visits.map((v,i)=>({visitId:v.id,localDate:v.occurrence.recurringLocalDate!,...amounts[i]}));
     const sum=(field:"grossCents"|"feeCents"|"providerCents"|"hoaCents")=>lines.reduce((n,l)=>n+l[field],0);

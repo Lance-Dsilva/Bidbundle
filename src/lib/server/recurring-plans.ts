@@ -13,12 +13,14 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 import { requireStripeRefundOwner } from "@/lib/server/stripe-test-refunds";
 import { parseDateKey, zonedDateKey } from "@/lib/server/timezone";
 import { recurringMonthBounds, recurringMonthSchedule, recurringNoticeDate } from "@/lib/server/recurring-calendar";
+import { countedMonth, homeMonthVisits, rateCardTerms, RATE_CARD_TERMS_VERSION, type MonthPriceNotice } from "@/lib/server/rate-card-months";
 type Tx=Prisma.TransactionClient;
 export const RECURRING_TERMS_VERSION="recurring-monthly-cap-v1";
 const subscriptionView=(s:{id:string;unitId:string;status:string;startDate:string;stopKind:string|null;stopEffectiveDate:string|null;monthlyCapCents:number},own=true)=>({id:s.id,unitId:s.unitId,status:s.status,startDate:s.startDate,stopKind:s.stopKind,stopEffectiveDate:s.stopEffectiveDate,monthlyCapCents:s.monthlyCapCents,canStop:own&&s.status==="active"&&!s.stopKind,canAbandon:own&&s.status==="pending"});
 const hash=(value:unknown)=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
 function enabled(){if(process.env.RECURRING_PLANS!=="1")throw new HoaWorkflowError("Recurring plans are unavailable.",503);}
-function client(){enabled();const key=process.env.STRIPE_SECRET_KEY;if(!recurringCardsEnabled()||!isStripeSecretKeyForMode(key))throw new HoaWorkflowError("Recurring card setup is unavailable.",503);return new Stripe(key,{timeout:8000,maxNetworkRetries:0});}
+/** Saving a card for recurring service. Nothing is charged here. */
+export function recurringCardClient(){enabled();const key=process.env.STRIPE_SECRET_KEY;if(!recurringCardsEnabled()||!isStripeSecretKeyForMode(key))throw new HoaWorkflowError("Recurring card setup is unavailable.",503);return new Stripe(key,{timeout:8000,maxNetworkRetries:0});}
 async function manager(tx:Tx,actor:string,communityId:string){
  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${actor} FOR SHARE`;
  const user=await tx.user.findUnique({where:{id:actor}});
@@ -26,12 +28,12 @@ async function manager(tx:Tx,actor:string,communityId:string){
  await tx.$queryRaw`SELECT "id" FROM "CommunityStaffAssignment" WHERE "communityId"=${communityId} AND "userId"=${actor} FOR SHARE`;
  if(!user?.isVerified||!await tx.communityStaffAssignment.findFirst({where:{communityId,userId:actor,role:"hoa_manager",status:"active"}}))throw new HoaWorkflowError("An assigned HOA manager is required.",403);
 }
-async function lockPlan(tx:Tx,id:string){const initial=await tx.recurringPlan.findUnique({where:{id}});if(!initial)throw new HoaWorkflowError("Plan not found.",404);
+export async function lockPlan(tx:Tx,id:string){const initial=await tx.recurringPlan.findUnique({where:{id}});if(!initial)throw new HoaWorkflowError("Plan not found.",404);
  await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "id"=${initial.agreementId} FOR UPDATE`;
  await tx.$queryRaw`SELECT "id" FROM "RecurringPlan" WHERE "id"=${id} FOR UPDATE`;
  return tx.recurringPlan.findUniqueOrThrow({where:{id}});
 }
-async function audit(tx:Tx,actor:string|null,communityId:string,planId:string,operation:string,extra:Record<string,string|number>={}){
+export async function audit(tx:Tx,actor:string|null,communityId:string,planId:string,operation:string,extra:Record<string,string|number>={}){
  await tx.adminAuditLog.create({data:{actorUserId:actor,communityId,action:"marketplace_recovery_action",targetType:"community",targetId:planId,metadata:{operation,...extra}}});
 }
 export async function proposeRecurringPlan(actor:string,input:{id:string;agreementId:string;monthlyPriceCents:number;billingMode:"monthly"|"per_visit";anchorDate:string;cadenceDays:number}){
@@ -40,6 +42,7 @@ export async function proposeRecurringPlan(actor:string,input:{id:string;agreeme
   await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "id"=${input.agreementId} FOR UPDATE`;
   const source=await tx.serviceAgreement.findUnique({where:{id:input.agreementId},include:{request:true,community:{include:{hoaProfile:true}}}});
   if(!source||source.community.type!=="hoa"||source.community.status!=="active"||source.request.kind!=="optional_group"||source.status==="cancelled")throw new HoaWorkflowError("An awarded optional HOA agreement is required.",409);
+  if(source.pricingBasis==="rate_card")throw new HoaWorkflowError("This service bills from the provider’s rate card. The provider sets the first service date.",409);
   requireStripeRecordMode(source);
   await manager(tx,actor,source.communityId);
   const timezone=source.community.hoaProfile?.timezone;if(!timezone)throw new HoaWorkflowError("HOA timezone is required.",409);
@@ -63,7 +66,7 @@ export async function acceptRecurringPlan(providerId:string,planId:string,termsT
  await tx.hoaServiceRequest.update({where:{id:plan.requestId},data:{status:"in_progress"}});
  await audit(tx,providerId,plan.communityId,planId,"recurring_provider_accepted");return{id:updated.id};
  });}
-async function resident(tx:Tx,payerId:string,planId:string){const plan=await lockPlan(tx,planId);
+export async function resident(tx:Tx,payerId:string,planId:string){const plan=await lockPlan(tx,planId);
  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${payerId} FOR SHARE`;
  await tx.$queryRaw`SELECT "id" FROM "Community" WHERE "id"=${plan.communityId} FOR SHARE`;
  await tx.$queryRaw`SELECT "id" FROM "CommunityMembership" WHERE "communityId"=${plan.communityId} AND "userId"=${payerId} FOR SHARE`;
@@ -81,11 +84,16 @@ async function resident(tx:Tx,payerId:string,planId:string){const plan=await loc
  */
 export const recurringConsentToken=(planToken:string,payer:string,membership:string,unit:string,start:string,cap:number)=>hash([RECURRING_TERMS_VERSION,planToken,payer,membership,unit,start,cap,currentFeeTerms()]);
 const consentToken=recurringConsentToken;
-export async function getRecurringOffer(payerId:string,planId:string){enabled();return db.$transaction(async tx=>{const feeConfig=chargeFeeConfig();const {plan,payer,membership}=await resident(tx,payerId,planId);const startDate=[plan.anchorDate,zonedDateKey(new Date(),plan.timezone)].sort().at(-1)!;
+/** The token a stored subscription must still match. Rate-card consent also names the home's enrollment (#122). */
+export const subscriptionConsentToken=(planToken:string,s:{enrollmentId:string|null;payerUserId:string;membershipId:string;unitId:string;startDate:string;monthlyCapCents:number})=>s.enrollmentId
+ ?hash([RATE_CARD_TERMS_VERSION,planToken,s.enrollmentId,s.payerUserId,s.membershipId,s.unitId,s.startDate,s.monthlyCapCents,currentFeeTerms()])
+ :consentToken(planToken,s.payerUserId,s.membershipId,s.unitId,s.startDate,s.monthlyCapCents);
+const fixedPriceOnly=(plan:{pricingSource:string})=>{if(plan.pricingSource==="rate_card")throw new HoaWorkflowError("Join this service from your community page.",409);};
+export async function getRecurringOffer(payerId:string,planId:string){enabled();return db.$transaction(async tx=>{const feeConfig=chargeFeeConfig();const {plan,payer,membership}=await resident(tx,payerId,planId);fixedPriceOnly(plan);const startDate=[plan.anchorDate,zonedDateKey(new Date(),plan.timezone)].sort().at(-1)!;
  return{planId,scope:plan.scope,monthlyCapCents:plan.monthlyPriceCents,monthlyMaximumWithFeeCents:recurringMonthlyMaximumWithFee(plan,feeConfig),...feeConfig,currency:plan.currency,billingMode:plan.billingMode,timezone:plan.timezone,cadenceDays:plan.cadenceDays,startDate,noticeDays:30,termsVersion:RECURRING_TERMS_VERSION,termsToken:consentToken(plan.termsToken,payer.id,membership.id,membership.unitId!,startDate,plan.monthlyPriceCents)};});}
 export async function startRecurringSubscription(payerId:string,planId:string,input:{id:string;startDate:string;termsToken:string;accepted:boolean}){
- const stripe=client();if(input.accepted!==true)throw new HoaWorkflowError("Accept the recurring monthly maximum and notice terms.",400);
- const subscription=await db.$transaction(async tx=>{const {plan,payer,membership}=await resident(tx,payerId,planId);
+ const stripe=recurringCardClient();if(input.accepted!==true)throw new HoaWorkflowError("Accept the recurring monthly maximum and notice terms.",400);
+ const subscription=await db.$transaction(async tx=>{const {plan,payer,membership}=await resident(tx,payerId,planId);fixedPriceOnly(plan);
   const existing=await tx.recurringSubscription.findUnique({where:{id:input.id}});
   if(!parseDateKey(input.startDate)||input.startDate<plan.anchorDate||(!existing&&input.startDate<zonedDateKey(new Date(),plan.timezone)))throw new HoaWorkflowError("Review the enrollment start date.",409);
   const token=consentToken(plan.termsToken,payerId,membership.id,membership.unitId!,input.startDate,plan.monthlyPriceCents);if(token!==input.termsToken)throw new HoaWorkflowError("Review current recurring terms.",409);
@@ -93,6 +101,10 @@ export async function startRecurringSubscription(payerId:string,planId:string,in
   const email=payer.email.trim().toLowerCase();if(!z.string().email().max(254).safeParse(email).success)throw new HoaWorkflowError("A verified receipt email is required.",409);
   return tx.recurringSubscription.create({data:{id:input.id,planId,payerUserId:payerId,unitId:membership.unitId!,membershipId:membership.id,startDate:input.startDate,monthlyCapCents:plan.monthlyPriceCents,currency:plan.currency,termsVersion:RECURRING_TERMS_VERSION,termsToken:token,receiptEmail:email}});
  });
+ return setUpRecurringCard(stripe,payerId,planId,subscription);
+}
+/** Opens Stripe card setup for a pending subscription. Safe to repeat. */
+export async function setUpRecurringCard(stripe:Stripe,payerId:string,planId:string,subscription:{id:string;termsToken:string}){
  let payer=await db.user.findUniqueOrThrow({where:{id:payerId}});
  if(!payer[customerField()]){const customer=await stripe.customers.create({},{idempotencyKey:`bundleen-${stripeMode()}-customer:${hash([payerId])}`});if(customer.livemode!==stripeLivemode())throw new HoaWorkflowError("Card setup customer is required.",409);await db.user.updateMany({where:{id:payerId,[customerField()]:null},data:{[customerField()]:customer.id}});payer=await db.user.findUniqueOrThrow({where:{id:payerId}});}
  const customerId=payer[customerField()];if(!customerId)throw new HoaWorkflowError("Card setup customer is unavailable.",409);
@@ -101,12 +113,12 @@ export async function startRecurringSubscription(payerId:string,planId:string,in
  await db.$transaction(async tx=>{const current=await resident(tx,payerId,planId);const sub=await tx.recurringSubscription.findUniqueOrThrow({where:{id:subscription.id}});if(sub.status!=="pending"||current.membership.id!==sub.membershipId||current.membership.unitId!==sub.unitId||current.payer[customerField()]!==setup.customer)throw new HoaWorkflowError("Enrollment changed; restart card setup.",409);});
  return{clientSecret:setup.client_secret,subscriptionId:subscription.id};
 }
-export async function confirmRecurringSubscription(payerId:string,planId:string,subscriptionId:string,setupIntentId:string){const stripe=client();
+export async function confirmRecurringSubscription(payerId:string,planId:string,subscriptionId:string,setupIntentId:string){const stripe=recurringCardClient();
  const prepared=await db.recurringSubscription.findUnique({where:{id:subscriptionId}});if(!prepared||prepared.payerUserId!==payerId||prepared.planId!==planId)throw new HoaWorkflowError("Enrollment not found.",404);
  const setup=await stripe.setupIntents.retrieve(setupIntentId,{expand:["payment_method"]});const card=setup.payment_method;
  if(setup.livemode!==stripeLivemode()||setup.status!=="succeeded"||setup.usage!=="off_session"||setup.metadata?.bundleenRecurringSubscriptionId!==subscriptionId||setup.metadata?.bundleenTermsToken!==prepared.termsToken||!card||typeof card==="string"||card.type!=="card"||card.livemode!==stripeLivemode()||!card.card||setup.customer!==card.customer)throw new HoaWorkflowError("A verified recurring card is required.",409);
  return db.$transaction(async tx=>{const s=await resident(tx,payerId,planId);await tx.$queryRaw`SELECT "id" FROM "RecurringSubscription" WHERE "id"=${subscriptionId} FOR UPDATE`;const sub=await tx.recurringSubscription.findUniqueOrThrow({where:{id:subscriptionId}});
-  if(sub.membershipId!==s.membership.id||sub.unitId!==s.membership.unitId||s.payer[customerField()]!==setup.customer||sub.termsToken!==consentToken(s.plan.termsToken,payerId,sub.membershipId,sub.unitId,sub.startDate,sub.monthlyCapCents))throw new HoaWorkflowError("Recurring card ownership or terms changed.",409);
+  if(sub.membershipId!==s.membership.id||sub.unitId!==s.membership.unitId||s.payer[customerField()]!==setup.customer||sub.termsToken!==subscriptionConsentToken(s.plan.termsToken,sub))throw new HoaWorkflowError("Recurring card ownership or terms changed.",409);
   if(sub.status==="active"&&sub.setupIntentId===setupIntentId)return subscriptionView(sub);if(sub.status!=="pending")throw new HoaWorkflowError("This enrollment cannot be activated.",409);
   const result=await tx.recurringSubscription.update({where:{id:subscriptionId},data:{status:"active",customerId:setup.customer as string,paymentMethodId:card.id,setupIntentId,cardVerifiedAt:new Date()}});await audit(tx,payerId,s.plan.communityId,planId,"recurring_enrolled",{subscriptionId});return subscriptionView(result);
  });
@@ -114,6 +126,14 @@ export async function confirmRecurringSubscription(payerId:string,planId:string,
 export async function requestRecurringStop(payerId:string,subscriptionId:string,kind:"pause"|"cancel"){
  enabled();if(!["pause","cancel"].includes(kind))throw new HoaWorkflowError("Invalid subscription action.",400);
  return db.$transaction(async tx=>{const found=await tx.recurringSubscription.findUnique({where:{id:subscriptionId}});if(!found||found.payerUserId!==payerId)throw new HoaWorkflowError("Subscription not found.",404);const plan=await lockPlan(tx,found.planId);await tx.$queryRaw`SELECT "id" FROM "RecurringSubscription" WHERE "id"=${subscriptionId} FOR UPDATE`;const sub=await tx.recurringSubscription.findUniqueOrThrow({where:{id:subscriptionId}});
+  if(plan.pricingSource==="rate_card"){
+   if(kind!=="cancel")throw new HoaWorkflowError("This service cannot be paused. You can cancel any time and join again later.",409);
+   if(sub.status==="cancelled")return subscriptionView(sub);
+   // Leaving the service stops billing and visits at once, in the database.
+   await tx.serviceTemplateEnrollment.update({where:{id:sub.enrollmentId!},data:{status:"cancelled",cancelledAt:new Date()}});
+   await audit(tx,payerId,plan.communityId,plan.id,"recurring_cancelled_at_once",{subscriptionId});
+   return subscriptionView(await tx.recurringSubscription.findUniqueOrThrow({where:{id:subscriptionId}}));
+  }
   // The original payer retains cancellation rights after moving out; never substitute the new occupant.
   if(sub.stopKind){if(sub.stopKind!==kind)throw new HoaWorkflowError("A notice is already recorded.",409);return subscriptionView(sub);}
   if(sub.status!=="active")throw new HoaWorkflowError("Only an active subscription can give notice.",409);
@@ -124,19 +144,35 @@ export async function requestRecurringStop(payerId:string,subscriptionId:string,
 async function cancelFuture(tx:Tx,subscriptionId:string,date:string){const visits=await tx.serviceVisit.findMany({where:{recurringSubscriptionId:subscriptionId,occurrence:{recurringLocalDate:{gte:date}},status:{notIn:["completed","cancelled","skipped","blocked"]}},select:{id:true}});if(visits.length)await tx.serviceVisit.updateMany({where:{id:{in:visits.map(v=>v.id)}},data:{status:"cancelled",statusChangedAt:new Date()}});}
 export async function endRecurringPlan(providerId:string,planId:string){enabled();return db.$transaction(async tx=>{const plan=await lockPlan(tx,planId);if(plan.providerUserId!==providerId)throw new HoaWorkflowError("Only the awarded provider can end this plan.",403);if(plan.endEffectiveDate)return{id:plan.id};if(plan.status!=="active")throw new HoaWorkflowError("This plan is not active.",409);
  const endEffectiveDate=recurringNoticeDate(plan.timezone);const updated=await tx.recurringPlan.update({where:{id:planId},data:{status:"ending",endRequestedAt:new Date(),endEffectiveDate}});for(const sub of await tx.recurringSubscription.findMany({where:{planId,status:"active"}}))await cancelFuture(tx,sub.id,endEffectiveDate);await audit(tx,providerId,plan.communityId,planId,"recurring_provider_end_notice",{effectiveDate:endEffectiveDate});return{id:updated.id};});}
-export async function generateRecurringMonth(planId:string,month:string){enabled();return db.$transaction(async tx=>{const plan=await lockPlan(tx,planId);if(!["active","ending"].includes(plan.status)||!plan.acceptedAt)return{created:0};const bounds=recurringMonthBounds(month,plan.timezone);const today=zonedDateKey(new Date(),plan.timezone);if(bounds.next<=today)throw new HoaWorkflowError("Cannot generate a past service month.",409);
- const subscriptions=await tx.recurringSubscription.findMany({where:{planId,status:"active"}});const last=await tx.serviceOccurrence.findFirst({where:{agreementId:plan.agreementId},orderBy:{sequence:"desc"}});let sequence=last?.sequence??0,created=0;
+export async function generateRecurringMonth(planId:string,month:string){enabled();const notices:MonthPriceNotice[]=[];const generated=await db.$transaction(async tx=>{const plan=await lockPlan(tx,planId);if(!["active","ending"].includes(plan.status)||!plan.acceptedAt)return{created:0};const bounds=recurringMonthBounds(month,plan.timezone);const today=zonedDateKey(new Date(),plan.timezone);if(bounds.next<=today)throw new HoaWorkflowError("Cannot generate a past service month.",409);
+ const terms=plan.pricingSource==="rate_card"?await rateCardTerms(tx,plan.agreementId):null;const counted=terms?await countedMonth(tx,plan,terms,month):null;if(terms&&!counted)return{created:0};notices.push(...counted?.notices??[]);
+ const subscriptions=await tx.recurringSubscription.findMany({where:{planId,status:"active"}});
+ // Each home of a rate-card plan has its own price and its own visit dates.
+ const homeCents=new Map<string,Map<string,number>>();
+ if(terms&&counted){const enrollments=await tx.serviceTemplateEnrollment.findMany({where:{id:{in:subscriptions.map(sub=>sub.enrollmentId!)}},select:{id:true,answers:true}});
+  for(const sub of subscriptions){const answers=enrollments.find(row=>row.id===sub.enrollmentId)?.answers as Record<string,string>|undefined;if(!answers)throw new HoaWorkflowError("A home's sign-up needs review.",409);homeCents.set(sub.id,new Map(homeMonthVisits(plan,terms,month,counted.row.pricedHomes,sub.startDate,answers).map(day=>[day.localDate,day.allocatedCents])));}
+ }
+ const last=await tx.serviceOccurrence.findFirst({where:{agreementId:plan.agreementId},orderBy:{sequence:"desc"}});let sequence=last?.sequence??0,created=0;
  for(const date of recurringMonthSchedule(plan,month)){
   if(date.localDate<plan.anchorDate||date.localDate<today||(plan.endEffectiveDate&&date.localDate>=plan.endEffectiveDate))continue;
-  const eligible=subscriptions.filter(sub=>sub.startDate<=date.localDate&&(!sub.stopEffectiveDate||date.localDate<sub.stopEffectiveDate));if(!eligible.length)continue;
+  const eligible=subscriptions.filter(sub=>(!terms||homeCents.get(sub.id)!.has(date.localDate))&&sub.startDate<=date.localDate&&(!sub.stopEffectiveDate||date.localDate<sub.stopEffectiveDate));if(!eligible.length)continue;
   let occurrence=await tx.serviceOccurrence.findUnique({where:{recurringPlanId_recurringLocalDate:{recurringPlanId:planId,recurringLocalDate:date.localDate}}});
   if(occurrence&&["completed","cancelled"].includes(occurrence.status))continue;
   if(!occurrence)occurrence=await tx.serviceOccurrence.create({data:{agreementId:plan.agreementId,sequence:++sequence,serviceDate:date.serviceDate,recurringPlanId:planId,recurringLocalDate:date.localDate}});
   for(const sub of eligible){const old=await tx.serviceVisit.findFirst({where:{occurrenceId:occurrence.id,unitId:sub.unitId,recurringSubscriptionId:sub.id}});if(old){if(old.recurringSubscriptionId!==sub.id)throw new HoaWorkflowError("This unit already has another enrollment for that service day.",409);continue;}
-   await tx.serviceVisit.create({data:{occurrenceId:occurrence.id,unitId:sub.unitId,billingPayerUserId:sub.payerUserId,allocatedVisitCents:date.allocatedCents,requiresAfterPhoto:plan.requiresAfterPhoto,recurringSubscriptionId:sub.id,recurringMonth:month}});created++;
+   await tx.serviceVisit.create({data:{occurrenceId:occurrence.id,unitId:sub.unitId,billingPayerUserId:sub.payerUserId,allocatedVisitCents:terms?homeCents.get(sub.id)!.get(date.localDate)!:date.allocatedCents,requiresAfterPhoto:plan.requiresAfterPhoto,recurringSubscriptionId:sub.id,recurringMonth:month}});created++;
   }
  }
- await tx.recurringPlan.update({where:{id:planId},data:{lastGeneratedMonth:month}});return{created};},{timeout:30000});}
+ await tx.recurringPlan.update({where:{id:planId},data:{lastGeneratedMonth:month}});return{created};},{timeout:30000});if(notices.length)await notifyPriceRises(planId,notices);return generated;}
+/** Seven days' notice of a higher price, because fewer homes are signed up. */
+async function notifyPriceRises(planId:string,notices:MonthPriceNotice[]){
+ const {enqueueNotifications}=await import("@/lib/server/notifications");
+ const payers=await db.user.findMany({where:{id:{in:notices.map(n=>n.payerUserId)}},select:{id:true,email:true}});
+ const usd=(cents:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(cents/100);
+ await enqueueNotifications(notices.flatMap(n=>{const payer=payers.find(p=>p.id===n.payerUserId);if(!payer)return[];
+  const month=new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(`${n.month}-01T00:00:00Z`));
+  return[{userId:payer.id,email:payer.email,kind:"account" as const,emailPolicy:"required" as const,title:`Your price for ${month}`,body:`Fewer homes are signed up, so your price changes from ${usd(n.beforeCents)} to ${usd(n.afterCents)} ${n.unit} for ${month}, including Bundleen’s fee. You can leave the service any time.`,linkPath:"/app/homeowner/community",dedupeKey:`rate-card-price:${planId}:${n.month}:${payer.id}`}];}));
+}
 export async function sealRecurringMonth(planId:string,subscriptionId:string,month:string){enabled();return db.$transaction(async tx=>{const plan=await lockPlan(tx,planId);if(plan.billingMode!=="monthly")throw new HoaWorkflowError("This plan uses per-visit billing.",409);const bounds=recurringMonthBounds(month,plan.timezone);if(bounds.endInstant>new Date())throw new HoaWorkflowError("The HOA local service month has not ended.",409);const sub=await tx.recurringSubscription.findUnique({where:{id:subscriptionId}});if(!sub||sub.planId!==planId)throw new HoaWorkflowError("Subscription not found.",404);
  const id=`recurring_${hash([planId,subscriptionId,sub.unitId,month])}`;const old=await tx.recurringMonthlyBill.findUnique({where:{id}});if(old)return old;
  const visits=await tx.serviceVisit.findMany({where:{recurringSubscriptionId:subscriptionId,recurringMonth:month,redoOfVisitId:null},orderBy:{id:"asc"}});
@@ -153,11 +189,12 @@ export async function getRecurringPlanView(actor:string,planId:string){enabled()
  if(!isManager&&!provider&&!own.length&&!await tx.communityMembership.findFirst({where:{communityId:plan.communityId,userId:actor,status:"active"}}))throw new HoaWorkflowError("Plan not found.",404);
  const membership=await tx.communityMembership.findFirst({where:{communityId:plan.communityId,userId:actor,status:"active"}});
  const subscriptions=isManager?await tx.recurringSubscription.findMany({where:{planId},orderBy:{createdAt:"desc"}}):own;
- return{id:plan.id,agreementId:plan.agreementId,communityId:plan.communityId,scope:plan.scope,monthlyPriceCents:plan.monthlyPriceCents,currency:plan.currency,billingMode:plan.billingMode,timezone:plan.timezone,cadenceDays:plan.cadenceDays,anchorDate:plan.anchorDate,status:plan.status,endEffectiveDate:plan.endEffectiveDate,noticeDays:30,termsToken:provider&&plan.status==="proposed"?plan.termsToken:null,activeSubscribers:await tx.recurringSubscription.count({where:{planId,status:"active"}}),subscriptions:subscriptions.map(s=>subscriptionView(s,s.payerUserId===actor)),canEnroll:user.role==="homeowner"&&Boolean(membership?.unitId)&&plan.status==="active"&&!await tx.recurringSubscription.findFirst({where:{planId,unitId:membership?.unitId??"",status:{in:["pending","active"]}}}),canManage:isManager,canViewPaymentHistory:provider||own.length>0,canProviderAccept:provider&&plan.status==="proposed",canProviderEnd:provider&&plan.status==="active"};});}
+ return{id:plan.id,agreementId:plan.agreementId,communityId:plan.communityId,scope:plan.scope,pricingSource:plan.pricingSource,monthlyPriceCents:plan.monthlyPriceCents,currency:plan.currency,billingMode:plan.billingMode,timezone:plan.timezone,cadenceDays:plan.cadenceDays,anchorDate:plan.anchorDate,status:plan.status,endEffectiveDate:plan.endEffectiveDate,noticeDays:30,termsToken:provider&&plan.status==="proposed"?plan.termsToken:null,activeSubscribers:await tx.recurringSubscription.count({where:{planId,status:"active"}}),subscriptions:subscriptions.map(s=>subscriptionView(s,s.payerUserId===actor)),canEnroll:plan.pricingSource==="fixed"&&user.role==="homeowner"&&Boolean(membership?.unitId)&&plan.status==="active"&&!await tx.recurringSubscription.findFirst({where:{planId,unitId:membership?.unitId??"",status:{in:["pending","active"]}}}),canManage:isManager,canViewPaymentHistory:provider||own.length>0,canProviderAccept:provider&&plan.status==="proposed",canProviderEnd:provider&&plan.status==="active"};});}
 export async function runRecurringPlanLifecycle(){if(process.env.RECURRING_PLANS!=="1")return{processed:0,generated:0,failed:0};const plans=await db.recurringPlan.findMany({where:{stripeMode:stripeMode(),status:{in:["active","ending"]}},orderBy:{updatedAt:"asc"},take:25});let processed=0,generated=0,failed=0;
  for(const row of plans){try{
   const plan=await db.$transaction(async tx=>{const p=await lockPlan(tx,row.id);const today=zonedDateKey(new Date(),p.timezone);for(const sub of await tx.recurringSubscription.findMany({where:{planId:p.id,status:"active",stopEffectiveDate:{lte:today}}}))await tx.recurringSubscription.update({where:{id:sub.id},data:{status:sub.stopKind==="pause"?"paused":"cancelled",stoppedAt:new Date()}});
-   if(p.status==="ending"&&p.endEffectiveDate&&p.endEffectiveDate<=today){const ended=await tx.recurringPlan.update({where:{id:p.id},data:{status:"ended",endedAt:new Date()}});await tx.recurringSubscription.updateMany({where:{planId:p.id,status:"active"},data:{status:"cancelled",stoppedAt:new Date()}});return ended;}return p;});
+   if(p.status==="ending"&&p.endEffectiveDate&&p.endEffectiveDate<=today){const ended=await tx.recurringPlan.update({where:{id:p.id},data:{status:"ended",endedAt:new Date()}});await tx.recurringSubscription.updateMany({where:{planId:p.id,status:"active"},data:{status:"cancelled",stoppedAt:new Date()}});
+    if(p.pricingSource==="rate_card")await tx.serviceTemplateEnrollment.updateMany({where:{agreementId:p.agreementId,status:"active"},data:{status:"cancelled",cancelledAt:new Date()}});return ended;}return p;});
   if(["active","ending"].includes(plan.status)){const month=zonedDateKey(new Date(),plan.timezone).slice(0,7);const next=recurringMonthBounds(month,plan.timezone).next.slice(0,7);generated+=(await generateRecurringMonth(plan.id,month)).created;generated+=(await generateRecurringMonth(plan.id,next)).created;
    const year=Number(month.slice(0,4));const today=zonedDateKey(new Date(),plan.timezone);if(year>Number(plan.anchorDate.slice(0,4))&&today.slice(5)>=plan.anchorDate.slice(5)&&(plan.lastReminderYear??0)<year){const {enqueueNotifications}=await import("@/lib/server/notifications");const managers=await db.communityStaffAssignment.findMany({where:{communityId:plan.communityId,role:"hoa_manager",status:"active"},include:{user:true}});
     await enqueueNotifications(managers.map(m=>({userId:m.userId,email:m.user.email,kind:"reminder" as const,title:"Review your recurring service price",body:"This recurring service has reached its annual review. Compare providers and create a new community request to re-bid; existing service remains under its current notice terms.",linkPath:"/app/hoa/dashboard",dedupeKey:`recurring-rebid:${plan.id}:${year}:${m.userId}`})));

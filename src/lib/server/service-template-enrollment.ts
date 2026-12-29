@@ -4,8 +4,8 @@ import "server-only";
  *
  * A resident answers the service's price questions (pool size, spa) and sees
  * the all-in price for the current group size: the provider's rate card plus
- * Bundleen's fee (#137). Joining and cancelling charge nothing; monthly billing
- * is part 3. The database re-checks every join (ServiceTemplateEnrollment guard).
+ * Bundleen's fee (#137). Joining and cancelling charge nothing. Monthly billing
+ * (part 3, rate-card-billing.ts) needs a separate consent and a saved card. The database re-checks every join (ServiceTemplateEnrollment guard).
  */
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
@@ -16,6 +16,7 @@ import { requestTemplate } from "@/lib/server/service-template-requests";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 import { answerPrices, baselineAnswers, residentQuote, residentTierQuotes, type AnswerPrice, type ResidentQuote, type TierQuote } from "@/lib/service-templates/resident-quote";
 import type { FeeConfig } from "@/lib/resident-price";
+import { assertPlanTakesHomes, enrollmentBilling, rateCardBillingEnabled, type EnrollmentBillingView } from "@/lib/server/rate-card-billing";
 import type { RateCard, ServiceTemplate } from "@/lib/service-templates/schema";
 
 export type ServiceEnrollmentView = {
@@ -42,9 +43,11 @@ export type ServiceEnrollmentView = {
   answerPrices: Record<string, Record<string, AnswerPrice>>;
   /** Each question's base answer, so a half-answered form can still be priced. */
   baseAnswers: Record<string, string>;
+  /** Monthly billing for a joined home. Null while billing is off or the home has not joined. */
+  billing: EnrollmentBillingView | null;
 };
 
-type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment" | "communityUnitHomeDetail">;
+type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment" | "communityUnitHomeDetail" | "recurringPlan" | "recurringSubscription" | "recurringPlanMonth">;
 
 function feeConfig() {
   try {
@@ -118,7 +121,7 @@ function savedHomeDetailsFor(template: ServiceTemplate, details: Array<{ detailK
   return saved;
 }
 
-function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown, currentFees?: FeeConfig): ServiceEnrollmentView {
+function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown, currentFees?: FeeConfig): Omit<ServiceEnrollmentView, "billing"> {
   const { template, rateCard, homesJoined, mine } = loaded;
   // A joined home is priced with the fee settings its sign-up recorded, as its bills will be (#118).
   const fees: FeeConfig = mine && mine.feeBps != null && mine.feeMinCents != null
@@ -148,9 +151,13 @@ function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown, 
   };
 }
 
+async function withBilling(client: Client, loaded: Awaited<ReturnType<typeof load>>, answers?: unknown): Promise<ServiceEnrollmentView> {
+  return { ...view(loaded, answers), billing: await enrollmentBilling(client, loaded.agreement.id, loaded.template, loaded.rateCard, loaded.mine, loaded.userId) };
+}
+
 /** The resident's view, optionally priced for answers they are trying out. */
 export async function getServiceEnrollment(userId: string, requestId: string, answers?: unknown) {
-  return view(await load(db, userId, requestId), answers);
+  return withBilling(db, await load(db, userId, requestId), answers);
 }
 
 /**
@@ -165,6 +172,7 @@ export async function joinServiceEnrollment(userId: string, requestId: string, i
     await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "requestId" = ${requestId} FOR UPDATE`;
     const loaded = await load(tx, userId, requestId);
     if (loaded.mine) throw new HoaWorkflowError("Your home has already joined this service.", 409);
+    if (rateCardBillingEnabled()) await assertPlanTakesHomes(tx, loaded.agreement.id);
     // One fee setting for the price shown and the price recorded (#118).
     const fees = feeConfig();
     const priced = view(loaded, input.answers, fees);
@@ -189,11 +197,15 @@ export async function joinServiceEnrollment(userId: string, requestId: string, i
         VALUES (${unitId}, ${detailKey}, ${answers[detailKey]}, ${userId}, CURRENT_TIMESTAMP)
         ON CONFLICT ("unitId", "detailKey") DO UPDATE SET "answerKey" = EXCLUDED."answerKey", "updatedByUserId" = EXCLUDED."updatedByUserId", "updatedAt" = CURRENT_TIMESTAMP`;
     }
-    return view(await load(tx, userId, requestId));
+    return withBilling(tx, await load(tx, userId, requestId));
   });
 }
 
-/** Cancel any time (owner decision). Nothing is charged by joining or cancelling. */
+/**
+ * Cancel any time, at once (owner decision). Nothing is charged by cancelling.
+ * The database stops monthly billing and cancels visits from today on, except
+ * one already started; completed visits are still billed at month end.
+ */
 export async function cancelServiceEnrollment(userId: string, requestId: string) {
   await authorize(db, userId, requestId);
   return db.$transaction(async (tx) => {
@@ -202,6 +214,6 @@ export async function cancelServiceEnrollment(userId: string, requestId: string)
     if (!loaded.mine) throw new HoaWorkflowError("Your home has not joined this service.", 409);
     if (loaded.mine.payerUserId !== userId) throw new HoaWorkflowError("Only the resident who joined can cancel.", 403);
     await tx.serviceTemplateEnrollment.update({ where: { id: loaded.mine.id }, data: { status: "cancelled", cancelledAt: new Date() } });
-    return view(await load(tx, userId, requestId));
+    return withBilling(tx, await load(tx, userId, requestId));
   });
 }

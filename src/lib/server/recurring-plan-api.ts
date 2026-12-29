@@ -4,6 +4,7 @@ import {authorizeRequest} from "@/lib/server/auth";
 import {guardHoaMutation,guardFailureResponse} from "@/lib/server/auth-guard";
 import {readHoaBody,hoaErrorResponse} from "@/lib/server/hoa-api";
 import {HoaWorkflowError} from "@/lib/server/hoa";
+import {setFirstServiceDate} from "@/lib/server/rate-card-billing";
 import {listRecurringPlans,getRecurringPlanView,getRecurringOffer,proposeRecurringPlan,acceptRecurringPlan,startRecurringSubscription,confirmRecurringSubscription,abandonRecurringEnrollment,requestRecurringStop,endRecurringPlan} from "@/lib/server/recurring-plans";
 const id=z.string().min(1).max(128),date=z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const action=z.discriminatedUnion("action",[
@@ -16,6 +17,7 @@ const action=z.discriminatedUnion("action",[
  z.strictObject({action:z.literal("end")}),
 ]);
 const proposal=z.strictObject({id:z.string().uuid(),agreementId:id,monthlyPriceCents:z.number().int().min(50).max(10000000),billingMode:z.enum(["monthly","per_visit"]),anchorDate:date,cadenceDays:z.number().int().min(1).max(31)});
+const firstDate=z.strictObject({agreementId:id,date});
 const privateResponse=(r:Response)=>{r.headers.set("Cache-Control","private, no-store");r.headers.set("X-Content-Type-Options","nosniff");return r;};
 const failure=(e:unknown)=>privateResponse(hoaErrorResponse("Recurring plans",e instanceof HoaWorkflowError?e:new HoaWorkflowError("Recurring service is temporarily unavailable. Refresh before retrying.",503)));
 async function gate(write:boolean){const g=await authorizeRequest(["homeowner","hoa_staff","provider","admin"]);if(!g.ok)return g;if(write){const limited=await guardHoaMutation(g.user.id);if(limited)return{ok:false as const,response:guardFailureResponse(limited)};}return g;}
@@ -36,4 +38,6 @@ export async function mutateRecurringPlan(request:Request,context:Context){const
  }catch(e){return failure(e);}}
 export async function createRecurringPlan(request:Request){const g=await gate(true);if(!g.ok)return privateResponse(g.response);const body=await readHoaBody(request);if(!body.ok)return privateResponse(body.response);const parsed=proposal.safeParse(body.value);if(!parsed.success)return privateResponse(Response.json({error:"Review the recurring plan price, dates and billing mode."},{status:400}));try{const p=await proposeRecurringPlan(g.user.id,parsed.data);return privateResponse(Response.json(await getRecurringPlanView(g.user.id,p.id)));}catch(e){return failure(e);}}
 
+/** The awarded provider sets the first service date of a rate-card service (#122). */
+export async function createFirstServiceDate(request:Request){const g=await gate(true);if(!g.ok)return privateResponse(g.response);const body=await readHoaBody(request);if(!body.ok)return privateResponse(body.response);const parsed=firstDate.safeParse(body.value);if(!parsed.success)return privateResponse(Response.json({error:"Choose the first service date."},{status:400}));try{return privateResponse(Response.json(await setFirstServiceDate(g.user.id,parsed.data.agreementId,parsed.data.date)));}catch(e){return failure(e);}}
 export async function listRecurringPlanViews(request:Request){const g=await gate(false);if(!g.ok)return privateResponse(g.response);const query=z.strictObject({communityId:id.optional()}).safeParse(Object.fromEntries(new URL(request.url).searchParams));if(!query.success)return privateResponse(Response.json({error:"Review the community filter."},{status:400}));try{return privateResponse(Response.json(await listRecurringPlans(g.user.id,query.data.communityId)));}catch(e){return failure(e);}}

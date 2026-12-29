@@ -92,6 +92,24 @@ Residents join **after** a provider is picked, answer the service's price questi
 - **Preflight:** `scripts/preflight.sh` flags `TRUNCATE` in added migration lines; here it matches `BEFORE TRUNCATE` on the guard trigger, which blocks truncation rather than doing it. The same pattern is in earlier migrations.
 - **Open for part 3:** enrollments stay active when a request completes or is cancelled (residents see "This service has ended."); billing must close them when the agreement or request ends before it reads them. Cancel any time replaces the 30-day notice in #56's recurring rules, which needs Lance's sign-off; monthly charges, saved cards, and turning enrollments into visits.
 
+## Part 3: monthly billing (switched off)
+
+Standard services bill through the recurring billing already built for #56, using the provider's rate card instead of one fixed price. Everything here needs `RECURRING_PLANS=1`, which stays off, and which the release check refuses in Stripe live mode. No flag changes in this PR.
+
+**Owner decisions:** cancelling takes effect at once; pool care and gardening use the existing monthly billing; a price change applies from the next month.
+
+- **First service date:** the awarded provider sets it at `/app/recurring-plans`, at least 14 days ahead, once. Its weekday is the weekly route day. The rate card is already accepted, so there is no second approval. Managers no longer see the fixed-price proposal on a rate-card agreement, and the server refuses it.
+- **Card:** a resident who joined then sees the month's price, accepts a monthly maximum and saves a card. Nothing is charged at that point. The consent token covers the home, start date, maximum and fee rule.
+- **Group size:** homes **with a saved card** are counted once per month, 7 days before the month (7 days before the first visit in the first month). A home that joined without a card does not count, so a provider is never paid a large-group price for fewer billed homes. The counted price holds all month, for homes that start mid-month too.
+- **Price rises:** residents get a notice 7 days ahead. If a month is counted late, its price cannot rise. No price goes above the 3–5 home price.
+- **Visits:** pool care splits the month's price over its route days, so a five-visit month costs the same. Per-visit services (gardening, pest control) charge the per-visit price on the route days of the frequency each home chose. A monthly home keeps its week of the month; a start in a fifth week moves to the fourth.
+- **Cancel:** leaving the service, or a membership ending, stops billing in the database: visits from that day on are cancelled, except one the provider has started. Completed visits are billed at month end. There is no pause; a home can join again.
+- **Provider ends the service:** still 30 days' notice. No new homes join meanwhile, and enrollments close on the last day.
+- **Database** (`20261229000000_rate_card_monthly_billing`): `RecurringPlan.pricingSource`, `RecurringSubscription.enrollmentId`, the insert-only `RecurringPlanMonth`, and rate-card branches in the plan, subscription and visit guards. The guards recompute the group size, price and maximum themselves. Fixed-price plans keep their rules.
+- **Tests:** `tests/postgres/rate-card-billing.postgres.ts` runs months of billing on a disposable database with a moved clock, up to the prepared charge. Stripe is replaced in that test, so a real Stripe test-mode run is still needed before anyone turns this on.
+
+**Not built here:** paying a provider when a resident does not pay; pausing visits after a failed payment (#140).
+
 ## Not in this PR
 
 - **Board review:** rate-card bids are kept out of board rounds for now, so an HOA with a board approval policy cannot award a template service until the board screen shows rate cards (UI follow-up). When they are added, a board approves a bid version and that version's card is frozen, so the approval covers exactly that card.

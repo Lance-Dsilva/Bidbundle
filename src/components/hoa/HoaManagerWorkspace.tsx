@@ -638,7 +638,7 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
                   </div>
                   <Badge tone={agreement.status === "active" ? "green" : "gray"}>{agreement.status}</Badge>
                 </div>
-                {recurringPlansEnabled && agreement.status !== "cancelled" && community.requests.find(r => r.id === agreement.requestId)?.kind === "optional_group" && <RecurringPlanProposal agreementId={agreement.id} />}
+                {recurringPlansEnabled && agreement.status !== "cancelled" && agreement.pricingBasis !== "rate_card" && community.requests.find(r => r.id === agreement.requestId)?.kind === "optional_group" && <RecurringPlanProposal agreementId={agreement.id} />}
                 <OccurrenceList
                   occurrences={community.occurrencesByAgreement[agreement.id] ?? []}
                   canClose
