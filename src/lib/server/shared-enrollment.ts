@@ -10,7 +10,8 @@ import { publicSharingEnabled, validShareToken, PUBLIC_REQUEST_STATUSES } from "
 import { CATEGORY_LABELS, normalizeServiceCategory } from "@/lib/service-categories";
 import { getEnrollmentBillingOffer, startEnrollmentBilling, confirmEnrollmentBilling } from "@/lib/server/enrollment-billing";
 
-import { validReferralCode, referralCreditsEnabled, attributeNeighborReferral } from "@/lib/server/referral-credits";
+import { validReferralCode, attributeNeighborReferral } from "@/lib/server/referral-credits";
+import { recordInviteJoin } from "@/lib/server/neighbor-invite-joins";
 
 export type SharedEnrollmentAddress = { addressLine1: string; locality: string; region: string; postalCode: string; unitLabel?: string };
 export type SharedEnrollmentState = { stage: "address" | "card" | "joined" | "review" | "closed"; requestPath: string; service: string; expiresAt: string; ownAddress?: SharedEnrollmentAddress; residency?: HomeResidency; message?: string };
@@ -68,7 +69,7 @@ export async function createSharedEnrollmentFlow(communityToken: string, request
   return db.$transaction(async tx => {
     await tx.$queryRaw`SELECT "id" FROM "HoaServiceRequest" WHERE "id"=${share.requestId} FOR UPDATE`;
     const token = randomBytes(24).toString("base64url"), createdAt = new Date(), expiresAt = new Date(createdAt.getTime() + 2 * 60 * 60 * 1000);
-    const referral=referralCreditsEnabled()&&referralCode&&validReferralCode(referralCode)?await tx.neighborReferralLink.findUnique({where:{code:referralCode}}):null;
+    const referral=referralCode&&validReferralCode(referralCode)?await tx.neighborReferralLink.findUnique({where:{code:referralCode}}):null;
     await tx.sharedEnrollmentFlow.create({ data: { token, referralCode:referral?.requestId===share.requestId?referral.code:null, requestId: share.requestId, communityTokenHash: hash(communityToken), requestTokenHash: hash(requestToken), consentId: randomUUID(), createdAt, expiresAt } });
     const c = await context(tx, token);
     return { token, path: `${c.path}/join`, expiresAt };
@@ -136,7 +137,7 @@ export async function startSharedEnrollmentBilling(userId: string, token: string
 }
 export async function confirmSharedEnrollmentBilling(userId: string, token: string, setupIntentId: string) {
   const c = await db.$transaction(tx => authorized(tx, userId, token));
-  await confirmEnrollmentBilling(userId, c.request.id, c.flow.consentId, setupIntentId, async tx => { const current = await authorized(tx, userId, token); if (current.flow.consentId !== c.flow.consentId) throw new HoaWorkflowError("Card enrollment was restarted. Review the current card step.", 409); }, async tx=>{await attributeNeighborReferral(tx,userId,c.request.id,c.flow.referralCode);});
+  await confirmEnrollmentBilling(userId, c.request.id, c.flow.consentId, setupIntentId, async tx => { const current = await authorized(tx, userId, token); if (current.flow.consentId !== c.flow.consentId) throw new HoaWorkflowError("Card enrollment was restarted. Review the current card step.", 409); }, async tx=>{await recordInviteJoin(tx,{code:c.flow.referralCode,userId,requestId:c.request.id,unitId:c.flow.confirmedUnitId!});await attributeNeighborReferral(tx,userId,c.request.id,c.flow.referralCode);});
   return { joined: true, path: `${c.path}/join` };
 }
 

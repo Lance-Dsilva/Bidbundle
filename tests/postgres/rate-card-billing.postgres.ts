@@ -49,6 +49,8 @@ vi.mock("@/lib/server/notifications", async (original) => ({ ...await original<o
 
 import { moveOutOfHome, setHomeResidency } from "@/lib/server/home-residency";
 import { getResidentHoaHub } from "@/lib/server/hoa-market";
+import { createNeighborInvite, getInviteStatus } from "@/lib/server/neighbor-invites";
+import { getPublicRequest, setRequestSharing } from "@/lib/server/public-request-sharing";
 import { sweepMinimumHomes } from "@/lib/server/minimum-homes";
 import { setServicePause } from "@/lib/server/service-pause";
 import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus } from "@/lib/server/hoa-market";
@@ -134,10 +136,10 @@ async function award(homes: number, serviceKey: string, rateCard: unknown, sched
 }
 type Fixture = Awaited<ReturnType<typeof award>>;
 
-async function join(f: Fixture, index: number, answers: Record<string, string> = plain) {
+async function join(f: Fixture, index: number, answers: Record<string, string> = plain, inviteCode?: string) {
   await setHomeResidency(f.residents[index], f.communityId, { residency: "own" });
   const { quote } = await getServiceEnrollment(f.residents[index], f.requestId, answers);
-  return joinServiceEnrollment(f.residents[index], f.requestId, { answers, expectedTotalCents: quote.totalCents });
+  return joinServiceEnrollment(f.residents[index], f.requestId, { answers, expectedTotalCents: quote.totalCents }, inviteCode);
 }
 async function saveCard(f: Fixture, index: number) {
   const user = f.residents[index];
@@ -983,4 +985,44 @@ it("tells residents first, and the provider after 30 days, that a service is bel
   expect(await db.recurringPlan.findUniqueOrThrow({ where: { id: planId } })).toMatchObject({ status: "ending" });
   await on(addDaysToDateKey(again, 31));
   expect(await told(f.provider)).toHaveLength(1);
+});
+
+it("counts the homes that joined from a resident's invite link (#120)", async () => {
+  const f = await award(5, "pool_care", POOL, "pool_care");
+  vi.stubEnv("PUBLIC_REQUEST_SHARING", "1");
+  vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", "1");
+  const [inviter, neighbor, another] = f.residents;
+  await db.communityUnit.updateMany({ where: { communityId: f.communityId }, data: { occupancyStatus: "occupied" } });
+  try {
+    await join(f, 0);
+    // The link opens the public page, so there is none until the manager shares it.
+    expect(await getInviteStatus(inviter, f.requestId)).toEqual({ available: false, joinedFromLink: 0 });
+    await setRequestSharing(f.manager, f.requestId, "enable");
+    expect(await getInviteStatus(inviter, f.requestId)).toEqual({ available: true, joinedFromLink: 0 });
+    // Only a resident who joined can invite.
+    await expect(createNeighborInvite(neighbor, f.requestId)).rejects.toMatchObject({ status: 409 });
+
+    const invite = await createNeighborInvite(inviter, f.requestId);
+    expect(invite.message).toContain("If 5 more homes in our community join");
+    expect(invite.message).toContain("from $187 to $170.50 per month");
+    expect((await createNeighborInvite(inviter, f.requestId)).url).toBe(invite.url);
+
+    // The neighbor opens the link and sees the price before signing in.
+    const link = new URL(invite.url);
+    const [, , communityToken, , requestToken] = link.pathname.split("/");
+    expect((await getPublicRequest(communityToken, requestToken))?.standardPrice).toMatchObject({ fromCents: 18_700, homesJoined: 1, homesToNextTier: 5, nextTierCents: 17_050 });
+
+    const code = link.searchParams.get("ref")!;
+    await join(f, 1, plain, code);
+    expect(await getInviteStatus(inviter, f.requestId)).toEqual({ available: true, joinedFromLink: 1 });
+    // Leaving and joining again is still one home; joining without the link counts nothing.
+    await cancelServiceEnrollment(neighbor, f.requestId);
+    await join(f, 1, plain, code);
+    await join(f, 2);
+    expect((await getInviteStatus(inviter, f.requestId)).joinedFromLink).toBe(1);
+    expect((await getInviteStatus(another, f.requestId)).joinedFromLink).toBe(0);
+
+    await setRequestSharing(f.manager, f.requestId, "disable");
+    expect(await getInviteStatus(inviter, f.requestId)).toEqual({ available: false, joinedFromLink: 1 });
+  } finally { vi.unstubAllEnvs(); }
 });
