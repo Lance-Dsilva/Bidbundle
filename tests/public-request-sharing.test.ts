@@ -50,3 +50,23 @@ it("does not grant enrollment to an unmatched account", async () => {
   mocks.share.findFirst.mockResolvedValue(null);
   expect(await resolveSharedEnrollment("outsider",ct,rt)).toBeNull();
 });
+
+describe("one resident price on both shared pages (#49)", () => {
+  const row = (changes = {}) => ({ id: "r1", category: "lawn", status: "collecting_interest", minHomes: 1, totalOccurrences: 1, enrollmentClosesAt: null, _count: { participations: 2 },
+    priceCommitment: { acceptedAt: new Date(), guaranteedPerHomeCents: 7000, tiers: [{ minHomes: 1, perHomeCents: 7000 }, { minHomes: 5, perHomeCents: 6000 }] }, ...changes });
+  it("adds Bundleen's fee to every price a visitor sees on the request page", async () => {
+    mocks.share.findFirst.mockResolvedValue({ request: row() });
+    expect(await getPublicRequest(ct, rt)).toMatchObject({ priceIncludesFee: true, priceLadder: { guaranteedPerHomeCents: 7700, tiers: [{ minHomes: 1, perHomeCents: 7700 }, { minHomes: 5, perHomeCents: 6600 }] } });
+  });
+  it("applies the minimum fee to each visit of a multi-visit service", async () => {
+    mocks.share.findFirst.mockResolvedValue({ request: row({ totalOccurrences: 10 }) });
+    // Ten $7.00 visits, each with the $2.00 minimum fee.
+    expect((await getPublicRequest(ct, rt))?.priceLadder?.guaranteedPerHomeCents).toBe(9000);
+  });
+  it("leaves pool-size pricing as the provider's own figure, not labelled as including the fee", async () => {
+    mocks.share.findFirst.mockResolvedValue({ request: row({ poolTemplate: { version: 1 } }) });
+    const request = await getPublicRequest(ct, rt);
+    expect(request?.priceLadder?.guaranteedPerHomeCents).toBe(7000);
+    expect(request?.priceIncludesFee).toBeUndefined();
+  });
+});
