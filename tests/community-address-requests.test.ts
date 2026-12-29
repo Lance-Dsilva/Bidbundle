@@ -37,7 +37,7 @@ vi.mock("@/lib/server/db", () => {
       update: async (args: Record<string, unknown>) => { state.updates.push(args); return {}; },
     },
     communityUnit: {
-      findMany: async () => state.units,
+      findMany: async () => state.units.map(unit => ({postalCode: "92618", community:{type:"hoa",hoaProfile:null}, ...unit})),
       create: async (args: Record<string, unknown>) => { state.created.push(args); return { id: "new-unit" }; },
     },
   };
@@ -143,5 +143,57 @@ describe("setCommunityBoundary", () => {
     await expect(setCommunityBoundary("c1", { type: "Point" })).rejects.toMatchObject({ status: 400 });
     state.community = { id: "c1", status: "archived" };
     await expect(setCommunityBoundary("c1", { type: "Polygon", coordinates: [square] })).rejects.toMatchObject({ status: 409 });
+  });
+});
+
+
+describe("effective address regressions", () => {
+  const inherited = {id:"inherited",communityId:"c1",label:"Unit 4",addressLine1:null,postalCode:null,community:{type:"hoa",hoaProfile:{addressLine1:"12 Oak St",postalCode:"92618"}}};
+  it("recognizes an apartment inheriting the HOA address", async () => {
+    state.units = [inherited];
+    expect(await submitAddressRequest(input,null)).toEqual({status:"on_file"});
+    expect(state.upserts).toHaveLength(0);
+  });
+  it("checks homes in all overlapping communities before choosing a queue", async () => {
+    state.communities = [{id:"older",boundary},{id:"c1",boundary}];
+    state.units = [inherited];
+    expect(await submitAddressRequest(input,null)).toEqual({status:"on_file"});
+    expect(state.upserts).toHaveLength(0);
+  });
+  it("does not infer absence from a truncated inventory scan", async () => {
+    state.units = Array.from({length:20001},(_,index)=>({...inherited,id:String(index),label:`Unit ${index+10}`}));
+    await expect(submitAddressRequest(input,null)).rejects.toMatchObject({status:409});
+    expect(state.upserts).toHaveLength(0);
+  });
+  it("rejects overlapping boundaries when no home resolves the ambiguity", async () => {
+    state.communities = [{id:"older",boundary},{id:"c1",boundary}];
+    await expect(submitAddressRequest(input,null)).rejects.toMatchObject({status:409});
+    expect(state.upserts).toHaveLength(0);
+  });
+});
+
+
+describe("approval address-list safety", () => {
+  const pending = {id:"r1",communityId:"c1",status:"pending",addressKey:"12 oak st #4",addressLine1:"12 Oak St",unit:"4",locality:"Irvine",region:"CA",postalCode:"92618-1234",latitude:33,longitude:-117,formattedAddress:"12 Oak St, Irvine"};
+  const inherited = {id:"u4",label:"Unit 4",addressLine1:null,postalCode:null,community:{type:"hoa",hoaProfile:{addressLine1:"12 Oak Street",postalCode:"92618"}}};
+  it("reuses an inherited apartment added after the request", async () => {
+    state.request=pending; state.units=[inherited];
+    expect(await decideAddressRequest("admin","c1","r1","approve")).toEqual({status:"approved",unitId:"u4"});
+    expect(state.created).toHaveLength(0);
+  });
+  it("does not choose between duplicate effective addresses", async () => {
+    state.request=pending; state.units=[inherited,{...inherited,id:"duplicate"}];
+    await expect(decideAddressRequest("admin","c1","r1","approve")).rejects.toMatchObject({status:409});
+    expect(state.created).toHaveLength(0);
+  });
+  it("does not create a home after a truncated scan", async () => {
+    state.request=pending; state.units=Array.from({length:20001},(_,index)=>({...inherited,id:String(index),label:`Unit ${index+10}`}));
+    await expect(decideAddressRequest("admin","c1","r1","approve")).rejects.toMatchObject({status:409});
+    expect(state.created).toHaveLength(0);
+  });
+  it("keeps same-community street matches when postal metadata is missing", async () => {
+    state.request=pending;state.units=[{id:"u4",label:"Unit 4",addressLine1:"12 Oak St",postalCode:null}];
+    expect(await decideAddressRequest("admin","c1","r1","approve")).toEqual({status:"approved",unitId:"u4"});
+    expect(state.created).toHaveLength(0);
   });
 });
