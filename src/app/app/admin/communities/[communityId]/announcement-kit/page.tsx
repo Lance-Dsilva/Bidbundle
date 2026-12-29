@@ -44,7 +44,7 @@ export default async function AdminAnnouncementKitPage({
           ))}
         </ul>
       )}
-      <AnnouncementKit result={result} />
+      <AnnouncementKit result={result} communityId={communityId} />
     </main>
   );
 }
