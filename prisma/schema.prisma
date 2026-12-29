@@ -1388,6 +1388,8 @@ model VisitBillingConsent {
 model ServiceVisit {
   recurringSubscriptionId String?
   recurringMonth String?
+  /// Cancelled by a payment pause; returns if the resident pays in time.
+  paymentHeld Boolean @default(false)
   redoOfVisitId String? @unique
   testPayment StripeTestPayment?
   id           String            @id @default(cuid())
@@ -3380,6 +3382,10 @@ model RecurringSubscription {
   stopRequestedAt DateTime?
   stopEffectiveDate String?
   stoppedAt DateTime?
+  /// Visits are paused because a bill stayed unpaid for 7 days (#140).
+  paymentPausedAt DateTime?
+  /// First local date visits may return after the bill was paid.
+  visitsResumeOn String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([planId, status])
@@ -3446,6 +3452,11 @@ model RecurringCharge {
   stripeChargeId String? @unique
   createAttemptedAt DateTime?
   confirmAttemptedAt DateTime?
+  /// When this bill first failed. Retried 3 and 7 days later (#140).
+  firstFailedAt DateTime?
+  autoRetries Int @default(0)
+  /// At most one automatic retry a day.
+  lastAutoRetryAt DateTime?
   lastRecoveryAttemptId String?
   stripeTransferId String? @unique
   transferAttemptedAt DateTime?

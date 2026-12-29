@@ -7,6 +7,7 @@ import { db } from "@/lib/server/db";
 import { sealRecurringMonth } from "@/lib/server/recurring-plans";
 import { chargeRecurringSource } from "@/lib/server/recurring-payments";
 import { ADVANCE_NEEDS_FUNDS, PROVIDER_ADVANCE_DAYS, transferRecurringCharge } from "@/lib/server/recurring-transfers";
+import { applyPaymentPause, homesToCheck, retryFailedPayment } from "@/lib/server/recurring-payment-pause";
 import { processRecurringRefund } from "@/lib/server/recurring-refunds";
 type Candidate={key:string;planId:string;subscriptionId:string;month:string;visitId:string|null};
 /** New bills wait until the problem-report window has closed for every visit they cover.
@@ -35,7 +36,7 @@ const BATCH=10;
 /** Runs in rounds of 10 per step until nothing new is left or `deadline` passes. The job
  * runs once a day, so one round alone would leave a second service's bills for tomorrow. */
 export async function runRecurringFinancialWorker(deadline=Date.now()+20_000){
- const result={prepared:0,reconciled:0,transferred:0,advanced:0,refunded:0,failed:0};
+ const result={prepared:0,reconciled:0,transferred:0,advanced:0,refunded:0,paused:0,resumed:0,failed:0};
  if(!recurringMoneyEnabled())return result;
  const mode=stripeMode(),done=new Set<string>();let round=0,worked=true;
  // The first round always runs whole; later work starts only while there is time.
@@ -48,7 +49,8 @@ export async function runRecurringFinancialWorker(deadline=Date.now()+20_000){
    try{if(source.visitId)await chargeRecurringSource({visitId:source.visitId});else{const bill=await sealRecurringMonth(source.planId,source.subscriptionId,source.month);if(bill.amountCents>0)await chargeRecurringSource({monthlyBillId:bill.id});}result.prepared++;}catch{result.failed++;}
   }
   const pending=await db.recurringCharge.findMany({where:{id:skip("pending"),stripeMode:mode,status:{in:["pending","processing","failed","requires_action"]},reconciliationHoldReason:null},orderBy:{updatedAt:"asc"},take:BATCH});
-  for(const c of pending){if(!next(`pending:${c.id}`))continue;try{await chargeRecurringSource(c.monthlyBillId?{monthlyBillId:c.monthlyBillId}:{visitId:c.sourceVisitId!});await notifyRecurringPaymentProblem(c.id);result.reconciled++;}catch{result.failed++;}finally{await db.recurringCharge.update({where:{id:c.id},data:{updatedAt:new Date()}});}}
+  for(const c of pending){if(!next(`pending:${c.id}`))continue;try{await chargeRecurringSource(c.monthlyBillId?{monthlyBillId:c.monthlyBillId}:{visitId:c.sourceVisitId!});await retryFailedPayment(c.id);await notifyRecurringPaymentProblem(c.id);result.reconciled++;}catch{result.failed++;}finally{await db.recurringCharge.update({where:{id:c.id},data:{updatedAt:new Date()}});}}
+  for(const s of await homesToCheck([...done].filter(key=>key.startsWith("home:")).map(key=>key.slice(5)))){if(!next(`home:${s.id}`))continue;try{const change=await applyPaymentPause(s.id);if(change)result[change]++;}catch{result.failed++;}}
   const refunds=await db.recurringChargeRefund.findMany({where:{id:skip("refund"),stripeMode:mode,status:{in:["pending","reversal_pending"]}},orderBy:{updatedAt:"asc"},take:BATCH});
   for(const r of refunds){if(!next(`refund:${r.id}`))continue;try{await processRecurringRefund(r.id);result.refunded++;}catch{result.failed++;}finally{await db.recurringChargeRefund.update({where:{id:r.id},data:{updatedAt:new Date()}});}}
   const unpaid=await db.recurringCharge.findMany({where:{id:skip("payout"),stripeMode:mode,stripeTransferId:null,status:{in:["succeeded","partially_refunded"]}},orderBy:{updatedAt:"asc"},take:BATCH});

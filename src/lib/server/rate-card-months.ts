@@ -118,7 +118,7 @@ export async function countedMonth(tx: Tx, plan: PlanRow, terms: RateCardTerms, 
   if (existing) return { row: existing, notices: [] as MonthPriceNotice[] };
   const today = zonedDateKey(new Date(), plan.timezone);
   if (today < countOpensOn(plan, month) || recurringMonthBounds(month, plan.timezone).next <= plan.anchorDate) return null;
-  const subscriptions = await tx.recurringSubscription.findMany({ where: { planId: plan.id, status: "active" }, select: { payerUserId: true, enrollmentId: true } });
+  const subscriptions = await tx.recurringSubscription.findMany({ where: { planId: plan.id, status: "active", paymentPausedAt: null }, select: { payerUserId: true, enrollmentId: true } });
   if (!subscriptions.length) return null;
   // The database counts again and applies the late-count rule.
   await tx.recurringPlanMonth.create({ data: { planId: plan.id, month, countedHomes: subscriptions.length, pricedHomes: subscriptions.length, countedOn: today } });

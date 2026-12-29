@@ -16,14 +16,14 @@ import { RENTER_CONFIRMATION } from "@/lib/home-residency";
 const injection = vi.hoisted(() => ({ db: null as PrismaClient | null }));
 vi.mock("@/lib/server/db", () => ({ db: new Proxy({}, { get(_target, key) { const db = injection.db!; const value = Reflect.get(db, key); return typeof value === "function" ? value.bind(db) : value; } }) }));
 const setups = vi.hoisted(() => new Map<string, { id: string; customer: string; metadata: Record<string, string> }>());
-const money = vi.hoisted(() => ({ intents: new Map<string, Record<string, unknown>>(), transfers: [] as Array<Record<string, unknown>>, balance: 0 }));
+const money = vi.hoisted(() => ({ intents: new Map<string, Record<string, unknown>>(), transfers: [] as Array<Record<string, unknown>>, balance: 0, confirms: [] as string[], accept: new Set<string>() }));
 vi.mock("stripe", () => ({ default: class {
   static errors = { StripeCardError: class extends Error {} };
   paymentIntents = {
-    // Every card is declined. A test sets the intent to paid when the resident pays.
+    // Every card is declined unless a test accepts the payment.
     create: async (body: { metadata: Record<string, string> }) => { const intent = { ...body, id: `pi_${body.metadata.bundleenRecurringChargeId}`, livemode: false, status: "requires_confirmation", latest_charge: null }; money.intents.set(intent.id, intent); return intent; },
     retrieve: async (id: string) => ({ ...money.intents.get(id)! }),
-    confirm: async (id: string) => { const intent = { ...money.intents.get(id)!, status: "requires_payment_method", payment_method: null, latest_charge: "ch_declined" }; money.intents.set(id, intent); return intent; },
+    confirm: async (id: string, body: { payment_method: string }, options: { idempotencyKey: string }) => { money.confirms.push(options.idempotencyKey); const intent = { ...money.intents.get(id)!, ...(money.accept.has(id) ? { status: "succeeded", payment_method: body.payment_method, latest_charge: `ch_${id}` } : { status: "requires_payment_method", payment_method: null, latest_charge: "ch_declined" }) }; money.intents.set(id, intent); return intent; },
   };
   accounts = { retrieve: async (id: string) => ({ id, metadata: { bundleenProviderUserId: (await injection.db!.providerProfile.findFirstOrThrow({ where: { stripeTestAccountId: id } })).userId }, capabilities: { transfers: "active" }, payouts_enabled: true }) };
   balance = { retrieve: async () => ({ livemode: false, available: [{ currency: "usd", amount: money.balance }] }) };
@@ -53,6 +53,7 @@ import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus }
 import { storeProviderCredential } from "@/lib/server/provider-credentials";
 import { updateProviderAdministration } from "@/lib/server/providers-admin";
 import { confirmEnrollmentBilling, listServicesToSchedule, setFirstServiceDate, startEnrollmentBilling } from "@/lib/server/rate-card-billing";
+import { applyPaymentPause, listFailedPayments, resumeAfterPayment } from "@/lib/server/recurring-payment-pause";
 import { getRecurringRecovery } from "@/lib/server/recurring-payment-recovery";
 import { runRecurringFinancialWorker } from "@/lib/server/recurring-financial-worker";
 import { reportServiceQuality } from "@/lib/server/service-quality";
@@ -192,6 +193,9 @@ it("bills pool care by the month: counts homes with a card, holds the price, and
   const first = await visits(subs[0], m1);
   expect(first.map((visit) => visit.date)).toEqual(["05", "12", "19", "26"].map((day) => `${m1}-${day}`));
   expect(first.map((visit) => visit.cents)).toEqual([4_250, 4_250, 4_250, 4_250]);
+
+  // The month is counted at five, so the home still without a card is shown the price it would be billed.
+  expect((await getServiceEnrollment(f.residents[5], f.requestId)).quote).toMatchObject({ homeCount: 5, totalCents: 18_700 });
 
   // A sixth card changes nothing this month and lowers next month.
   subs.push(await saveCard(f, 5));
@@ -464,5 +468,185 @@ it("lets overlapping daily jobs finish without blocking each other", async () =>
   for (let run = 0; run < 6; run++) {
     const results = await Promise.all([1, 2, 3].map(() => runRecurringPlanLifecycle()));
     expect(results.map((result) => result.failed)).toEqual([0, 0, 0]);
+  }
+});
+
+/** Two homes. Home 0 had its first month served; its card is declined on `failedOn`. */
+async function failedMonth() {
+  const f = await award(2, "pool_care", POOL, "pool_care");
+  const [m1, m2, m3] = [2, 3, 4].map(monthKey);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${m1}-05`);
+  const subs: string[] = [];
+  for (const index of [0, 1]) { await join(f, index); subs.push(await saveCard(f, index)); }
+  await travel(addDaysToDateKey(`${m1}-05`, -7));
+  await generateRecurringMonth(planId, m1);
+  for (const visit of await visits(subs[0], m1)) await complete(f, visit);
+  await generateRecurringMonth(planId, m2);
+  const failedOn = `${m2}-04`;
+  await travel(failedOn);
+  const charge = await chargeRecurringSource({ monthlyBillId: (await sealRecurringMonth(planId, subs[0], m1)).id });
+  expect(charge).toMatchObject({ status: "failed", autoRetries: 0 });
+  expect(charge.firstFailedAt?.toISOString().slice(0, 10)).toBe(failedOn);
+  const tries = () => money.confirms.filter((key) => key.includes(charge.id) && key.startsWith("recurring_retry_"));
+  const told = (userId: string) => db.notification.findMany({ where: { userId, dedupeKey: { startsWith: "payment-" } }, orderBy: { createdAt: "asc" } });
+  return { ...f, planId, subs, m2, m3, failedOn, chargeId: charge.id, tries, told, day: (add: number) => addDaysToDateKey(failedOn, add) };
+}
+
+it("tries a failed payment again after 3 and 7 days, then pauses the home until it is paid", async () => {
+  const f = await failedMonth();
+  const charge = () => db.recurringCharge.findUniqueOrThrow({ where: { id: f.chargeId } });
+  const sub = () => db.recurringSubscription.findUniqueOrThrow({ where: { id: f.subs[0] } });
+  await travel(f.day(2));
+  await work();
+  expect(f.tries()).toEqual([]);
+  await expect(db.recurringCharge.update({ where: { id: f.chargeId }, data: { autoRetries: 1 } })).rejects.toThrow("retry is not due");
+  await expect(db.recurringSubscription.update({ where: { id: f.subs[0] }, data: { paymentPausedAt: new Date() } })).rejects.toThrow("does not match the unpaid bills");
+  await travel(f.day(3));
+  await work();
+  await work();
+  expect(f.tries()).toEqual([`recurring_retry_${f.chargeId}_1`]);
+  await travel(f.day(6));
+  await work();
+  expect(f.tries()).toHaveLength(1);
+  expect((await sub()).paymentPausedAt).toBeNull();
+
+  await travel(f.day(7));
+  await work();
+  expect(f.tries()).toHaveLength(2);
+  expect(await charge()).toMatchObject({ status: "failed", autoRetries: 2 });
+  expect((await sub()).paymentPausedAt).not.toBeNull();
+  // Only visits from today on are held, and only this home's.
+  const held = (await db.serviceVisit.findMany({ where: { recurringSubscriptionId: f.subs[0], paymentHeld: true }, include: { occurrence: true } })).map((visit) => visit.occurrence.recurringLocalDate!).sort();
+  expect(held.length).toBeGreaterThan(0);
+  expect(held.every((date) => date >= f.day(7))).toBe(true);
+  expect((await visits(f.subs[1], f.m2)).map((visit) => visit.status)).not.toContain("cancelled");
+  expect((await f.told(f.residents[0])).map((row) => row.title)).toEqual(["Your visits are paused"]);
+  const [provider] = await f.told(f.provider);
+  expect(provider.title).toBe("Do not visit this home for now");
+  expect(provider.body).not.toMatch(/unpaid|\bbill\b|\bcard\b/i);
+  expect((await f.told(f.admin)).map((row) => row.linkPath)).toEqual(["/app/admin/failed-payments"]);
+  expect((await listFailedPayments()).find((row) => row.id === f.chargeId)).toMatchObject({ amountCents: 18_700, retries: 2, visitsPaused: true, providerPaid: false });
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ homesReady: 1, paymentPlanId: f.planId });
+  expect((await getServiceEnrollment(f.residents[1], f.requestId)).billing).toMatchObject({ homesReady: 1, paymentPlanId: null });
+
+  // Neither the app nor a direct update brings it back unpaid. Next month counts one home.
+  expect(await applyPaymentPause(f.subs[0])).toBeNull();
+  await expect(db.recurringSubscription.update({ where: { id: f.subs[0] }, data: { paymentPausedAt: null } })).rejects.toThrow("does not match the unpaid bills");
+  await expect(db.serviceVisit.updateMany({ where: { recurringSubscriptionId: f.subs[0], paymentHeld: true }, data: { status: "unscheduled", paymentHeld: false } })).rejects.toThrow("returns only after payment");
+  await travel(addDaysToDateKey(`${f.m3}-01`, -7));
+  await generateRecurringMonth(f.planId, f.m3);
+  expect(await db.recurringPlanMonth.findUniqueOrThrow({ where: { planId_month: { planId: f.planId, month: f.m3 } } })).toMatchObject({ countedHomes: 1 });
+  expect(await visits(f.subs[0], f.m3)).toEqual([]);
+
+  // It pays with another card two days into the month: visits return two days later, never sooner.
+  const paidOn = `${f.m3}-02`;
+  await travel(paidOn);
+  const { paymentMethodId } = await charge();
+  money.intents.set(`pi_${f.chargeId}`, { ...money.intents.get(`pi_${f.chargeId}`)!, status: "succeeded", payment_method: paymentMethodId, latest_charge: `ch_${f.chargeId}` });
+  await getRecurringRecovery(f.residents[0], f.chargeId);
+  expect(await applyPaymentPause(f.subs[0])).toBe("resumed");
+  expect(await applyPaymentPause(f.subs[0])).toBeNull();
+  expect(await sub()).toMatchObject({ paymentPausedAt: null, visitsResumeOn: addDaysToDateKey(paidOn, 2) });
+  await generateRecurringMonth(f.planId, f.m3);
+  const back = await visits(f.subs[0], f.m3);
+  expect(back.length).toBeGreaterThan(0);
+  expect(back.every((visit) => visit.status === "unscheduled" && visit.date >= addDaysToDateKey(paidOn, 2))).toBe(true);
+  expect((await visits(f.subs[0], f.m2)).filter((visit) => visit.date >= f.day(7)).every((visit) => visit.status === "cancelled")).toBe(true);
+  expect((await f.told(f.provider)).map((row) => row.title)).toEqual(["Do not visit this home for now", "Visits to a home start again"]);
+  expect((await listFailedPayments()).find((row) => row.id === f.chargeId)).toBeUndefined();
+});
+
+it("returns held visits when the bill is paid in the same month, and never pauses after a retry that works", async () => {
+  const f = await failedMonth();
+  await travel(f.day(7));
+  await work();
+  // The job did not run on day 3. Three runs on day 7 still try the card once; the last try is a day later.
+  expect(f.tries()).toHaveLength(1);
+  await expect(db.recurringCharge.update({ where: { id: f.chargeId }, data: { autoRetries: 2 } })).rejects.toThrow("retry is not due");
+  expect((await db.recurringSubscription.findUniqueOrThrow({ where: { id: f.subs[0] } })).paymentPausedAt).toBeNull();
+  await travel(f.day(8));
+  await work();
+  expect(f.tries()).toHaveLength(2);
+  const held = () => db.serviceVisit.findMany({ where: { recurringSubscriptionId: f.subs[0], paymentHeld: true }, include: { occurrence: true } });
+  const before = await held();
+  expect(before.length).toBeGreaterThan(0);
+  await travel(f.day(9));
+  money.intents.set(`pi_${f.chargeId}`, { ...money.intents.get(`pi_${f.chargeId}`)!, status: "succeeded", payment_method: (await db.recurringCharge.findUniqueOrThrow({ where: { id: f.chargeId } })).paymentMethodId, latest_charge: `ch_${f.chargeId}` });
+  await work();
+  const soon = f.day(11);
+  expect((await held()).every((visit) => visit.occurrence.recurringLocalDate! < soon)).toBe(true);
+  const returned = await db.serviceVisit.findMany({ where: { id: { in: before.filter((visit) => visit.occurrence.recurringLocalDate! >= soon).map((visit) => visit.id) } } });
+  expect(returned.length).toBeGreaterThan(0);
+  expect(returned.every((visit) => visit.status === "unscheduled")).toBe(true);
+
+  const g = await failedMonth();
+  money.accept.add(`pi_${g.chargeId}`);
+  await travel(g.day(3));
+  await work();
+  expect(await db.recurringCharge.findUniqueOrThrow({ where: { id: g.chargeId } })).toMatchObject({ status: "succeeded", autoRetries: 1 });
+  await travel(g.day(8));
+  await work();
+  expect(g.tries()).toHaveLength(1);
+  expect((await db.recurringSubscription.findUniqueOrThrow({ where: { id: g.subs[0] } })).paymentPausedAt).toBeNull();
+});
+
+/** The resident pays the failed bill with a card that works. */
+async function pay(userId: string, chargeId: string) {
+  const { paymentMethodId } = await db.recurringCharge.findUniqueOrThrow({ where: { id: chargeId } });
+  money.intents.set(`pi_${chargeId}`, { ...money.intents.get(`pi_${chargeId}`)!, status: "succeeded", payment_method: paymentMethodId, latest_charge: `ch_${chargeId}` });
+  await getRecurringRecovery(userId, chargeId);
+  await resumeAfterPayment(chargeId);
+}
+
+it("keeps a home with an unpaid bill from leaving and joining again to restart visits", async () => {
+  const f = await failedMonth();
+  const [resident] = f.residents;
+  await travel(f.day(1));
+  await cancelServiceEnrollment(resident, f.requestId);
+  await expect(join(f, 0)).rejects.toThrow("unpaid bill for this service");
+  await pay(resident, f.chargeId);
+  await expect(join(f, 0)).resolves.toMatchObject({ joined: true });
+  await expect(saveCard(f, 0)).resolves.toBeTruthy();
+});
+
+it("follows the bill when the home joined again before it failed", async () => {
+  for (const cardSaved of [true, false]) {
+    const f = await award(2, "pool_care", POOL, "pool_care");
+    const [resident] = f.residents;
+    const [m1, m2] = [2, 3].map(monthKey);
+    const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${m1}-05`);
+    await join(f, 0);
+    const old = await saveCard(f, 0);
+    await travel(addDaysToDateKey(`${m1}-05`, -7));
+    await generateRecurringMonth(planId, m1);
+    const [first, second] = await visits(old, m1);
+    await complete(f, first);
+    await travel(second.date);
+    await cancelServiceEnrollment(resident, f.requestId);
+    await join(f, 0);
+    const sub = cardSaved ? await saveCard(f, 0) : null;
+    if (sub) { await travel(addDaysToDateKey(`${m2}-01`, -7)); await generateRecurringMonth(planId, m2); }
+    await travel(`${m2}-04`);
+    const charge = await chargeRecurringSource({ monthlyBillId: (await sealRecurringMonth(planId, old, m1)).id });
+    expect(charge.status).toBe("failed");
+    if (!sub) {
+      // Joined without a card: the bill comes first, in the app and in the database.
+      expect((await getServiceEnrollment(resident, f.requestId)).billing).toMatchObject({ state: "card_needed", offer: null, paymentPlanId: planId });
+      await expect(startEnrollmentBilling(resident, f.requestId, { termsToken: "x", accepted: true })).rejects.toThrow("unpaid bill for this service");
+      const enrollment = await db.serviceTemplateEnrollment.findFirstOrThrow({ where: { payerUserId: resident, status: "active" } });
+      let startDate = `${m1}-05`;
+      while (startDate < `${m2}-08`) startDate = addDaysToDateKey(startDate, 7);
+      const row = await db.recurringSubscription.findUniqueOrThrow({ where: { id: old } });
+      await expect(db.recurringSubscription.create({ data: { ...row, id: randomUUID(), enrollmentId: enrollment.id, startDate, customerId: null, paymentMethodId: null, setupIntentId: null, cardVerifiedAt: null, stopKind: null, stopEffectiveDate: null, stopRequestedAt: null, stoppedAt: null, status: "pending" } })).rejects.toThrow("must be paid before joining again");
+      await pay(resident, charge.id);
+      await expect(saveCard(f, 0)).resolves.toBeTruthy();
+    } else {
+      for (const day of [3, 7]) { await travel(addDaysToDateKey(`${m2}-04`, day)); await work(); }
+      expect((await db.recurringSubscription.findUniqueOrThrow({ where: { id: sub } })).paymentPausedAt).not.toBeNull();
+      expect((await listFailedPayments()).find((row) => row.id === charge.id)).toMatchObject({ visitsPaused: true });
+      await pay(resident, charge.id);
+      expect((await db.recurringSubscription.findUniqueOrThrow({ where: { id: sub } })).paymentPausedAt).toBeNull();
+    }
+    await travel(null);
   }
 });

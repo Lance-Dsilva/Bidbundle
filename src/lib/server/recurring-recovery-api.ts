@@ -4,6 +4,7 @@ import {authorizeRequest} from '@/lib/server/auth';
 import {guardHoaMutation,guardFailureResponse} from '@/lib/server/auth-guard';
 import {readHoaBody,hoaErrorResponse} from '@/lib/server/hoa-api';
 import {HoaWorkflowError} from '@/lib/server/hoa';
+import {resumeAfterPayment} from '@/lib/server/recurring-payment-pause';
 import {getRecurringRecovery,startRecurringRecoveryCard,retryRecurringPayment} from '@/lib/server/recurring-payment-recovery';
 const bodySchema=z.discriminatedUnion('action',[
  z.strictObject({action:z.literal('status')}),
@@ -24,6 +25,8 @@ export async function recurringRecoveryAction(request:Request,context:{params:Pr
   if(!chargeId||chargeId.length>128)return privateResponse(Response.json({error:'Payment not found.'},{status:404}));
   const actor=auth.user.id,data=parsed.data;
   const result=data.action==='status'?await getRecurringRecovery(actor,chargeId):data.action==='start_card'?await startRecurringRecoveryCard(actor,chargeId):await retryRecurringPayment(actor,chargeId,data);
+  // Paid: bring the visits back now. The daily job does it if this fails.
+  if('status' in result&&result.status==='succeeded')try{await resumeAfterPayment(chargeId);}catch{console.error('[recurring] visits did not resume after payment');}
   return privateResponse(Response.json({id:chargeId,amountCents:result.amountCents,currency:result.currency,termsToken:result.termsToken,clientSecret:result.clientSecret,...('status' in result?{status:result.status}:{})}));
  }catch(error){
   return privateResponse(hoaErrorResponse('Recurring payment recovery',error instanceof HoaWorkflowError?error:new HoaWorkflowError('Payment recovery is temporarily unavailable. Refresh before retrying.',503)));

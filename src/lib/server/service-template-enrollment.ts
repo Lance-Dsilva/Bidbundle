@@ -50,7 +50,7 @@ export type ServiceEnrollmentView = {
   billing: EnrollmentBillingView | null;
 };
 
-type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment" | "communityUnitHomeDetail" | "recurringPlan" | "recurringSubscription" | "recurringPlanMonth">;
+type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment" | "communityUnitHomeDetail" | "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge">;
 
 function feeConfig() {
   try {
@@ -179,7 +179,7 @@ export async function joinServiceEnrollment(userId: string, requestId: string, i
     const loaded = await load(tx, userId, requestId);
     if (loaded.mine) throw new HoaWorkflowError("Your home has already joined this service.", 409);
     await requireHomeResidency(tx, loaded.membership.id);
-    if (rateCardBillingEnabled()) await assertPlanTakesHomes(tx, loaded.agreement.id);
+    if (rateCardBillingEnabled()) await assertPlanTakesHomes(tx, loaded.agreement.id, userId);
     // One fee setting for the price shown and the price recorded (#118).
     const fees = feeConfig();
     const priced = view(loaded, input.answers, fees);

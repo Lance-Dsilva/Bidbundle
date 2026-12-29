@@ -17,7 +17,7 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 import {
   FIRST_SERVICE_LEAD_DAYS, highestMonthlyCapCents, homeMonthlyCapCents, JOIN_LEAD_DAYS, nextRouteDay, RATE_CARD_TERMS_VERSION, rateCardTerms, type RateCardTerms,
 } from "@/lib/server/rate-card-months";
-import { audit, confirmRecurringSubscription, lockPlan, recurringCardClient, resident, setUpRecurringCard, subscriptionConsentToken } from "@/lib/server/recurring-plans";
+import { audit, confirmRecurringSubscription, assertBillsPaid, lockPlan, unpaidBill, recurringCardClient, resident, setUpRecurringCard, subscriptionConsentToken } from "@/lib/server/recurring-plans";
 import { recurringMonthBounds } from "@/lib/server/recurring-calendar";
 import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
 import { addDaysToDateKey, parseDateKey, zonedDateKey } from "@/lib/server/timezone";
@@ -96,6 +96,8 @@ export type EnrollmentBillingView = {
   homesReady: number;
   /** All-in price for the month being served, and for the next one. `final` once counted. */
   prices: Array<{ month: string; homes: number; totalCents: number; final: boolean }>;
+  /** An unpaid bill paused this home's visits, or stops it saving a card (#140). Only for the payer. */
+  paymentPlanId: string | null;
   /** What the resident accepts when saving a card. Null when there is nothing to accept. */
   offer: { termsToken: string; monthlyMaximumCents: number; feeBps: number; feeMinCents: number } | null;
 };
@@ -120,24 +122,24 @@ export async function pricedHomes(client: Pick<Tx, "recurringPlan" | "recurringS
   const plan = await client.recurringPlan.findUnique({ where: { agreementId } });
   if (!plan || plan.pricingSource !== "rate_card") return null;
   const mine = enrollmentId ? await client.recurringSubscription.findFirst({ where: { planId: plan.id, enrollmentId, status: "active" } }) : null;
-  if (mine) {
-    const today = zonedDateKey(new Date(), plan.timezone);
-    const counted = await client.recurringPlanMonth.findMany({ where: { planId: plan.id, month: { in: [(plan.anchorDate > today ? plan.anchorDate : today).slice(0, 7)] } } });
-    if (counted[0]) return counted[0].pricedHomes;
-  }
-  return Math.max(1, (await client.recurringSubscription.count({ where: { planId: plan.id, status: "active" } })) + (mine ? 0 : 1));
+  // The month of this home's next bill. Without a card, that is the month a card saved today starts in.
+  const today = zonedDateKey(new Date(), plan.timezone);
+  const from = mine ? (mine.startDate > today ? mine.startDate : today) : nextRouteDay(plan.anchorDate, addDaysToDateKey(today, JOIN_LEAD_DAYS));
+  const counted = await client.recurringPlanMonth.findMany({ where: { planId: plan.id, month: { in: [from.slice(0, 7)] } } });
+  if (counted[0]) return counted[0].pricedHomes;
+  return Math.max(1, (await client.recurringSubscription.count({ where: { planId: plan.id, status: "active", paymentPausedAt: null } })) + (mine && !mine.paymentPausedAt ? 0 : 1));
 }
 
 /** Billing part of the resident's service card. Null while billing is off or the home has not joined. */
 export async function enrollmentBilling(
-  client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth">,
+  client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge">,
   agreementId: string, template: ServiceTemplate, rateCard: RateCard, enrollment: EnrollmentRow | null, viewerId: string,
 ): Promise<EnrollmentBillingView | null> {
   if (!rateCardBillingEnabled() || !enrollment) return null;
   const plan = await client.recurringPlan.findUnique({ where: { agreementId } });
-  const none = { firstServiceDate: null, startDate: null, endDate: null, homesReady: 0, prices: [], offer: null };
+  const none = { firstServiceDate: null, startDate: null, endDate: null, homesReady: 0, prices: [], paymentPlanId: null, offer: null };
   if (!plan || plan.pricingSource !== "rate_card") return { state: "not_scheduled", ...none };
-  const homesReady = await client.recurringSubscription.count({ where: { planId: plan.id, status: "active" } });
+  const homesReady = await client.recurringSubscription.count({ where: { planId: plan.id, status: "active", paymentPausedAt: null } });
   const mine = await client.recurringSubscription.findFirst({ where: { planId: plan.id, enrollmentId: enrollment.id, status: "active" } });
   const answers = enrollment.answers as Record<string, string>;
   const fees = chargeFeeConfig();
@@ -147,14 +149,17 @@ export async function enrollmentBilling(
   const counted = await client.recurringPlanMonth.findMany({ where: { planId: plan.id, month: { in: [current, next] } } });
   const prices = [current, next].filter((month) => !plan.endEffectiveDate || `${month}-01` < plan.endEffectiveDate).map((month) => {
     const row = counted.find((entry) => entry.month === month);
-    const homes = row?.pricedHomes ?? Math.max(1, homesReady + (mine ? 0 : 1));
+    const homes = row?.pricedHomes ?? Math.max(1, homesReady + (mine && !mine.paymentPausedAt ? 0 : 1));
     return { month, homes, totalCents: residentQuote(template, rateCard, homes, answers, fees).totalCents, final: Boolean(row) };
   });
   const canAccept = plan.status === "active" && !mine && enrollment.payerUserId === viewerId;
-  const offer = canAccept ? offerTerms(plan, { template, rateCard }, enrollment) : null;
+  // Joined, but with a bill for this service that failed and is still unpaid: it is paid before a card is saved.
+  const owes = canAccept && Boolean(await unpaidBill(client, plan.id, viewerId));
+  const offer = canAccept && !owes ? offerTerms(plan, { template, rateCard }, enrollment) : null;
   return {
     state: plan.status === "ending" || plan.status === "ended" ? "ending" : mine ? "active" : "card_needed",
     firstServiceDate: plan.anchorDate, startDate: mine?.startDate ?? offer?.startDate ?? null, endDate: plan.endEffectiveDate, homesReady, prices,
+    paymentPlanId: owes || (mine?.paymentPausedAt && mine.payerUserId === viewerId) ? plan.id : null,
     offer: offer ? { termsToken: offer.termsToken, monthlyMaximumCents: recurringMonthlyMaximumWithFee({ monthlyPriceCents: offer.monthlyCapCents, billingMode: "monthly", cadenceDays: 7 }, fees), ...fees } : null,
   };
 }
@@ -177,6 +182,7 @@ export async function startEnrollmentBilling(userId: string, requestId: string, 
     // Read again under the plan lock: the resident may have just left.
     const { enrollment } = await myEnrollment(tx, userId, requestId);
     if (membership.id !== enrollment.membershipId || membership.unitId !== enrollment.unitId) throw new HoaWorkflowError("Your home changed. Leave this service and join again.", 409);
+    await assertBillsPaid(tx, plan.id, userId);
     const fees = chargeFeeConfig();
     if (enrollment.feeBps !== fees.feeBps || enrollment.feeMinCents !== fees.feeMinCents) throw new HoaWorkflowError("Bundleen’s fee changed since you joined. Leave this service and join again to see the new price.", 409);
     const offer = offerTerms(plan, await rateCardTerms(tx, plan.agreementId), enrollment);
@@ -201,8 +207,10 @@ export async function confirmEnrollmentBilling(userId: string, requestId: string
   await confirmRecurringSubscription(userId, planId, input.subscriptionId, input.setupIntentId);
 }
 
-/** A service whose provider gave notice, or that ended, takes no new homes. */
-export async function assertPlanTakesHomes(tx: Tx, agreementId: string) {
+/** A service whose provider gave notice, or that ended, takes no new homes. A resident pays an unpaid bill for it before joining again. */
+export async function assertPlanTakesHomes(tx: Tx, agreementId: string, userId: string) {
   const plan = await tx.recurringPlan.findUnique({ where: { agreementId }, select: { id: true } });
-  if (plan && (await lockPlan(tx, plan.id)).status !== "active") throw new HoaWorkflowError("The provider is ending this service, so it takes no new homes.", 409);
+  if (!plan) return;
+  if ((await lockPlan(tx, plan.id)).status !== "active") throw new HoaWorkflowError("The provider is ending this service, so it takes no new homes.", 409);
+  await assertBillsPaid(tx, plan.id, userId);
 }
