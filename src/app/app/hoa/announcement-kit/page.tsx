@@ -74,7 +74,7 @@ export default async function HoaAnnouncementKitPage({
         </nav>
       )}
 
-      <AnnouncementKit result={result} />
+      <AnnouncementKit result={result} communityId={community.id} />
     </div>
   );
 }

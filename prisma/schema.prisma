@@ -345,6 +345,7 @@ enum PayoutStatus {
 }
 
 model User {
+  announcementApprovals CommunityAnnouncementApproval[] @relation("announcementApprover")
   productAnalyticsConsent ProductAnalyticsConsent?
   /// Stripe sandbox customer, scoped to the original payer.
   stripeTestCustomerId String? @unique
@@ -535,6 +536,7 @@ model AdminAccessGrant {
 /// `neighborhood` by a CHECK constraint in the migration — Prisma cannot
 /// express a conditional requirement.
 model Community {
+  announcementApprovals CommunityAnnouncementApproval[]
   publicShare CommunityPublicShare?
   hoaRevenueShareBps Int @default(0)
   stripeTestHoaAccountId String? @unique
@@ -3056,6 +3058,23 @@ model ServiceBidPriceTier {
   perHomeCents Int
   @@unique([commitmentId, minHomes])
   @@index([bidId])
+}
+
+/// Who approved a resident announcement, when, and its exact text (#124). Append-only.
+model CommunityAnnouncementApproval {
+  id               String    @id
+  communityId      String
+  community        Community @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  serviceKey       String
+  textHash         String
+  text             Json
+  approvedByUserId String?
+  approvedBy       User?     @relation("announcementApprover", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  approvedByName   String
+  approvedAt       DateTime  @default(now())
+
+  @@unique([communityId, serviceKey, textHash])
+  @@index([approvedByUserId])
 }
 
 /// Manager-controlled capability URLs. Never index or enumerate these links.

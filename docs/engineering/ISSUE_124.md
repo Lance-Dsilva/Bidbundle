@@ -35,7 +35,6 @@ Residents land on the community public page `/c/<communityToken>`. The choice li
 
 ## Deferred
 
-- **Recording the manager's approval with a date** (acceptance criterion 2, second half). It needs a new table, which requires a migration and Lance's sign-off. Follow-up issue. Today the page is a preview; nothing is sent from Bundleen.
 - The wording is a draft: the manager preview shows the board packet's "Draft — pending legal review" marker. The resident-facing text itself never includes that marker.
 
 ## Verification
@@ -51,4 +50,16 @@ Residents land on the community public page `/c/<communityToken>`. The choice li
 - "Terms are shared before you commit" became "You review the details and maximum price before you join", which is what enrollment shows today.
 - The schedule label falls back gracefully for a cadence the kit doesn't know yet, and labels `resident_choice` ("You choose how often") ahead of the gardener template (#155), so merging #155 does not break the type check.
 
-Manager review correction: readiness also requires a currently visible shared optional request matching the selected service category, using the public community page status filters and first 100 request limit. A retained community token or a different service alone does not produce a sendable kit. No flags, writes or schema changes. Approval-date recording remains outstanding.
+Manager review correction: readiness also requires a currently visible shared optional request matching the selected service category, using the public community page status filters and first 100 request limit. A retained community token or a different service alone does not produce a sendable kit. No flags, writes or schema changes. Approval recording followed in the section below.
+
+## Recorded approval
+
+Owner decision (Dec 29, 2026): record who approved an announcement and when.
+
+- `CommunityAnnouncementApproval` (migration `20261229020000_announcement_approval`) keeps the community, service, the approver's name and id, the database time, the exact text of all three parts and its hash. One record per text.
+- Only an active `hoa_manager` of this HOA approves. Team members and Bundleen admins see the status without a button. The server checks this, and a database trigger checks it again.
+- The approval names the hash of the text on screen. If the wording, community name or link changes, the page asks for a new approval and names the earlier one.
+- Records cannot be edited or deleted. If the approver's account is deleted, the name and date stay. Deleting the community removes them.
+- Approval is a record only. It sends nothing, and copying and printing still work without it, because the manager sends the announcement themselves.
+- The schema reference gains two foreign key triggers on `Community`; nothing else in it changed.
+- Tests: `tests/announcement-approval.test.tsx`, `tests/announcement-kit-server.test.ts`, `tests/postgres/announcement-approval.postgres.ts` (disposable database).

@@ -1,3 +1,4 @@
+import { AnnouncementApproval } from "@/components/hoa/AnnouncementApproval";
 import { CopyTextButton, PrintFlyerButton } from "@/components/hoa/AnnouncementKitActions";
 import { BOARD_PACKET_DRAFT_MARKER } from "@/content/marketing/board-packet";
 import { announcementKitText, type AnnouncementKitResult } from "@/lib/announcement-kit";
@@ -23,7 +24,7 @@ const sectionClass = "rounded-2xl border border-[#dce7e4] bg-white p-5 sm:p-6";
 const headerClass = "flex flex-wrap items-center justify-between gap-3";
 const textClass = "mt-4 whitespace-pre-wrap rounded-xl bg-[#f8fafb] p-4 text-sm leading-6 text-[#243b53]";
 
-export function AnnouncementKit({ result }: Readonly<{ result: AnnouncementKitResult }>) {
+export function AnnouncementKit({ result, communityId }: Readonly<{ result: AnnouncementKitResult; communityId?: string }>) {
   if (result.status === "not_ready") {
     return (
       <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-[#7c2d12]">
@@ -59,6 +60,10 @@ export function AnnouncementKit({ result }: Readonly<{ result: AnnouncementKitRe
         <strong>{BOARD_PACKET_DRAFT_MARKER}.</strong> Preview of the wording residents will see. Review it before you send it; nothing is
         sent from here. Copy the email or post into your own channels, and print the flyer for mailboxes, the clubhouse and the pool area.
       </p>
+
+      {communityId && result.review ? (
+        <AnnouncementApproval key={result.review.textHash} communityId={communityId} serviceKey={result.serviceKey} review={result.review} />
+      ) : null}
 
       <section aria-labelledby="kit-email-heading" className={`${sectionClass} print:hidden`}>
         <div className={headerClass}>

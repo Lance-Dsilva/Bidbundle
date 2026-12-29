@@ -5,9 +5,10 @@ const mocks = vi.hoisted(() => ({
   staff: { findFirst: vi.fn() },
   requests: { findMany: vi.fn() },
   publicShare: { upsert: vi.fn(), create: vi.fn() },
+  approval: { findUnique: vi.fn(), findFirst: vi.fn(), createMany: vi.fn() },
 }));
 vi.mock("@/lib/server/db", () => ({
-  db: { hoaServiceRequest: mocks.requests, community: mocks.community, communityStaffAssignment: mocks.staff, communityPublicShare: mocks.publicShare },
+  db: { hoaServiceRequest: mocks.requests, community: mocks.community, communityStaffAssignment: mocks.staff, communityPublicShare: mocks.publicShare, communityAnnouncementApproval: mocks.approval },
 }));
 
 import type { SessionUser } from "@/lib/server/auth";
@@ -24,7 +25,7 @@ const user = (overrides: Partial<SessionUser> = {}): SessionUser => ({
 function staffTable(rows: Array<{ userId: string; communityId: string; role: string; status: string }>) {
   mocks.staff.findFirst.mockImplementation(async ({ where }) => rows.find((row) =>
     row.userId === where.userId && row.communityId === where.communityId &&
-    row.status === where.status && (where.role.in as string[]).includes(row.role)) ? { id: "assignment" } : null);
+    row.status === where.status && (typeof where.role === "string" ? [where.role] : where.role.in as string[]).includes(row.role)) ? { id: "assignment" } : null);
 }
 
 beforeEach(() => {
@@ -48,6 +49,9 @@ describe("getAnnouncementKit authorization", () => {
   it.each(["manager_a", "team_a"])("allows %s, staff of this HOA", async (id) => {
     const kit = await getAnnouncementKit(user({ id }), "A", "pool_care");
     expect(kit.status).toBe("ready");
+    // Reading the page never records an approval, and only the manager may approve.
+    expect(kit.status === "ready" && kit.review?.canApprove).toBe(id === "manager_a");
+    expect(mocks.approval.createMany).not.toHaveBeenCalled();
   });
 
   it.each(["manager_b", "revoked_a", "board_a"])("denies %s with 403 and reads no share data", async (id) => {

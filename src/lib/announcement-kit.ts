@@ -55,8 +55,12 @@ export type AnnouncementKitContent = {
 };
 
 /** What the manager page renders: a ready kit, or why it cannot be sent yet. */
+type AnnouncementApprovalRecord = { approvedByName: string; approvedAt: string };
+/** Approval of the exact text on screen. `earlierApproval` is for text that has since changed. */
+export type AnnouncementReview = { textHash: string; canApprove: boolean; approval: AnnouncementApprovalRecord | null; earlierApproval: AnnouncementApprovalRecord | null };
+
 export type AnnouncementKitResult =
-  | { status: "ready"; communityName: string; serviceKey: string; serviceName: string; signUpUrl: string; qrSvg: string; kit: AnnouncementKitContent }
+  | { status: "ready"; review?: AnnouncementReview; communityName: string; serviceKey: string; serviceName: string; signUpUrl: string; qrSvg: string; kit: AnnouncementKitContent }
   | { status: "not_ready"; reason: "sharing_off" | "no_share" | "no_service_share"; communityName: string; serviceKey: string; serviceName: string };
 
 function cleanCommunityName(value: string): string {
