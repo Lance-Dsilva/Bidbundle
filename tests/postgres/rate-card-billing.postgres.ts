@@ -49,6 +49,7 @@ vi.mock("@/lib/server/notifications", async (original) => ({ ...await original<o
 
 import { moveOutOfHome, setHomeResidency } from "@/lib/server/home-residency";
 import { getResidentHoaHub } from "@/lib/server/hoa-market";
+import { sweepMinimumHomes } from "@/lib/server/minimum-homes";
 import { setServicePause } from "@/lib/server/service-pause";
 import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus } from "@/lib/server/hoa-market";
 import { storeProviderCredential } from "@/lib/server/provider-credentials";
@@ -941,4 +942,45 @@ it("keeps a paused home off the route when its overdue bill is paid, until the r
   expect(await open()).toEqual([]);
   await setServicePause(f.residents[0], f.requestId, false);
   expect((await open()).length).toBeGreaterThan(0);
+});
+
+it("tells residents first, and the provider after 30 days, that a service is below its minimum homes", async () => {
+  const f = await award(3, "pool_care", POOL, "pool_care");
+  const anchor = `${monthKey(2)}-05`;
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, anchor);
+  for (let index = 0; index < 2; index++) { await join(f, index); await saveCard(f, index); }
+  const since = async () => (await db.recurringPlan.findUniqueOrThrow({ where: { id: planId } })).belowMinimumSince;
+  const told = async (userId: string) => (await db.notification.findMany({ where: { userId, dedupeKey: { contains: `:${planId}:`, startsWith: "minimum-homes:" } }, orderBy: { createdAt: "asc" } })).map((row) => row.title);
+  const on = async (date: string) => { await travel(date); await sweepMinimumHomes(); await sweepMinimumHomes(); };
+
+  // Before the first service day there is nothing to be below.
+  await on(addDaysToDateKey(anchor, -1));
+  expect(await since()).toBeNull();
+  await on(anchor);
+  expect(await since()).toBe(anchor);
+  expect(await told(f.residents[0])).toEqual([expect.stringContaining("needs 1 more home")]);
+  expect(await told(f.provider)).toEqual([]);
+
+  // A third home resets the clock. Pausing it starts a new one.
+  await join(f, 2);
+  await saveCard(f, 2);
+  await on(addDaysToDateKey(anchor, 20));
+  expect(await since()).toBeNull();
+  await setServicePause(f.residents[2], f.requestId, true);
+  const again = addDaysToDateKey(anchor, 21);
+  await on(again);
+  await on(addDaysToDateKey(again, 29));
+  expect(await told(f.provider)).toEqual([]);
+  await on(addDaysToDateKey(again, 30));
+  expect(await since()).toBe(again);
+  expect(await told(f.residents[0])).toHaveLength(3);
+  expect(await told(f.residents[2])).toHaveLength(2);
+  expect(await told(f.provider)).toEqual([expect.stringContaining("below 3 homes for 30 days")]);
+
+  // Nothing ended by itself; the provider decides, with the usual notice.
+  expect(await db.recurringPlan.findUniqueOrThrow({ where: { id: planId } })).toMatchObject({ status: "active", endEffectiveDate: null });
+  await endRecurringPlan(f.provider, planId);
+  expect(await db.recurringPlan.findUniqueOrThrow({ where: { id: planId } })).toMatchObject({ status: "ending" });
+  await on(addDaysToDateKey(again, 31));
+  expect(await told(f.provider)).toHaveLength(1);
 });
