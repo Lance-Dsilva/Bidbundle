@@ -32,10 +32,12 @@ export async function getLaunchDashboard(): Promise<{ communities: LaunchCommuni
           status: true,
           category: true,
           minHomes: true,
+          serviceTemplateKey: true,
           _count: { select: { participations: { where: { response: "joined" } } } },
           // Awarding one quote marks the others rejected; they still count as received.
           bids: { where: { status: { notIn: ["draft", "withdrawn"] } }, select: { status: true } },
-          agreement: { select: { status: true } },
+          // Standard services (#122) are joined after the award, as enrollments.
+          agreement: { select: { status: true, _count: { select: { templateEnrollments: { where: { status: "active" } } } } } },
         },
       },
     },
@@ -69,7 +71,7 @@ export async function getLaunchDashboard(): Promise<{ communities: LaunchCommuni
         requestStatus: request.status,
         serviceLabel: serviceCategoryLabel(request.category),
         minHomes: request.minHomes,
-        joinedHomes: request._count.participations,
+        joinedHomes: request.serviceTemplateKey ? request.agreement?._count.templateEnrollments ?? 0 : request._count.participations,
         quotesReceived: request.bids.length,
         quoteChosen: request.agreement !== null || request.bids.some((bid) => bid.status === "accepted"),
         serviceActive: request.agreement?.status === "active",
