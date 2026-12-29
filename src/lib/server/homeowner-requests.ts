@@ -465,6 +465,8 @@ export type HomeownerDashboardSummary = {
   cold_start: boolean;
   active_requests: number;
   active_bids: number;
+  /** Running or forming services this account joined, whoever opened them. */
+  joined_services: number;
   total_saved_cents: number;
 };
 
@@ -481,7 +483,7 @@ const ACTIVE_REQUEST_STATUSES = [
 /**
  * Real counters for the homeowner shell and dashboard.
  *
- * Every number is an aggregate over rows this account owns. `total_saved_cents`
+ * Every number is an aggregate over rows this account owns or joined. `total_saved_cents`
  * is the only derived figure: for each awarded request, the difference between
  * the budget the homeowner set and what they actually agreed to pay — never a
  * placeholder, and never negative.
@@ -489,7 +491,7 @@ const ACTIVE_REQUEST_STATUSES = [
 export async function getHomeownerDashboard(
   ownerUserId: string,
 ): Promise<HomeownerDashboardSummary> {
-  const [totalRequests, activeRequests, activeBids, awarded] =
+  const [totalRequests, activeRequests, activeBids, joinedServices, awarded] =
     await Promise.all([
       db.hoaServiceRequest.count({ where: { createdByUserId: ownerUserId } }),
       db.hoaServiceRequest.count({
@@ -502,6 +504,16 @@ export async function getHomeownerDashboard(
         where: {
           status: "submitted",
           request: { createdByUserId: ownerUserId },
+        },
+      }),
+      // Standard services record a join on the agreement (#122), other requests as a participation.
+      db.hoaServiceRequest.count({
+        where: {
+          status: { in: [...ACTIVE_REQUEST_STATUSES] },
+          OR: [
+            { participations: { some: { userId: ownerUserId, response: "joined" } } },
+            { agreement: { templateEnrollments: { some: { payerUserId: ownerUserId, status: "active" } } } },
+          ],
         },
       }),
       db.hoaServiceRequest.findMany({
@@ -527,6 +539,7 @@ export async function getHomeownerDashboard(
     cold_start: totalRequests === 0,
     active_requests: activeRequests,
     active_bids: activeBids,
+    joined_services: joinedServices,
     total_saved_cents: totalSavedCents,
   };
 }

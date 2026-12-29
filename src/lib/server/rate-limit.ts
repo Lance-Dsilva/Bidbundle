@@ -24,6 +24,8 @@ export const RATE_LIMITS = {
   addressRequest: { attempts: 5, window: "15 m" },
   /** Public homepage forms. Each one emails staff, so the limit is lower. */
   websiteInquiry: { attempts: 5, window: "15 m" },
+  /** Public instant-price lookups by address; bounds address-list probing. */
+  instantPrices: { attempts: 20, window: "15 m" },
   /** Anonymous address-stage coverage reads, scoped to a salted network key. */
   onboardingCoverage: { attempts: 20, window: "5 m" },
   /** Per-account profile completion. Allows ordinary retries during onboarding. */

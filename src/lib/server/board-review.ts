@@ -5,6 +5,8 @@ import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { providerVerificationSelect, providerVerificationState } from "@/lib/provider-verification";
 import { parsePoolQuote } from "@/lib/pool-bid-template";
+import { rateCardSummary } from "@/lib/server/service-template-requests";
+import { serviceTemplateSchema, type RateCard } from "@/lib/service-templates/schema";
 import type { BoardCommunitySummary, BoardMemberSummary, BoardPolicy, BoardProposal, BoardReviewView, BoardRoundSummary, BoardRule } from "@/lib/board-types";
 import { boardCommentSchema, boardOpenSchema, boardPolicySchema, boardVoteSchema, type BoardCommentInput, type BoardOpenInput, type BoardPolicyInput, type BoardVoteInput } from "@/lib/validation/board";
 
@@ -49,15 +51,19 @@ export async function listBoardCommunities(actorId: string): Promise<BoardCommun
     policy: policyDto(community.boardPolicy), members: await memberRows(community.id), requests: community.hoaRequests })));
 }
 async function proposalsFor(requestId: string, client: Pick<Tx, "serviceBid" | "review"> = db): Promise<BoardProposal[]> {
-  // Rate-card bids (#122) are per-home tier prices, not totals; they join board rounds with the board screen update.
-  const bids = await client.serviceBid.findMany({ where: { requestId, status: "submitted", pricingBasis: { not: "rate_card" } }, orderBy: { amountCents: "asc" }, take: 100,
-    include: { provider: { select: { fullName: true, providerProfile: { select: { ...providerVerificationSelect, companyName: true, bio: true, businessStartedYear: true, trades: true, insuranceCoverageCents: true, insuranceExpiresAt: true, licenseDocumentId: true, insuranceDocumentId: true } } } } } });
+  const bids = await client.serviceBid.findMany({ where: { requestId, status: "submitted" }, orderBy: { amountCents: "asc" }, take: 100,
+    include: { request: { select: { serviceTemplateSnapshot: true } }, rateCards: { select: { bidVersion: true, rateCard: true } },
+      provider: { select: { fullName: true, providerProfile: { select: { ...providerVerificationSelect, companyName: true, bio: true, businessStartedYear: true, trades: true, insuranceCoverageCents: true, insuranceExpiresAt: true, licenseDocumentId: true, insuranceDocumentId: true } } } } } });
   const reviews = await client.review.groupBy({ by: ["providerUserId"], where: { providerUserId: { in: bids.map(b => b.providerUserId) }, status: "published" }, _avg: { rating: true }, _count: { rating: true } });
   return bids.map(bid => {
     const profile = bid.provider.providerProfile, rating = reviews.find(r => r.providerUserId === bid.providerUserId);
+    // A rate-card bid (#122) is priced per home by group size. Only the card for this exact version counts.
+    const template = bid.pricingBasis === "rate_card" ? serviceTemplateSchema.safeParse(bid.request.serviceTemplateSnapshot) : null;
+    const rateCard = bid.rateCards.find(card => card.bidVersion === bid.version)?.rateCard as RateCard | undefined;
     return { bidId: bid.id, version: bid.version, providerUserId: bid.providerUserId, providerName: profile?.companyName ?? bid.provider.fullName,
       providerBio: profile?.bio ?? null, businessStartedYear: profile?.businessStartedYear ?? null, trades: profile?.trades ?? [],
-      amountCents: bid.amountCents, currency: bid.currency, poolQuote: parsePoolQuote(bid.poolQuote), scope: bid.scope, exclusions: bid.exclusions,
+      amountCents: bid.amountCents, currency: bid.currency, pricingBasis: bid.pricingBasis,
+      ...(template ? { rateCardSummary: template.success && rateCard ? rateCardSummary(template.data, rateCard) : null } : {}), poolQuote: parsePoolQuote(bid.poolQuote), scope: bid.scope, exclusions: bid.exclusions,
       startDate: bid.proposedStartDate?.toISOString() ?? null, validUntil: bid.validUntil?.toISOString() ?? null,
       verified: providerVerificationState(profile).verified, rating: rating?._avg.rating ?? null, reviewCount: rating?._count.rating ?? 0,
       insuranceCoverageCents: profile?.insuranceCoverageCents ?? null, insuranceExpiresAt: profile?.insuranceExpiresAt?.toISOString() ?? null,
@@ -120,6 +126,7 @@ export async function openBoardReview(actorId: string, requestId: string, raw: B
     const all = await proposalsFor(requestId, tx), selected = input.bidIds.map(id => all.find(p => p.bidId === id));
     const deadline = new Date(input.deadline), now = new Date();
     if (deadline <= now || +deadline > +now + 30 * 86400000 || selected.some(p => !p || (p.validUntil && new Date(p.validUntil) <= deadline))) throw new HoaWorkflowError("Choose current proposals that remain valid through a deadline within 30 days.", 400);
+    if (selected.some(p => p!.pricingBasis === "rate_card" && !p!.rateCardSummary)) throw new HoaWorkflowError("A selected proposal has no readable prices. Ask the provider to re-submit before the board votes.", 409);
     await tx.boardReviewRound.updateMany({ where: { requestId, status: "open" }, data: { status: "cancelled", closedAt: now } });
     const id = randomUUID();
     await tx.boardReviewRound.create({ data: { id, communityId: current.communityId, requestId, openedByUserId: actorId, policyVersion: policy.version,

@@ -328,3 +328,8 @@ body[data-scene="0"] .quick:hover{color:var(--mint)}
 @media(max-height:680px) and (max-width:760px) and (min-height:561px){
  #text h2,#quote h2{font-size:min(5.6vw,3.75svh)}
 }
+/* Members reach their account from every scene. */
+.signin{display:inline-flex;align-items:center;min-height:44px;white-space:nowrap;text-shadow:0 2px 9px #021a1b}
+.signin:hover{color:var(--mint)}
+/* The smallest phones have no room beside the logo; the story menu has the same link. */
+@media(max-width:360px){header .signin{display:none}}

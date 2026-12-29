@@ -3629,11 +3629,6 @@ model ChattyLease {
   expiresAt DateTime
 }
 
-/// "I'm interested" in a coming-soon service (#127). A signed-in resident's
-/// interest is tied to their account, home and community; a visitor leaves an
-/// email and address, matched to a community when the address is on file.
-/// `notifiedAt` is set once the launch notice is queued, so each person hears
-/// about a launch once.
 /// A form sent from the public homepage. Read only by administrators; it never
 /// creates an account, community or vendor lead.
 model WebsiteInquiry {
@@ -3658,6 +3653,11 @@ model WebsiteInquiry {
   @@index([createdAt, id])
 }
 
+/// "I'm interested" in a coming-soon service (#127). A signed-in resident's
+/// interest is tied to their account, home and community; a visitor leaves an
+/// email and address, matched to a community when the address is on file.
+/// `notifiedAt` is set once the launch notice is queued, so each person hears
+/// about a launch once.
 model ServiceInterest {
   id           String         @id @default(cuid())
   /// Key from `src/content/marketing/service-catalog.json`.

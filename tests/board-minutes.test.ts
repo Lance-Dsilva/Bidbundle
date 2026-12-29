@@ -36,3 +36,10 @@ describe("complete board discussion export",()=>{
  it("refuses oversized discussion rather than silently omitting later comments",async()=>{const view=boardView();view.rounds[0].commentCount=1001;view.rounds[0].commentsTruncated=true;state.comments.mockResolvedValue(Array.from({length:1001},()=>({})));await expect(renderBoardMinutes(view,"round-1")).rejects.toMatchObject({status:413});});
  it("does not query private discussion after viewer access has been revoked",async()=>{const view=boardView();view.rounds[0].commentsTruncated=true;state.viewer.mockRejectedValue({status:403});await expect(renderBoardMinutes(view,"round-1")).rejects.toMatchObject({status:403});expect(state.comments).not.toHaveBeenCalled();});
 });
+
+it("records a rate card as per-home prices, not a whole-job total",async()=>{
+ const view=boardView();Object.assign(view.rounds[0].proposals[0],{amountCents:17000,pricingBasis:"rate_card",poolQuote:null,rateCardSummary:{priceUnit:"per_home_per_month",tiers:[{label:"3–5 homes",cents:17000},{label:"20+ homes",cents:11500}],options:[{label:"Spa: Yes",cents:1500}]}});
+ const text=vi.spyOn(PDFDocument.prototype,"text");await renderBoardMinutes(view,"round-1");const content=text.mock.calls.map(args=>args[0]).join("\n");
+ for(const expected of ["per home per month","3–5 homes: USD 170.00","20+ homes: USD 115.00","Spa: Yes: +USD 15.00"])expect(content).toContain(expected);
+ expect(content).not.toContain("Whole-job total");
+});
