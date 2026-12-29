@@ -49,6 +49,12 @@ type NavItem = {
  */
 const customerItems: NavItem[] = [
   {
+    label: "Website inquiries",
+    href: "/app/admin/website-inquiries",
+    icon: "mail",
+    match: (pathname) => pathname.startsWith("/app/admin/website-inquiries"),
+  },
+  {
     label: "Community interest",
     href: "/app/admin/community-interest",
     icon: "users",

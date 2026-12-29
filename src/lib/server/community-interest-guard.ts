@@ -41,6 +41,18 @@ export async function guardAddressRequest(request: Request): Promise<CommunityIn
   });
 }
 
+export const WEBSITE_INQUIRY_UNAVAILABLE = "We could not send your request. Please try again shortly.";
+
+/** The same protection for the public homepage forms. */
+export async function guardWebsiteInquiry(request: Request): Promise<CommunityInterestGuardFailure | null> {
+  return guardAnonymousIntake(request, {
+    limit: "websiteInquiry",
+    identifier: "website-inquiry-v1",
+    crossSite: "Send your request from this site.",
+    unavailable: WEBSITE_INQUIRY_UNAVAILABLE,
+  });
+}
+
 export const INSTANT_PRICES_UNAVAILABLE = "We could not look up prices right now. Please try again shortly.";
 
 /** The same protection for public instant-price lookups (#117). */
@@ -55,7 +67,7 @@ export async function guardInstantPrices(request: Request): Promise<CommunityInt
 
 async function guardAnonymousIntake(
   request: Request,
-  options: { limit: "communityInterest" | "serviceInterest" | "addressRequest" | "instantPrices"; identifier: string; crossSite: string; unavailable: string },
+  options: { limit: "communityInterest" | "serviceInterest" | "addressRequest" | "websiteInquiry" | "instantPrices"; identifier: string; crossSite: string; unavailable: string },
 ): Promise<CommunityInterestGuardFailure | null> {
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");

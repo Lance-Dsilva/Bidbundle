@@ -3629,6 +3629,30 @@ model ChattyLease {
   expiresAt DateTime
 }
 
+/// A form sent from the public homepage. Read only by administrators; it never
+/// creates an account, community or vendor lead.
+model WebsiteInquiry {
+  id            String   @id @default(cuid())
+  /// board | address | provider | contact
+  kind          String
+  email         String
+  contactName   String?
+  communityName String?
+  addressLine1  String?
+  city          String?
+  postalCode    String?
+  /// pool | garden | both
+  service       String?
+  businessName  String?
+  serviceArea   String?
+  /// Self-reported, unverified: ready | pending
+  credentials   String?
+  message       String?
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt, id])
+}
+
 /// "I'm interested" in a coming-soon service (#127). A signed-in resident's
 /// interest is tied to their account, home and community; a visitor leaves an
 /// email and address, matched to a community when the address is on file.

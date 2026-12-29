@@ -20,10 +20,10 @@ describe("Bundleen 3D homepage", () => {
     expect(html).toContain("Better rates.");
   });
 
-  it("keeps submissions disconnected on both versions", async () => {
+  it("lets both versions call only this site and blocks native form posts", async () => {
     for (const path of ["/", "/overview.html", "/bundleen-home/index.html", "/bundleen-home/overview.html"]) {
       const policy = (await request(path)).headers.get("Content-Security-Policy");
-      expect(policy).toContain("connect-src 'none'");
+      expect(policy).toContain("connect-src 'self'");
       expect(policy).toContain("form-action 'none'");
     }
   });

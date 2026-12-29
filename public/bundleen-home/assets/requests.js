@@ -56,7 +56,7 @@ function show(type){
  if(!Object.hasOwn(workflows,type)){if(panel.open)panel.close();return}
  const [title,action]=workflows[type]
  eyebrow.style.display=''
- eyebrow.textContent=type==='announcement'?brand:brand+' · Demo'
+ eyebrow.textContent=brand
  $('#title').removeAttribute('tabindex')
  $('#title').style.textAlign=''
  $('#title').style.margin=''
@@ -76,18 +76,34 @@ function show(type){
    const checked=all('.services input:checked')
    form.elements.service.value=checked.length===2?'both':checked[0]?.value||$('[data-route][aria-pressed="true"]')?.dataset.route||'pool'
   }
-  form.onsubmit=submit
+  form.onsubmit=e=>submit(e,type)
  }
  for(const other of all('dialog[open]'))if(other!==panel)other.close()
  if(!panel.open)panel.showModal()
  panel.scrollTop=0
 }
-function submit(e){
+async function submit(e,kind){
  e.preventDefault()
- const form=e.currentTarget,feedback=form.querySelector('[role=alert]')
+ const form=e.currentTarget,feedback=form.querySelector('[role=alert]'),button=form.querySelector('button')
+ if(button.disabled)return
+ feedback.textContent=''
  const data=Object.fromEntries(new FormData(form))
  if(Object.values(data).some(value=>!value.trim())){feedback.textContent='Complete each field before submitting.';return}
  if(data.zip&&(!/^[0-9]{5}$/.test(data.zip)||+data.zip<90001||+data.zip>96162)){feedback.textContent='The pilot is in California. Check your California ZIP code.';return}
+ const label=button.textContent
+ button.disabled=true
+ button.textContent='Sending…'
+ let problem='We could not send your request. Please try again, or email support@bundleen.com.'
+ let sent=false
+ try{
+  const response=await fetch('/api/website-inquiries',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind,...data}),signal:AbortSignal.timeout(15000)})
+  sent=response.status===201
+  if(response.status===429)problem='Too many requests. Please try again later, or email support@bundleen.com.'
+  if(response.status===400)problem='Check your entries and try again.'
+ }catch{}
+ // The visitor closed this form, or opened another one, while it was sending.
+ if(!form.isConnected||!panel.open)return
+ if(!sent){button.disabled=false;button.textContent=label;feedback.textContent=problem;return}
  const title=$('#title')
  eyebrow.style.display='none'
  title.textContent='Done'
