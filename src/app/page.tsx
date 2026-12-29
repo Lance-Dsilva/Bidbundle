@@ -30,7 +30,7 @@ export default function HomePage() {
           "A provider serving many homes on the same streets spends less time driving and can charge each home less. Bundleen groups neighbors who want the same recurring service so that saving reaches residents.",
           "Residents choose the services they want. Your HOA never has to run a vendor program, collect payments or field service calls.",
         ],
-        plannedTerms: "Planned for the first pilot: residents join or cancel a service any time, pay monthly after completed visits, and a problem reported within 48 hours of a visit is fixed or not charged. Reserve-fund revenue sharing is planned, subject to your community’s proposal. Your association’s terms will be confirmed before any paid pilot begins.",
+        plannedTerms: "Planned for the first pilot: residents join or cancel a service any time, pay monthly after completed visits, and a problem reported within 72 hours of a visit is fixed or not charged. Reserve-fund revenue sharing is planned, subject to your community’s proposal. Your association’s terms will be confirmed before any paid pilot begins.",
       }}
       steps={[
         { title: "Introduce your community.", body: "Tell us about your HOA through community onboarding, and approve the announcement we prepare for your residents." },
