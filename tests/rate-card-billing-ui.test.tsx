@@ -24,6 +24,13 @@ it("asks for no card until the provider sets the first service date", () => {
   show(billing({ state: "not_scheduled", offer: null }));
   expect(screen.getByText(/has not set the first service date yet/)).toBeTruthy();
   expect(screen.queryByText("Save a card")).toBeNull();
+  vi.useRealTimers();
+});
+
+it("shows the next visit instead of the start date once one is planned (#126)", () => {
+  show(billing({ state: "active", offer: null, nextVisitDate: "2027-02-09" }));
+  expect(screen.getByText("Next visit: Tue, Feb 9")).toBeTruthy();
+  expect(screen.queryByText(/Your visits start/)).toBeNull();
 });
 
 it("shows this month's set price, next month's estimate and the monthly maximum before consent", () => {
@@ -51,6 +58,7 @@ it("saves a card only after consent, and keeps a verified card when saving must 
 });
 
 it("tells a billed home when visits start and offers no second card", () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date("2027-01-10T12:00:00Z") });
   show(billing({ state: "active", offer: null }));
   expect(screen.getByText("Your card is saved. Your visits start Tue, Feb 2.")).toBeTruthy();
   expect(screen.queryByText("Save a card")).toBeNull();

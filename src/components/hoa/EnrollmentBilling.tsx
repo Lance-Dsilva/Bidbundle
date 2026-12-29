@@ -15,6 +15,7 @@ export type EnrollmentBillingClientView = {
   firstServiceDate: string | null;
   startDate: string | null;
   endDate: string | null;
+  nextVisitDate?: string | null;
   homesReady: number;
   prices: Array<{ month: string; homes: number; totalCents: number; final: boolean }>;
   paymentPlanId?: string | null;
@@ -64,7 +65,8 @@ export function EnrollmentBilling({ path, unit, billing, onSaved }: { path: stri
   return (
     <section aria-label="Monthly billing" className="mt-3 rounded-lg bg-[var(--canvas)] p-3 text-xs text-[var(--ink-900)]">
       <h5 className="font-semibold">Monthly billing</h5>
-      {billing.state === "active" && billing.startDate && !billing.paused ? <p className="mt-1">Your card is saved. Your visits start {day(billing.startDate)}.</p> : null}
+      {billing.nextVisitDate ? <p className="mt-1 font-semibold">Next visit: {day(billing.nextVisitDate)}</p> : null}
+      {billing.state === "active" && !billing.paused && !billing.nextVisitDate ? <p className="mt-1">Your card is saved.{billing.startDate && billing.startDate > new Date().toISOString().slice(0, 10) ? ` Your visits start ${day(billing.startDate)}.` : ""}</p> : null}
       {billing.paused ? <p role="status" className="mt-1 font-semibold">You paused this service. You get no new visits and pay for none until you resume.</p> : null}
       {billing.paymentPlanId ? (
         <p role="status" className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-900">

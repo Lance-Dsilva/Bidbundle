@@ -94,6 +94,8 @@ export type EnrollmentBillingView = {
   /** The home's own first visit date once it has (or if it now sets up) a card. */
   startDate: string | null;
   endDate: string | null;
+  /** The home's next visit that has not started or been cancelled. Null when none is planned yet. */
+  nextVisitDate: string | null;
   /** Homes with a card, which is the group size that sets the price. */
   homesReady: number;
   /** All-in price for the month being served, and for the next one. `final` once counted. */
@@ -136,12 +138,12 @@ export async function pricedHomes(client: Pick<Tx, "recurringPlan" | "recurringS
 
 /** Billing part of the resident's service card. Null while billing is off or the home has not joined. */
 export async function enrollmentBilling(
-  client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge">,
+  client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge" | "serviceVisit">,
   agreementId: string, template: ServiceTemplate, rateCard: RateCard, enrollment: EnrollmentRow | null, viewerId: string,
 ): Promise<EnrollmentBillingView | null> {
   if (!rateCardBillingEnabled() || !enrollment) return null;
   const plan = await client.recurringPlan.findUnique({ where: { agreementId } });
-  const none = { firstServiceDate: null, startDate: null, endDate: null, homesReady: 0, prices: [], paymentPlanId: null, paused: null, offer: null };
+  const none = { firstServiceDate: null, startDate: null, endDate: null, nextVisitDate: null, homesReady: 0, prices: [], paymentPlanId: null, paused: null, offer: null };
   if (!plan || plan.pricingSource !== "rate_card") return { state: "not_scheduled", ...none };
   const homesReady = await client.recurringSubscription.count({ where: { planId: plan.id, ...SERVED_HOMES } });
   const mine = await client.recurringSubscription.findFirst({ where: { planId: plan.id, enrollmentId: enrollment.id, status: "active" } });
@@ -156,13 +158,18 @@ export async function enrollmentBilling(
     const homes = row?.pricedHomes ?? Math.max(1, homesReady + (mine && !mine.paymentPausedAt && !mine.residentPausedAt ? 0 : 1));
     return { month, homes, totalCents: residentQuote(template, rateCard, homes, answers, fees).totalCents, final: Boolean(row) };
   });
+  const planned = mine ? await client.serviceVisit.findMany({
+    where: { recurringSubscriptionId: mine.id, status: { in: ["unscheduled", "scheduled"] } },
+    orderBy: { occurrence: { serviceDate: "asc" } }, select: { occurrence: { select: { recurringLocalDate: true, movedToDate: true } } },
+  }) : [];
+  const nextVisitDate = planned.map(({ occurrence }) => occurrence.movedToDate ?? occurrence.recurringLocalDate).find((date) => date !== null && date >= today) ?? null;
   const canAccept = plan.status === "active" && !mine && enrollment.payerUserId === viewerId;
   // Joined, but with a bill for this service that failed and is still unpaid: it is paid before a card is saved.
   const owes = canAccept && Boolean(await unpaidBill(client, plan.id, viewerId));
   const offer = canAccept && !owes ? offerTerms(plan, { template, rateCard }, enrollment) : null;
   return {
     state: plan.status === "ending" || plan.status === "ended" ? "ending" : mine ? "active" : "card_needed",
-    firstServiceDate: plan.anchorDate, startDate: mine?.startDate ?? offer?.startDate ?? null, endDate: plan.endEffectiveDate, homesReady, prices,
+    firstServiceDate: plan.anchorDate, startDate: mine?.startDate ?? offer?.startDate ?? null, endDate: plan.endEffectiveDate, nextVisitDate, homesReady, prices,
     paymentPlanId: owes || (mine?.paymentPausedAt && mine.payerUserId === viewerId) ? plan.id : null,
     paused: mine?.payerUserId === viewerId ? Boolean(mine.residentPausedAt) : null,
     offer: offer ? { termsToken: offer.termsToken, monthlyMaximumCents: recurringMonthlyMaximumWithFee({ monthlyPriceCents: offer.monthlyCapCents, billingMode: "monthly", cadenceDays: 7 }, fees), ...fees } : null,
