@@ -430,6 +430,21 @@ describe("dashboard counters", () => {
     expect(summary.total_saved_cents).toBe(0);
   });
 
+  it("counts services the resident joined, not only requests they opened", async () => {
+    const { getHomeownerDashboard } = await import("@/lib/server/homeowner-requests");
+    const count = vi.spyOn(db.hoaServiceRequest, "count").mockImplementation((async (args: { where: Record<string, unknown> }) =>
+      args.where.createdByUserId ? 0 : 2) as never);
+    try {
+      expect(await getHomeownerDashboard("user-1")).toMatchObject({ active_requests: 0, joined_services: 2 });
+      expect(count).toHaveBeenCalledWith({ where: expect.objectContaining({ OR: [
+        { participations: { some: { userId: "user-1", response: "joined" } } },
+        { agreement: { templateEnrollments: { some: { payerUserId: "user-1", status: "active" } } } },
+      ] }) });
+    } finally {
+      count.mockRestore();
+    }
+  });
+
   it("no longer reports unread notifications under a messages label", () => {
     // The shell showed this as the "Messages" badge while it counted unread
     // *notifications* — which the bell beside it already displays. The badge
