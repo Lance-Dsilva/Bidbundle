@@ -17,6 +17,7 @@ import type { BidSummary, ResidentHoaHub, VisitSummary } from "@/lib/hoa-types";
 import { serviceCategoryLabel } from "@/lib/service-categories";
 import { PoolBidComparison } from "@/components/hoa/PoolBidComparison";
 import { HomeResidencyCard } from "@/components/hoa/HomeResidencyCard";
+import { InviteNeighbors } from "@/components/sharing/InviteNeighbors";
 import { ServiceEnrollmentCard } from "@/components/hoa/ServiceEnrollmentCard";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 import { POOL_TIER_LABELS, isPoolTier, type PoolTier } from "@/lib/pool-bid-template";
@@ -227,6 +228,7 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
                       </div>
                     )}
 
+                    {!request.serviceTemplateKey && joinOpen && request.viewerResponse === "joined" ? <InviteNeighbors requestId={request.id} /> : null}
                     {["collecting_interest", "open_for_bids"].includes(request.status) && <VendorReferralForm requestId={request.id} />}
                     {request.poolTemplate ? <PoolBidComparison template={request.poolTemplate} tierCounts={request.tierCounts} viewerPoolTier={request.viewerPoolTier} bids={bids} /> : bids.length > 0 ? <BidList bids={bids} winner={winner} /> : null}
                   </article>

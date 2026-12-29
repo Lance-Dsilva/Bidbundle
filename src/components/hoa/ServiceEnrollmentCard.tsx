@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EnrollmentBilling, type EnrollmentBillingClientView } from "@/components/hoa/EnrollmentBilling";
+import { InviteNeighbors } from "@/components/sharing/InviteNeighbors";
 import { PRICE_UNIT_LABELS, PRICE_UNIT_SHORT_LABELS } from "@/lib/service-templates/display";
 import { MIN_GROUP_HOMES } from "@/lib/service-templates/schema";
 import type { AnswerPrice, ResidentQuote, TierQuote } from "@/lib/service-templates/resident-quote";
@@ -296,6 +297,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
         )}
       </div>
 
+      {view.joinedByYou ? <InviteNeighbors requestId={requestId} /> : null}
       {notice ? <p role="status" className="mt-2 text-xs text-[var(--teal-800)]">{notice}</p> : null}
       {error ? <p role="alert" className="mt-2 text-xs text-red-700">{error}</p> : null}
     </section>

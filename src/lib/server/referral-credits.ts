@@ -23,6 +23,12 @@ export async function lockReferralWallet(tx: Tx, payerUserId: string) {
 async function activeHome(tx: Tx, userId: string, communityId: string) {
   return tx.communityMembership.findFirst({ where: { userId, communityId, status: "active", unitId: { not: null }, user: { isVerified: true, role: "homeowner" }, unit: { occupancyStatus: "occupied" } } });
 }
+/** One link per resident and service, shared by invites (#120) and credits (#55). */
+export async function neighborLink(tx: Tx, owner: { userId: string; unitId: string; requestId: string; communityId: string }) {
+  const link = await tx.neighborReferralLink.upsert({ where: { requestId_referrerUserId: { requestId: owner.requestId, referrerUserId: owner.userId } }, create: { code: randomBytes(24).toString("base64url"), requestId: owner.requestId, communityId: owner.communityId, referrerUserId: owner.userId, referrerUnitId: owner.unitId }, update: {} });
+  if (link.referrerUnitId !== owner.unitId) throw new HoaWorkflowError("Your original referral home changed. Contact your community manager.", 409);
+  return link;
+}
 export async function createNeighborReferralLink(userId: string, requestId: string) {
   enabled();
   return db.$transaction(async tx => {
@@ -31,8 +37,7 @@ export async function createNeighborReferralLink(userId: string, requestId: stri
     if (!request || request.kind !== "optional_group" || request.status !== "collecting_interest" || request.participantsLockedAt || (request.enrollmentClosesAt && request.enrollmentClosesAt <= new Date()) || !request.publicShare?.enabled || !request.community.publicShare || request.community.status !== "active") throw new HoaWorkflowError("This service is not open for referrals.", 409);
     const home = await activeHome(tx, userId, request.communityId);
     if (!home?.unitId) throw new HoaWorkflowError("An active community home is required.", 403);
-    const link = await tx.neighborReferralLink.upsert({ where: { requestId_referrerUserId: { requestId, referrerUserId: userId } }, create: { code: randomBytes(24).toString("base64url"), requestId, communityId: request.communityId, referrerUserId: userId, referrerUnitId: home.unitId }, update: {} });
-    if (link.referrerUnitId !== home.unitId) throw new HoaWorkflowError("Your original referral home changed. Contact your community manager.", 409);
+    const link = await neighborLink(tx, { userId, unitId: home.unitId, requestId, communityId: request.communityId });
     return { path: `/c/${request.community.publicShare.token}/r/${request.publicShare.token}?ref=${link.code}`, rewardCents: rewardCents() };
   });
 }

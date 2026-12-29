@@ -12,6 +12,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError, requireActiveResident } from "@/lib/server/hoa";
 import { FeeConfigError, readFeeConfig } from "@/lib/server/fee-config";
+import { recordInviteJoin } from "@/lib/server/neighbor-invite-joins";
 import { requireHomeResidency } from "@/lib/server/home-residency";
 import { requestTemplate } from "@/lib/server/service-template-requests";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
@@ -172,7 +173,7 @@ export async function getServiceEnrollment(userId: string, requestId: string, an
  * homes joined or left in the meantime and the group moved to another size band,
  * `expectedTotalCents` no longer matches and the resident reviews the new price.
  */
-export async function joinServiceEnrollment(userId: string, requestId: string, input: { answers: unknown; expectedTotalCents: number }) {
+export async function joinServiceEnrollment(userId: string, requestId: string, input: { answers: unknown; expectedTotalCents: number }, inviteCode?: string) {
   await authorize(db, userId, requestId);
   const result = await db.$transaction(async (tx) => {
     // Serialise joins for this service so the group size is exact.
@@ -195,6 +196,7 @@ export async function joinServiceEnrollment(userId: string, requestId: string, i
         answers, templateHash: loaded.agreement.rateCard!.templateHash, feeBps: fees.feeBps, feeMinCents: fees.feeMinCents,
       },
     });
+    await recordInviteJoin(tx, { code: inviteCode, userId, requestId, unitId: loaded.membership.unitId });
     // Home details belong to the home: later services start from them (#118).
     // One native upsert per detail, in key order, so joins of different services
     // on the same home neither collide on insert nor deadlock.

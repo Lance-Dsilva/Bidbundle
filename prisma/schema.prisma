@@ -3620,6 +3620,16 @@ model NeighborReferralLink {
   @@unique([requestId, referrerUserId])
 }
 
+/// A home that joined a service from a neighbor's invite link (#120). Shown to the inviter as a count only.
+model NeighborInviteJoin {
+  requestId String
+  joinedUnitId String
+  linkCode String
+  joinedAt DateTime @default(now())
+  @@id([requestId, joinedUnitId])
+  @@index([linkCode])
+}
+
 /// One reward per referred household. Void never creates a debt for a resident.
 model ReferralCredit {
   id String @id
