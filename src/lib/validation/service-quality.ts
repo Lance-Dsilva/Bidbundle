@@ -12,8 +12,11 @@ export const serviceQualityResolutionSchema = z.object({
   note: text,
 }).strict();
 
+/** Residents have 72 hours after completion to report a problem (owner decision, 2026-12-28). */
+export const QUALITY_REPORT_WINDOW_MS = 72 * 60 * 60 * 1000;
+
 export function withinQualityReportWindow(completedAt: Date | null, now: Date): boolean {
   if (!completedAt) return false;
   const elapsed = now.getTime() - completedAt.getTime();
-  return Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= 72 * 60 * 60 * 1000;
+  return Number.isFinite(elapsed) && elapsed >= 0 && elapsed <= QUALITY_REPORT_WINDOW_MS;
 }

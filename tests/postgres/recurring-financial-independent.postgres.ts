@@ -1,11 +1,15 @@
 import { createHash, randomUUID } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@/generated/prisma/client";
-import { beforeAll, afterAll, it, expect, vi } from "vitest";
+import { beforeAll, afterAll, afterEach, describe, it, expect, vi } from "vitest";
 const injection = vi.hoisted(() => ({ db: null as PrismaClient | null }));
 vi.mock("@/lib/server/db", () => ({ db: new Proxy({}, { get(_target, key) { const db = injection.db!; const v = Reflect.get(db, key); return typeof v === "function" ? v.bind(db) : v; } }) }));
 const processor=vi.hoisted(()=>({create:vi.fn(),retrieve:vi.fn(),confirm:vi.fn(),chargeRetrieve:vi.fn(),refundCreate:vi.fn(),refundRetrieve:vi.fn(),refundList:vi.fn(),transferRetrieve:vi.fn(),reversalCreate:vi.fn(),reversalRetrieve:vi.fn(),reversalList:vi.fn()}));
 vi.mock("stripe",()=>({default:class{charges={retrieve:processor.chargeRetrieve};refunds={create:processor.refundCreate,retrieve:processor.refundRetrieve,list:processor.refundList};transfers={retrieve:processor.transferRetrieve,createReversal:processor.reversalCreate,retrieveReversal:processor.reversalRetrieve,listReversals:processor.reversalList};paymentIntents={create:processor.create,retrieve:processor.retrieve,confirm:processor.confirm};}}));
+// The release guard keeps recurring off in live mode. Tests that need the live
+// path open only this gate; every other live check stays real.
+const liveGate=vi.hoisted(()=>({open:false}));
+vi.mock("@/lib/server/stripe-payment-readiness",()=>{const ready=()=>process.env.STRIPE_MODE!=="live"||liveGate.open;return{stripePaymentsReady:ready,assertStripePaymentsReady:()=>{if(!ready())throw new Error("Payments are being set up.");}};});
 vi.mock("@vercel/blob", () => ({ put: vi.fn(async () => ({})), del: vi.fn(), get: vi.fn() }));
 vi.mock("@/lib/server/notifications", async original => ({ ...await original<object>(), scheduleOutboxDrain: vi.fn() }));
 import { createHoaRequest, respondToOptionalRequest, transitionHoaRequest, submitBid, awardBid, saveDayPlan, updateVisitStatus, closeOccurrence } from "@/lib/server/hoa-market";
@@ -99,9 +103,15 @@ async function historicalClock<T>(binding:{planId:string;subscriptionId:string;a
 }
 
 
-async function financialFixture(){
- vi.stubEnv('STRIPE_TEST_PAYMENTS','0');
+async function financialFixture(mode:'test'|'live'='test'){
+ vi.stubEnv('STRIPE_TEST_PAYMENTS','0');vi.stubEnv('STRIPE_MODE','test');liveGate.open=false;
  const f=await seed('landscaping',{paid:true,startDate:'2024-12-20T18:00:00.000Z'});
+ if(mode==='live'){
+  // The award flow would call Stripe in live mode, so mark the finished award live here.
+  // Owned disposable database only; replica mode skips the immutability trigger.
+  await first.$transaction(async tx=>{await tx.$executeRawUnsafe('SET LOCAL session_replication_role=replica');await tx.hoaServiceRequest.update({where:{id:f.requestId},data:{stripeMode:'live'}});await tx.serviceAgreement.update({where:{id:f.agreementId},data:{stripeMode:'live'}});});
+  vi.stubEnv('STRIPE_MODE','live');liveGate.open=true;
+ }
  await first.user.update({where:{id:f.manager.id},data:{isVerified:true}});
  const timezone='America/Chicago';await first.hoaProfile.update({where:{communityId:f.community.id},data:{timezone}});
  const agreement=await first.serviceAgreement.findUniqueOrThrow({where:{id:f.agreementId}});
@@ -112,7 +122,7 @@ async function financialFixture(){
  const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
  const planToken=hash(terms),subscriptionToken=recurringConsentToken(planToken,f.residents[0].user.id,membership.id,membership.unitId!,anchorDate,10001);
  const today=zonedDateKey(new Date(),timezone),customerId=`cus_${f.tag}`;
- await first.user.update({where:{id:f.residents[0].user.id},data:{stripeTestCustomerId:customerId}});
+ await first.user.update({where:{id:f.residents[0].user.id},data:mode==='live'?{stripeLiveCustomerId:customerId,stripeTestCustomerId:`cus_sandbox_${f.tag}`}:{stripeTestCustomerId:customerId}});
  await historicalClock({planId,subscriptionId,anchorDate,planToken,subscriptionToken},async()=>{
   await proposeRecurringPlan(f.manager.id,{id:planId,agreementId:f.agreementId,monthlyPriceCents:10001,billingMode:'monthly',anchorDate:today,cadenceDays:7});
   await acceptRecurringPlan(f.provider.id,planId,planToken);
@@ -129,13 +139,14 @@ async function financialFixture(){
  }
  const bill=await sealRecurringMonth(planId,subscriptionId,'2025-01');
  await first.adminAccessGrant.update({where:{userId:f.admin.id},data:{level:'owner'}});
- await setHoaShareRate(f.admin.id,f.community.id,200);
- await first.providerProfile.update({where:{userId:f.provider.id},data:{stripeTestAccountId:`acct_${f.tag}`,stripeTestPayoutStatus:'active'}});
- vi.stubEnv('STRIPE_TEST_PAYMENTS','1');vi.stubEnv('RECURRING_TEST_PAYMENTS','1');vi.stubEnv('STRIPE_SECRET_KEY','sk_test_fake');
+ if(mode==='test')await setHoaShareRate(f.admin.id,f.community.id,200);
+ await first.providerProfile.update({where:{userId:f.provider.id},data:mode==='live'?{stripeLiveAccountId:`acct_${f.tag}`,stripeLivePayoutStatus:'active',stripeTestAccountId:`acct_sandbox_${f.tag}`,stripeTestPayoutStatus:'active'}:{stripeTestAccountId:`acct_${f.tag}`,stripeTestPayoutStatus:'active'}});
+ vi.stubEnv('STRIPE_TEST_PAYMENTS','1');vi.stubEnv('RECURRING_TEST_PAYMENTS','1');vi.stubEnv('STRIPE_SECRET_KEY',`sk_${mode}_fake`);
  return {...f,bill,planId,subscriptionId,visits};
 }
 
 import { recurringConsentToken } from '@/lib/server/recurring-plans';
+import { runRecurringFinancialWorker } from '@/lib/server/recurring-financial-worker';
 import { prepareRecurringCharge, chargeRecurringSource } from '@/lib/server/recurring-payments';
 import { requestRecurringRefund, reserveRecurringRefund, processRecurringRefund } from '@/lib/server/recurring-refunds';
 import { setHoaShareRate, createHoaShareStatement, markHoaShareStatementPaid } from '@/lib/server/hoa-revenue-share';
@@ -273,4 +284,65 @@ it('recurring visit105 has an audited zero-charge redo without bypassing finite 
  await updateVisitStatus(f.provider.id,redo.id,{status:'completed',completionNote:null});await reconcileQualityResolution(claim.id);
  expect((await first.serviceQualityClaim.findUniqueOrThrow({where:{id:claim.id}})).resolution).toBe('redo_complete');
  expect(await first.recurringChargeLine.count({where:{visitId:redo.id}})).toBe(0);expect(await first.recurringBillLine.count({where:{visitId:redo.id}})).toBe(0);expect(await first.stripeTestPayment.count({where:{visitId:redo.id}})).toBe(0);expect(await first.outboxEvent.count({where:{dedupeKey:`stripe-test-charge:${redo.id}`}})).toBe(0);
+});
+
+/** Visits are completed at the real current time, so move only the worker's clock. */
+async function afterReportWindow(work:()=>Promise<unknown>,hours=73){
+ vi.useFakeTimers({toFake:['Date'],now:Date.now()+hours*60*60*1000});
+ try{await work();}finally{vi.useRealTimers();}
+}
+it('waits until the 72-hour report window closes before creating a monthly charge',async()=>{
+ const f=await financialFixture();processor.create.mockRejectedValue(new Error('synthetic outage'));
+ const charges=()=>first.recurringCharge.count({where:{monthlyBillId:f.bill.id}});
+ const scan=async()=>{for(let n=0;n<4;n++)await runRecurringFinancialWorker();};
+ await scan();expect(await charges()).toBe(0);
+ await afterReportWindow(scan,71);expect(await charges()).toBe(0);
+ await afterReportWindow(scan,73);expect(await charges()).toBe(1);
+});
+describe('Stripe mode separation (#56)',()=>{
+ afterEach(()=>{liveGate.open=false;vi.stubEnv('STRIPE_MODE','test');});
+ it('charges a live plan with live identities only and stamps every row from its parent',async()=>{
+  const f=await financialFixture('live');const charge=await prepareRecurringCharge({monthlyBillId:f.bill.id});
+  expect(charge).toMatchObject({stripeMode:'live',customerId:`cus_${f.tag}`,providerAccountId:`acct_${f.tag}`,amountCents:8801,hoaShareCents:0,referralCreditCents:0});
+  expect((await first.recurringPlan.findUniqueOrThrow({where:{id:f.planId}})).stripeMode).toBe('live');
+  expect((await first.recurringSubscription.findUniqueOrThrow({where:{id:f.subscriptionId}})).stripeMode).toBe('live');
+  let remote:any;
+  processor.create.mockImplementation(async(data:any)=>remote={id:`pi_${charge.id}`,livemode:true,status:'requires_confirmation',...data});
+  processor.retrieve.mockImplementation(async()=>({...remote}));processor.confirm.mockImplementation(async()=>remote={...remote,status:'succeeded',latest_charge:`ch_${charge.id}`});
+  expect((await chargeRecurringSource({monthlyBillId:f.bill.id})).status).toBe('succeeded');
+  expect(await first.hoaShareEntry.count({where:{recurringChargeId:charge.id}})).toBe(0);
+  await expect(first.recurringCharge.update({where:{id:charge.id},data:{stripeMode:'test'}})).rejects.toThrow('Stripe mode is immutable');
+  const line=await first.recurringChargeLine.findFirstOrThrow({where:{chargeId:charge.id}});
+  // A caller cannot pick the mode: the parent charge decides it.
+  const refund=await requestRecurringRefund(f.admin.id,line.visitId,{id:randomUUID(),amountCents:1,reason:'service_quality'});expect(refund.stripeMode).toBe('live');
+ });
+ it('refuses a sandbox processor object for a live charge',async()=>{
+  const f=await financialFixture('live');const charge=await prepareRecurringCharge({monthlyBillId:f.bill.id});
+  processor.create.mockImplementation(async(data:any)=>({id:`pi_${charge.id}`,livemode:false,status:'requires_confirmation',...data}));processor.confirm.mockClear();
+  await expect(chargeRecurringSource({monthlyBillId:f.bill.id})).rejects.toThrow('identity mismatch');expect(processor.confirm).not.toHaveBeenCalled();
+ });
+ it('never charges a historical sandbox bill once the deployment is live',async()=>{
+  const f=await financialFixture();processor.create.mockClear();
+  vi.stubEnv('STRIPE_MODE','live');vi.stubEnv('STRIPE_SECRET_KEY','sk_live_fake');liveGate.open=true;
+  await expect(prepareRecurringCharge({monthlyBillId:f.bill.id})).rejects.toThrow('different payment environment');
+  await expect(chargeRecurringSource({monthlyBillId:f.bill.id})).rejects.toThrow('different payment environment');
+  expect(processor.create).not.toHaveBeenCalled();
+  // The scheduled worker must not pick it up either, however far its scan gets.
+  processor.create.mockRejectedValue(new Error('synthetic outage'));await afterReportWindow(async()=>{for(let n=0;n<4;n++)await runRecurringFinancialWorker();});
+  expect(await first.recurringCharge.count({where:{monthlyBillId:f.bill.id}})).toBe(0);
+  vi.stubEnv('STRIPE_MODE','test');vi.stubEnv('STRIPE_SECRET_KEY','sk_test_fake');liveGate.open=false;
+  await afterReportWindow(async()=>{for(let n=0;n<4;n++)await runRecurringFinancialWorker();});
+  expect(await first.recurringCharge.count({where:{monthlyBillId:f.bill.id,stripeMode:'test'}})).toBe(1);
+ });
+ it('refuses a live charge in a community with an HOA share',async()=>{
+  const f=await financialFixture('live');await first.community.update({where:{id:f.community.id},data:{hoaRevenueShareBps:200}});
+  await expect(prepareRecurringCharge({monthlyBillId:f.bill.id})).rejects.toThrow('not available for live payments');
+  await first.community.update({where:{id:f.community.id},data:{hoaRevenueShareBps:0}});
+  await prepareRecurringCharge({monthlyBillId:f.bill.id});
+ });
+ it('rejects an event from the other environment as evidence for a charge',async()=>{
+  const f=await paidFixture();const eventId=`evt_${f.tag}`;
+  await first.stripeTestEvent.create({data:{id:eventId,stripeMode:'live',eventType:'charge.refunded',objectId:`ch_${f.charge.id}`,occurredAt:new Date()}});
+  await expect(first.recurringFinancialObservation.create({data:{eventId,chargeId:f.charge.id,eventType:'charge.refunded',objectId:`ch_${f.charge.id}`,processorChargeId:`ch_${f.charge.id}`,refundedCents:0,reversedCents:0,disputed:false}})).rejects.toThrow('Event Stripe mode mismatch');
+ });
 });

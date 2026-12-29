@@ -1,4 +1,7 @@
 import "server-only";
+import { stripeLivemode } from "@/lib/server/stripe-mode";
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
+import { recurringMoneyEnabled } from "@/lib/server/recurring-mode";
 import { recordReferralSourceReview } from "@/lib/server/referral-credits";
 import type Stripe from "stripe";
 import { paymentCashCents, paymentRefundedCashCents, providerTransferSource } from "@/lib/referral-credit-amounts";
@@ -10,9 +13,10 @@ import { enqueueVerifiedPaymentOutcome } from "@/lib/server/product-analytics-pa
 const objectId=(v:string|{id:string}|null)=>typeof v==="string"?v:v?.id??null;
 /** Returns false only for an event with no recurring owner; never creates money from an event. */
 export async function reconcileRecurringFinancialEvent(eventId:string){
- if(process.env.RECURRING_TEST_PAYMENTS!=="1"||process.env.RECURRING_PLANS!=="1"||process.env.STRIPE_TEST_PAYMENTS!=="1")return false;
+ if(!recurringMoneyEnabled())return false;
  const stripe=recurringTestClient();const event=await db.stripeTestEvent.findUniqueOrThrow({where:{id:eventId}});
  if(event.accountId)return false;
+ requireStripeRecordMode(event);
  if(event.processedAt)return true;
  let chargeId:string|null=null;let intentId:string|null=null;let eventTransfer:Stripe.Transfer|null=null;let dispute:Stripe.Dispute|null=null;
  if(event.eventType.startsWith("payment_intent."))intentId=event.objectId;
@@ -21,7 +25,7 @@ export async function reconcileRecurringFinancialEvent(eventId:string){
  const owned=await db.recurringCharge.findUniqueOrThrow({where:{id:op.chargeId}});
  if(refund.id!==event.objectId||objectId(refund.charge)!==owned.stripeChargeId||objectId(refund.payment_intent)!==owned.stripePaymentIntentId||refund.amount!==(op.cashAmountCents??op.amountCents)||refund.currency!==owned.currency||(op.stripeRefundId&&op.stripeRefundId!==refund.id))throw new HoaWorkflowError("Recurring refund event ownership mismatch.",409);
  const original=await stripe.charges.retrieve(owned.stripeChargeId!);
- if(original.id!==owned.stripeChargeId||original.livemode!==false||original.amount!==paymentCashCents(owned)||original.currency!==owned.currency||objectId(original.payment_intent)!==owned.stripePaymentIntentId)throw new HoaWorkflowError("Recurring refund source mismatch.",409);
+ if(original.id!==owned.stripeChargeId||original.livemode!==stripeLivemode()||original.amount!==paymentCashCents(owned)||original.currency!==owned.currency||objectId(original.payment_intent)!==owned.stripePaymentIntentId)throw new HoaWorkflowError("Recurring refund source mismatch.",409);
  await recordRecurringRefundSnapshot(op,refund);
  }}
  else if(event.eventType.startsWith("charge.dispute.")){dispute=await stripe.disputes.retrieve(event.objectId);chargeId=objectId(dispute.charge);}
@@ -40,14 +44,14 @@ export async function reconcileRecurringFinancialEvent(eventId:string){
   const updated=intent?await recordRecurringIntent(tx,c,intent):c;
   if(eventTransfer){eventTransfer=await stripe.transfers.retrieve(event.objectId);if(eventTransfer.id!==event.objectId)throw new HoaWorkflowError("Recurring transfer event identity mismatch.",409);}
   if(dispute){dispute=await stripe.disputes.retrieve(event.objectId);if(dispute.id!==event.objectId||objectId(dispute.charge)!==updated.stripeChargeId)throw new HoaWorkflowError("Recurring dispute event identity mismatch.",409);}
-  const eventTransferOwned=!eventTransfer||(!!updated.transferAttemptedAt&&eventTransfer.livemode===false&&eventTransfer.amount===updated.transferAmountCents&&eventTransfer.currency===updated.currency&&objectId(eventTransfer.destination)===updated.providerAccountId&&objectId(eventTransfer.source_transaction)===providerTransferSource(updated)&&eventTransfer.transfer_group===`recurring_${updated.id}`&&eventTransfer.metadata.bundleenRecurringChargeId===updated.id&&(!updated.stripeTransferId||updated.stripeTransferId===eventTransfer.id));
+  const eventTransferOwned=!eventTransfer||(!!updated.transferAttemptedAt&&eventTransfer.livemode===stripeLivemode()&&eventTransfer.amount===updated.transferAmountCents&&eventTransfer.currency===updated.currency&&objectId(eventTransfer.destination)===updated.providerAccountId&&objectId(eventTransfer.source_transaction)===providerTransferSource(updated)&&eventTransfer.transfer_group===`recurring_${updated.id}`&&eventTransfer.metadata.bundleenRecurringChargeId===updated.id&&(!updated.stripeTransferId||updated.stripeTransferId===eventTransfer.id));
 
   if(updated.stripeChargeId){
    const charge=await stripe.charges.retrieve(updated.stripeChargeId);
-   if(charge.id!==updated.stripeChargeId||charge.livemode!==false||charge.amount!==paymentCashCents(c)||charge.currency!==c.currency||objectId(charge.customer)!==c.customerId||objectId(charge.payment_intent)!==c.stripePaymentIntentId)throw new HoaWorkflowError("Recurring financial source mismatch.",409);
+   if(charge.id!==updated.stripeChargeId||charge.livemode!==stripeLivemode()||charge.amount!==paymentCashCents(c)||charge.currency!==c.currency||objectId(charge.customer)!==c.customerId||objectId(charge.payment_intent)!==c.stripePaymentIntentId)throw new HoaWorkflowError("Recurring financial source mismatch.",409);
    let reason=charge.disputed?"processor_dispute":charge.amount_refunded!==paymentRefundedCashCents(updated)?"unknown_refund":eventTransfer&&!eventTransferOwned?"unknown_transfer":null;
    let reversed=updated.observedReversedCents;
-   if(updated.stripeTransferId||(eventTransfer&&eventTransferOwned)){const transfer=updated.stripeTransferId?await stripe.transfers.retrieve(updated.stripeTransferId):eventTransfer!;if(transfer.id!==(updated.stripeTransferId??event.objectId)||transfer.livemode!==false||transfer.amount!==updated.transferAmountCents||transfer.currency!==updated.currency||objectId(transfer.destination)!==updated.providerAccountId||objectId(transfer.source_transaction)!==providerTransferSource(updated)||transfer.metadata.bundleenRecurringChargeId!==updated.id||transfer.transfer_group!==`recurring_${updated.id}`)throw new HoaWorkflowError("Recurring transfer source mismatch.",409);if(!updated.stripeTransferId){if(!updated.transferAttemptedAt)throw new HoaWorkflowError("Unreserved recurring transfer requires reconciliation.",409);await tx.recurringCharge.update({where:{id:c.id},data:{stripeTransferId:transfer.id}});}reversed=transfer.amount_reversed;if(reversed!==updated.providerReversedCents)reason??="unknown_reversal";}
+   if(updated.stripeTransferId||(eventTransfer&&eventTransferOwned)){const transfer=updated.stripeTransferId?await stripe.transfers.retrieve(updated.stripeTransferId):eventTransfer!;if(transfer.id!==(updated.stripeTransferId??event.objectId)||transfer.livemode!==stripeLivemode()||transfer.amount!==updated.transferAmountCents||transfer.currency!==updated.currency||objectId(transfer.destination)!==updated.providerAccountId||objectId(transfer.source_transaction)!==providerTransferSource(updated)||transfer.metadata.bundleenRecurringChargeId!==updated.id||transfer.transfer_group!==`recurring_${updated.id}`)throw new HoaWorkflowError("Recurring transfer source mismatch.",409);if(!updated.stripeTransferId){if(!updated.transferAttemptedAt)throw new HoaWorkflowError("Unreserved recurring transfer requires reconciliation.",409);await tx.recurringCharge.update({where:{id:c.id},data:{stripeTransferId:transfer.id}});}reversed=transfer.amount_reversed;if(reversed!==updated.providerReversedCents)reason??="unknown_reversal";}
    const hold=reason??updated.reconciliationHoldReason;
    await tx.recurringCharge.update({where:{id:c.id},data:{observedRefundedCents:charge.amount_refunded,observedReversedCents:reversed,reconciliationHoldReason:hold,...(charge.disputed?{status:"disputed"}: {})}});
   }

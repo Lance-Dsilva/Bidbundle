@@ -27,14 +27,14 @@ it('rejects a new occupant or manager without original payer ownership',async()=
 });
 it('keeps historical payments accessible to the original payer after cancellation and projects no processor secrets',async()=>{
  const rows=await getRecurringPaymentHistory('payer','plan');
- expect(db.recurringCharge.findMany.mock.calls[0][0].where).toEqual({planId:'plan',payerUserId:'payer'});
+ expect(db.recurringCharge.findMany.mock.calls[0][0].where).toEqual({planId:'plan',stripeMode:'test',payerUserId:'payer'});
  expect(rows[0]).toMatchObject({amountCents:1001,refundedCents:1000,providerNetCents:null,holdReason:'billing_review',canRecover:false});
  for(const secret of ['cus_private','pm_private','acct_private','ch_private','private@example.test','private_processor_reason'])expect(JSON.stringify(rows)).not.toContain(secret);
 });
 it('limits provider history to their own charges and computes net entitlement after settled refunds',async()=>{
  db.user.findUnique.mockResolvedValue({id:'provider',role:'provider',isVerified:true});
  const rows=await getRecurringPaymentHistory('provider','plan');
- expect(db.recurringCharge.findMany.mock.calls[0][0].where).toEqual({planId:'plan',providerUserId:'provider'});
+ expect(db.recurringCharge.findMany.mock.calls[0][0].where).toEqual({planId:'plan',stripeMode:'test',providerUserId:'provider'});
  expect(rows[0].providerNetCents).toBe(1);
 });
 it('does not query financial records while the adapter is disabled',async()=>{

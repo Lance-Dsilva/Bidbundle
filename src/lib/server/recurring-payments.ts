@@ -1,4 +1,7 @@
 import "server-only";
+import { isStripeSecretKeyForMode, stripeLivemode, stripeMode } from "@/lib/server/stripe-mode";
+import { accountField, customerField, payoutField, requireStripeRecordMode } from "@/lib/server/stripe-provenance";
+import { recurringMoneyEnabled } from "@/lib/server/recurring-mode";
 import Stripe from "stripe";
 import { referralPaymentChargeHold } from "@/lib/server/referral-payment-evidence";
 import { randomUUID } from "node:crypto";
@@ -13,7 +16,7 @@ import { chargeFeeConfig, withFeeReview } from "@/lib/server/charge-fee-config";
 import { recurringConsentToken } from "@/lib/server/recurring-plans";
 
 function enabled() {
-  if (process.env.RECURRING_PLANS !== "1" || process.env.RECURRING_TEST_PAYMENTS !== "1" || process.env.STRIPE_TEST_PAYMENTS !== "1") throw new HoaWorkflowError("Recurring sandbox payments are unavailable.",503);
+  if (!recurringMoneyEnabled()) throw new HoaWorkflowError("Recurring payments are unavailable.",503);
 }
 /** Immutable source reservation only: no processor calls and no dispatch until SQL gates exist. */
 export async function prepareRecurringCharge(source: { monthlyBillId: string } | { visitId: string }) {
@@ -34,6 +37,7 @@ export async function prepareRecurringCharge(source: { monthlyBillId: string } |
     await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "id"=${initialPlan.agreementId} FOR UPDATE`;
     await tx.$queryRaw`SELECT "id" FROM "RecurringPlan" WHERE "id"=${initialPlan.id} FOR UPDATE`;
     const plan = await tx.recurringPlan.findUniqueOrThrow({where:{id:initialPlan.id}});
+    requireStripeRecordMode(plan);
     const sub = await tx.recurringSubscription.findUniqueOrThrow({where:{id:subscriptionId}});
     const where = "monthlyBillId" in source ? {monthlyBillId:source.monthlyBillId} : {sourceVisitId:source.visitId};
     const existing = await tx.recurringCharge.findUnique({where});
@@ -44,12 +48,14 @@ export async function prepareRecurringCharge(source: { monthlyBillId: string } |
     if (visits.length !== visitIds.length || visits.some(v=>v.recurringSubscriptionId!==sub.id || v.unitId!==sub.unitId || v.billingPayerUserId!==sub.payerUserId || v.redoOfVisitId || v.status!=="completed" || !v.completedAt || sub.acceptedAt>v.completedAt || sub.cardVerifiedAt!>v.completedAt || v.occurrence.recurringPlanId!==plan.id || v.occurrence.agreementId!==plan.agreementId || !v.allocatedVisitCents || (bill && (v.recurringMonth!==bill.month || billLines!.find(l=>l.visitId===v.id)?.amountCents!==v.allocatedVisitCents)))) throw new HoaWorkflowError("Completed service does not match recurring authorization.",409);
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${sub.payerUserId} FOR SHARE`;
     const payer=await tx.user.findUniqueOrThrow({where:{id:sub.payerUserId}});
-    if (!payer.isVerified || payer.stripeTestCustomerId!==sub.customerId) throw new HoaWorkflowError("Original payer customer requires review.",409);
+    if (!payer.isVerified || payer[customerField()]!==sub.customerId) throw new HoaWorkflowError("Original payer customer requires review.",409);
     await tx.$queryRaw`SELECT "userId" FROM "ProviderProfile" WHERE "userId"=${plan.providerUserId} FOR SHARE`;
     const provider=await tx.providerProfile.findUnique({where:{userId:plan.providerUserId}});
-    if (provider?.accountStatus!=="active" || provider.stripeTestPayoutStatus!=="active" || !provider.stripeTestAccountId) throw new HoaWorkflowError("Provider sandbox payouts must be active.",409);
+    if (provider?.accountStatus!=="active" || provider[payoutField()]!=="active" || !provider[accountField()]) throw new HoaWorkflowError("Provider payouts must be active.",409);
     await tx.$queryRaw`SELECT "id" FROM "Community" WHERE "id"=${plan.communityId} FOR UPDATE`;
     const community=await tx.community.findUniqueOrThrow({where:{id:plan.communityId}});
+    // Same rule as one-time payments: live charges never carry an HOA share.
+    if (stripeLivemode() && community.hoaRevenueShareBps!==0) throw new HoaWorkflowError("HOA revenue sharing is not available for live payments.",409);
     // Fee on top (#137): the resident pays the sealed provider total plus one
     // Bundleen fee for the charge, spread across its visit lines.
     const feeConfig=chargeFeeConfig();
@@ -64,8 +70,8 @@ export async function prepareRecurringCharge(source: { monthlyBillId: string } |
     if (earlier.reduce((n:number,c:{amountCents:number})=>n+c.amountCents,0)+sum("grossCents")>recurringMonthlyMaximumWithFee({monthlyPriceCents:sub.monthlyCapCents,billingMode:plan.billingMode,cadenceDays:plan.cadenceDays},feeConfig)) throw new HoaWorkflowError("This month's charges would exceed the accepted monthly maximum. Billing review required.",409);
     const chargeId=randomUUID();
     // Referral credit may only reduce Bundleen's fee, never the provider's price.
-    const credit=sum("grossCents")>=50?await reserveReferralCredit(tx,{kind:"recurring",id:chargeId},sub.payerUserId,plan.communityId,sum("grossCents"),sum("feeCents")):null;
-    const charge=await tx.recurringCharge.create({data:{id:chargeId,...(credit?{cashAmountCents:credit.cashCents,referralCreditCents:credit.creditCents}:{}),monthlyBillId:bill?.id??null,sourceVisitId:bill?null:sourceVisit!.id,planId:plan.id,subscriptionId:sub.id,agreementId:plan.agreementId,communityId:plan.communityId,payerUserId:sub.payerUserId,providerUserId:plan.providerUserId,unitId:sub.unitId,localMonth:bill?.month??visits[0].recurringMonth!,customerId:sub.customerId,paymentMethodId:sub.paymentMethodId,receiptEmail:sub.receiptEmail,providerAccountId:provider.stripeTestAccountId,termsToken:sub.termsToken,currency:plan.currency,amountCents:sum("grossCents"),platformFeeCents:sum("feeCents"),providerAmountCents:sum("providerCents"),hoaShareCents:sum("hoaCents"),feeBps:feeConfig.feeBps,hoaBps:community.hoaRevenueShareBps,reconciliationHoldReason:sum("grossCents")<50?"below_minimum":null}});
+    const credit=!stripeLivemode()&&sum("grossCents")>=50?await reserveReferralCredit(tx,{kind:"recurring",id:chargeId},sub.payerUserId,plan.communityId,sum("grossCents"),sum("feeCents")):null;
+    const charge=await tx.recurringCharge.create({data:{id:chargeId,...(credit?{cashAmountCents:credit.cashCents,referralCreditCents:credit.creditCents}:{}),monthlyBillId:bill?.id??null,sourceVisitId:bill?null:sourceVisit!.id,planId:plan.id,subscriptionId:sub.id,agreementId:plan.agreementId,communityId:plan.communityId,payerUserId:sub.payerUserId,providerUserId:plan.providerUserId,unitId:sub.unitId,localMonth:bill?.month??visits[0].recurringMonth!,customerId:sub.customerId,paymentMethodId:sub.paymentMethodId,receiptEmail:sub.receiptEmail,providerAccountId:provider[accountField()]!,termsToken:sub.termsToken,currency:plan.currency,amountCents:sum("grossCents"),platformFeeCents:sum("feeCents"),providerAmountCents:sum("providerCents"),hoaShareCents:sum("hoaCents"),feeBps:feeConfig.feeBps,hoaBps:community.hoaRevenueShareBps,reconciliationHoldReason:sum("grossCents")<50?"below_minimum":null}});
     await tx.recurringChargeLine.createMany({data:lines.map(({grossCents,feeCents,providerCents,hoaCents,visitId,localDate})=>({chargeId:charge.id,visitId,localDate,grossCents,feeCents,providerCents,hoaCents}))});
     return charge;
   });
@@ -78,29 +84,32 @@ export async function getRecurringPaymentHistory(actor: string, planId: string) 
   const plan=await db.recurringPlan.findUnique({where:{id:planId}});
   if (!plan || (plan.providerUserId!==actor && !await db.recurringSubscription.findFirst({where:{planId,payerUserId:actor}}))) throw new HoaWorkflowError("Plan not found.",404);
   const provider=user.role==="provider"&&plan.providerUserId===actor;
-  const charges=await db.recurringCharge.findMany({where:{planId,...(provider?{providerUserId:actor}:{payerUserId:actor})},orderBy:{createdAt:"desc"},take:100});
+  const charges=await db.recurringCharge.findMany({where:{planId,stripeMode:stripeMode(),...(provider?{providerUserId:actor}:{payerUserId:actor})},orderBy:{createdAt:"desc"},take:100});
   return Promise.all(charges.map(async c=>{
     const lines=await db.recurringChargeLine.findMany({where:{chargeId:c.id},orderBy:{localDate:"asc"}});
     const providerNetCents=provider?lines.reduce((sum,l)=>sum+recurringLineRefundBalance(l,l.refundedCents).providerRemainingCents,0):null;
-    return {id:c.id,planId:c.planId,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,status:c.status,amountCents:c.amountCents,feeCents:c.platformFeeCents,cashAmountCents:paymentCashCents(c),referralCreditCents:c.referralCreditCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&process.env.RECURRING_PLANS==="1"&&process.env.RECURRING_TEST_PAYMENTS==="1"&&process.env.STRIPE_TEST_PAYMENTS==="1"&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
+    return {id:c.id,planId:c.planId,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,status:c.status,amountCents:c.amountCents,feeCents:c.platformFeeCents,cashAmountCents:paymentCashCents(c),referralCreditCents:c.referralCreditCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&recurringMoneyEnabled()&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
   }));
 }
 
+/** Named for its first use; returns a client for the configured Stripe mode. */
 export function recurringTestClient() {
   enabled();
   const key=process.env.STRIPE_SECRET_KEY;
-  if (!key || !/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) throw new HoaWorkflowError("Recurring sandbox payments are unavailable.",503);
+  if (!isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Recurring payments are unavailable.",503);
   return new Stripe(key,{timeout:8000,maxNetworkRetries:0});
 }
 export function recurringIntentMatches(intent: Stripe.PaymentIntent, charge: RecurringCharge, methods: string[] = []) {
-  if ((charge.stripePaymentIntentId && intent.id!==charge.stripePaymentIntentId) || intent.livemode!==false || intent.amount!==paymentCashCents(charge) || intent.currency!==charge.currency || intent.customer!==charge.customerId || intent.receipt_email!==charge.receiptEmail || intent.metadata.bundleenRecurringChargeId!==charge.id || (intent.payment_method!==charge.paymentMethodId && !methods.includes(String(intent.payment_method)) && !(intent.payment_method===null && intent.status==="requires_payment_method"))) throw new HoaWorkflowError("Recurring processor identity mismatch.",409);
+  if ((charge.stripePaymentIntentId && intent.id!==charge.stripePaymentIntentId) || intent.livemode!==stripeLivemode() || intent.amount!==paymentCashCents(charge) || intent.currency!==charge.currency || intent.customer!==charge.customerId || intent.receipt_email!==charge.receiptEmail || intent.metadata.bundleenRecurringChargeId!==charge.id || (intent.payment_method!==charge.paymentMethodId && !methods.includes(String(intent.payment_method)) && !(intent.payment_method===null && intent.status==="requires_payment_method"))) throw new HoaWorkflowError("Recurring processor identity mismatch.",409);
 }
 export async function lockRecurringCharge(tx: Prisma.TransactionClient,id:string) {
   // Every subsequent financial path takes constituent visits before charge.
   const lines=await tx.recurringChargeLine.findMany({where:{chargeId:id},orderBy:{visitId:"asc"}});
   for(const line of lines) await tx.$queryRaw`SELECT "id" FROM "ServiceVisit" WHERE "id"=${line.visitId} FOR UPDATE`;
   await tx.$queryRaw`SELECT "id" FROM "RecurringCharge" WHERE "id"=${id} FOR UPDATE`;
-  return tx.recurringCharge.findUniqueOrThrow({where:{id}});
+  const charge=await tx.recurringCharge.findUniqueOrThrow({where:{id}});
+  requireStripeRecordMode(charge);
+  return charge;
 }
 function remoteStatus(intent:Stripe.PaymentIntent) {
   return intent.status==="succeeded"?"succeeded":intent.status==="requires_action"?"requires_action":intent.status==="requires_payment_method"?"failed":intent.status==="canceled"?"canceled":"processing";
@@ -169,8 +178,9 @@ export async function getRecurringReceipt(actor:string,id:string){
  const user=await db.user.findUnique({where:{id:actor}});
  const c=await db.recurringCharge.findUnique({where:{id}});
  if(!user?.isVerified||!c||c.payerUserId!==actor||!c.stripeChargeId||!c.stripePaymentIntentId)throw new HoaWorkflowError("Receipt not found.",404);
+ requireStripeRecordMode(c);
  const charge=await stripe.charges.retrieve(c.stripeChargeId);
- if(charge.id!==c.stripeChargeId||charge.livemode!==false||!charge.paid||charge.payment_intent!==c.stripePaymentIntentId||charge.customer!==c.customerId||charge.amount!==paymentCashCents(c)||charge.currency!==c.currency||!charge.receipt_url)throw new HoaWorkflowError("Receipt requires billing review.",409);
+ if(charge.id!==c.stripeChargeId||charge.livemode!==stripeLivemode()||!charge.paid||charge.payment_intent!==c.stripePaymentIntentId||charge.customer!==c.customerId||charge.amount!==paymentCashCents(c)||charge.currency!==c.currency||!charge.receipt_url)throw new HoaWorkflowError("Receipt requires billing review.",409);
  let url:URL;try{url=new URL(charge.receipt_url);}catch{throw new HoaWorkflowError("Receipt is unavailable.",409);}
  if(url.protocol!=="https:"||url.hostname!=="pay.stripe.com"||url.port||url.username||url.password||!url.pathname.startsWith("/receipts/"))throw new HoaWorkflowError("Receipt is unavailable.",409);
  const current=await db.user.findUnique({where:{id:actor}});

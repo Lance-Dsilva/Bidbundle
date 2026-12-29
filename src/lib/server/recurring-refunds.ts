@@ -1,4 +1,6 @@
 import "server-only";
+import { stripeLivemode } from "@/lib/server/stripe-mode";
+import { requireStripeRecordMode } from "@/lib/server/stripe-provenance";
 import type Stripe from "stripe";
 import type { Prisma, RecurringChargeRefund } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
@@ -39,6 +41,7 @@ export async function processRecurringRefund(id:string){
  let op=await db.recurringChargeRefund.findUniqueOrThrow({where:{id}});
  let charge=await db.recurringCharge.findUniqueOrThrow({where:{id:op.chargeId}});
  if(op.status==="succeeded")return;
+ requireStripeRecordMode(charge);
  if((op.cashAmountCents??op.amountCents)===0){
   await db.$transaction(async tx=>{
    const c=await lockRecurringCharge(tx,op.chargeId);const current=await tx.recurringChargeRefund.findUniqueOrThrow({where:{id}});
@@ -56,7 +59,7 @@ export async function processRecurringRefund(id:string){
  }else{
  if(!charge.stripeChargeId||!charge.stripePaymentIntentId)throw new HoaWorkflowError("Missing original recurring payment identity.",409);
  const remoteCharge=await stripe.charges.retrieve(charge.stripeChargeId);
- if(remoteCharge.livemode!==false||remoteCharge.amount!==paymentCashCents(charge)||remoteCharge.currency!==charge.currency||objectId(remoteCharge.payment_intent)!==charge.stripePaymentIntentId)throw new HoaWorkflowError("Original recurring charge mismatch.",409);
+ if(remoteCharge.livemode!==stripeLivemode()||remoteCharge.amount!==paymentCashCents(charge)||remoteCharge.currency!==charge.currency||objectId(remoteCharge.payment_intent)!==charge.stripePaymentIntentId)throw new HoaWorkflowError("Original recurring charge mismatch.",409);
  let refund:Stripe.Refund|null=op.stripeRefundId?await stripe.refunds.retrieve(op.stripeRefundId):null;
  if(!refund&&op.refundAttemptedAt){const prior=await stripe.refunds.list({charge:charge.stripeChargeId,limit:100});const matches=prior.data.filter(r=>r.metadata?.bundleenRecurringRefundId===id);if(prior.has_more||matches.length>1)throw new HoaWorkflowError("Recurring refund requires reconciliation.",409);refund=matches[0]??null;}
  if(!refund){
@@ -64,7 +67,7 @@ export async function processRecurringRefund(id:string){
   if(op.stripeRefundId)refund=await stripe.refunds.retrieve(op.stripeRefundId);
   else refund=await db.$transaction(async tx=>{const c=await lockRecurringCharge(tx,op.chargeId);const current=await tx.recurringChargeRefund.findUniqueOrThrow({where:{id}});if(current.stripeRefundId)return stripe.refunds.retrieve(current.stripeRefundId);if(c.reconciliationHoldReason||!current.refundAttemptedAt||Date.now()-current.refundAttemptedAt.getTime()>WINDOW)throw new HoaWorkflowError("Recurring refund requires reconciliation.",409);await requireStripeRefundOwner(tx,current.actorUserId);
  const fresh=await stripe.charges.retrieve(c.stripeChargeId!);
- if(fresh.livemode!==false||!fresh.paid||fresh.amount!==paymentCashCents(c)||fresh.currency!==c.currency||objectId(fresh.customer)!==c.customerId||objectId(fresh.payment_intent)!==c.stripePaymentIntentId||fresh.amount_refunded!==paymentRefundedCashCents(c)||fresh.disputed)throw new HoaWorkflowError("Recurring refund needs financial reconciliation.",409);
+ if(fresh.livemode!==stripeLivemode()||!fresh.paid||fresh.amount!==paymentCashCents(c)||fresh.currency!==c.currency||objectId(fresh.customer)!==c.customerId||objectId(fresh.payment_intent)!==c.stripePaymentIntentId||fresh.amount_refunded!==paymentRefundedCashCents(c)||fresh.disputed)throw new HoaWorkflowError("Recurring refund needs financial reconciliation.",409);
  return stripe.refunds.create({charge:c.stripeChargeId!,amount:current.cashAmountCents??current.amountCents,metadata:{bundleenRecurringRefundId:id}},{idempotencyKey:`recurring_refund_${id}`});},{timeout:20000});
  }
  if(refund.amount!==(op.cashAmountCents??op.amountCents)||refund.currency!==charge.currency||objectId(refund.charge)!==charge.stripeChargeId||objectId(refund.payment_intent)!==charge.stripePaymentIntentId||refund.metadata?.bundleenRecurringRefundId!==id)throw new HoaWorkflowError("Recurring refund identity mismatch.",409);
@@ -75,14 +78,14 @@ export async function processRecurringRefund(id:string){
  charge=await db.recurringCharge.findUniqueOrThrow({where:{id:op.chargeId}});
  if(!charge.stripeTransferId||charge.transferAmountCents===null)throw new HoaWorkflowError("Missing recurring transfer identity.",409);
  const transfer=await stripe.transfers.retrieve(charge.stripeTransferId);
- if(transfer.livemode!==false||transfer.amount!==charge.transferAmountCents||transfer.currency!==charge.currency||objectId(transfer.destination)!==charge.providerAccountId||objectId(transfer.source_transaction)!==providerTransferSource(charge)||transfer.metadata.bundleenRecurringChargeId!==charge.id)throw new HoaWorkflowError("Recurring transfer identity mismatch.",409);
+ if(transfer.livemode!==stripeLivemode()||transfer.amount!==charge.transferAmountCents||transfer.currency!==charge.currency||objectId(transfer.destination)!==charge.providerAccountId||objectId(transfer.source_transaction)!==providerTransferSource(charge)||transfer.metadata.bundleenRecurringChargeId!==charge.id)throw new HoaWorkflowError("Recurring transfer identity mismatch.",409);
  let reversal:Stripe.TransferReversal|null=op.stripeReversalId?await stripe.transfers.retrieveReversal(transfer.id,op.stripeReversalId):null;
  if(!reversal&&op.reversalAttemptedAt){const prior=await stripe.transfers.listReversals(transfer.id,{limit:100});const matches=prior.data.filter(r=>r.metadata?.bundleenRecurringRefundId===id);if(prior.has_more||matches.length>1)throw new HoaWorkflowError("Recurring reversal requires reconciliation.",409);reversal=matches[0]??null;}
  if(!reversal){
   op=await db.$transaction(async tx=>{await lockRecurringCharge(tx,op.chargeId);const current=await tx.recurringChargeRefund.findUniqueOrThrow({where:{id}});if(current.reversalAttemptedAt&&Date.now()-current.reversalAttemptedAt.getTime()>WINDOW)throw new HoaWorkflowError("Recurring reversal attempt requires reconciliation.",409);return current.reversalAttemptedAt?current:tx.recurringChargeRefund.update({where:{id},data:{reversalAttemptedAt:new Date()}});});
   reversal=await db.$transaction(async tx=>{const c=await lockRecurringCharge(tx,op.chargeId);const current=await tx.recurringChargeRefund.findUniqueOrThrow({where:{id}});if(current.stripeReversalId)return stripe.transfers.retrieveReversal(c.stripeTransferId!,current.stripeReversalId);if(!current.reversalAttemptedAt||Date.now()-current.reversalAttemptedAt.getTime()>WINDOW)throw new HoaWorkflowError("Recurring reversal requires reconciliation.",409);await requireStripeRefundOwner(tx,current.actorUserId);
  const fresh=await stripe.transfers.retrieve(c.stripeTransferId!);
- if(fresh.livemode!==false||fresh.amount!==c.transferAmountCents||fresh.currency!==c.currency||objectId(fresh.destination)!==c.providerAccountId||objectId(fresh.source_transaction)!==providerTransferSource(c)||fresh.amount_reversed!==c.providerReversedCents)throw new HoaWorkflowError("Recurring reversal needs financial reconciliation.",409);
+ if(fresh.livemode!==stripeLivemode()||fresh.amount!==c.transferAmountCents||fresh.currency!==c.currency||objectId(fresh.destination)!==c.providerAccountId||objectId(fresh.source_transaction)!==providerTransferSource(c)||fresh.amount_reversed!==c.providerReversedCents)throw new HoaWorkflowError("Recurring reversal needs financial reconciliation.",409);
  return stripe.transfers.createReversal(c.stripeTransferId!,{amount:current.providerReversalCents,metadata:{bundleenRecurringRefundId:id}},{idempotencyKey:`recurring_reversal_${id}`});},{timeout:20000});
  }
  if(reversal.amount!==op.providerReversalCents||reversal.currency!==charge.currency||objectId(reversal.transfer)!==charge.stripeTransferId||reversal.metadata?.bundleenRecurringRefundId!==id)throw new HoaWorkflowError("Recurring reversal identity mismatch.",409);

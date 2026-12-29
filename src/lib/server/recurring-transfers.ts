@@ -1,4 +1,6 @@
 import "server-only";
+import { stripeLivemode } from "@/lib/server/stripe-mode";
+import { accountField, payoutField, requireStripeRecordMode } from "@/lib/server/stripe-provenance";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { lockRecurringCharge, recurringTestClient } from "@/lib/server/recurring-payments";
@@ -18,23 +20,23 @@ async function eligibility(tx:Prisma.TransactionClient,c:RecurringCharge){
  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${c.providerUserId} FOR SHARE`;
  await tx.$queryRaw`SELECT "userId" FROM "ProviderProfile" WHERE "userId"=${c.providerUserId} FOR SHARE`;
  const profile=await tx.providerProfile.findUnique({where:{userId:c.providerUserId}});
- if(profile?.accountStatus!=="active"||profile.stripeTestPayoutStatus!=="active"||profile.stripeTestAccountId!==c.providerAccountId)throw new HoaWorkflowError("Original provider payout account requires review.",409);
+ if(profile?.accountStatus!=="active"||profile[payoutField()]!=="active"||profile[accountField()]!==c.providerAccountId)throw new HoaWorkflowError("Original provider payout account requires review.",409);
  return lines.reduce((n,l)=>n+recurringLineRefundBalance(l,l.refundedCents).providerRemainingCents,0);
 }
 function verify(t:Stripe.Transfer,c:RecurringCharge){
- if(t.livemode!==false||t.amount!==c.transferAmountCents||t.currency!==c.currency||remoteId(t.destination)!==c.providerAccountId||remoteId(t.source_transaction)!==providerTransferSource(c)||t.transfer_group!==`recurring_${c.id}`||t.metadata.bundleenRecurringChargeId!==c.id||t.amount_reversed!==c.providerReversedCents)throw new HoaWorkflowError("Recurring transfer identity requires reconciliation.",409);
+ if(t.livemode!==stripeLivemode()||t.amount!==c.transferAmountCents||t.currency!==c.currency||remoteId(t.destination)!==c.providerAccountId||remoteId(t.source_transaction)!==providerTransferSource(c)||t.transfer_group!==`recurring_${c.id}`||t.metadata.bundleenRecurringChargeId!==c.id||t.amount_reversed!==c.providerReversedCents)throw new HoaWorkflowError("Recurring transfer identity requires reconciliation.",409);
 }
 async function verifyFunding(stripe:Stripe,c:RecurringCharge){
  if(paymentCashCents(c)>0){
   const charge=await stripe.charges.retrieve(c.stripeChargeId!);
-  if(charge.livemode!==false||!charge.paid||charge.disputed||charge.amount!==paymentCashCents(c)||charge.currency!==c.currency||remoteId(charge.customer)!==c.customerId||remoteId(charge.payment_intent)!==c.stripePaymentIntentId||charge.amount_refunded!==paymentRefundedCashCents(c))throw new HoaWorkflowError("Recurring charge requires reconciliation before payout.",409);
+  if(charge.livemode!==stripeLivemode()||!charge.paid||charge.disputed||charge.amount!==paymentCashCents(c)||charge.currency!==c.currency||remoteId(charge.customer)!==c.customerId||remoteId(charge.payment_intent)!==c.stripePaymentIntentId||charge.amount_refunded!==paymentRefundedCashCents(c))throw new HoaWorkflowError("Recurring charge requires reconciliation before payout.",409);
  }
  const account=await stripe.accounts.retrieve(c.providerAccountId);
- if(account.id!==c.providerAccountId||account.metadata?.bundleenProviderUserId!==c.providerUserId||account.capabilities?.transfers!=="active"||!account.payouts_enabled)throw new HoaWorkflowError("Provider sandbox payouts are unavailable.",409);
+ if(account.id!==c.providerAccountId||account.metadata?.bundleenProviderUserId!==c.providerUserId||account.capabilities?.transfers!=="active"||!account.payouts_enabled)throw new HoaWorkflowError("Provider payouts are unavailable.",409);
  if(c.referralCreditCents>0){
   const balance=await stripe.balance.retrieve();
   const available=balance.available.filter(b=>b.currency===c.currency).reduce((n,b)=>n+b.amount,0);
-  if(balance.livemode!==false||available<(c.transferAmountCents??c.providerAmountCents)+c.hoaShareCents)throw new HoaWorkflowError("Referral payment is awaiting platform funding. Your credit is reserved; no card charge or reduced provider payout will be substituted.",409);
+  if(balance.livemode!==stripeLivemode()||available<(c.transferAmountCents??c.providerAmountCents)+c.hoaShareCents)throw new HoaWorkflowError("Referral payment is awaiting platform funding. Your credit is reserved; no card charge or reduced provider payout will be substituted.",409);
  }
 }
 async function recordTransfer(tx:Prisma.TransactionClient,c:RecurringCharge,id:string){
@@ -45,6 +47,7 @@ export async function transferRecurringCharge(id:string){
  const stripe=recurringTestClient();
  let c=await db.recurringCharge.findUniqueOrThrow({where:{id}});
  if(c.stripeTransferId)return;
+ requireStripeRecordMode(c);
  // Read-only recovery always precedes new eligibility checks, including new holds.
  if(c.transferAttemptedAt){
   const list=await stripe.transfers.list({transfer_group:`recurring_${c.id}`,limit:100});
