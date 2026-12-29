@@ -3355,6 +3355,8 @@ model RecurringPlan {
   endedAt DateTime?
   lastGeneratedMonth String?
   lastReminderYear Int?
+  /// Local date since which fewer homes than the minimum are active (#131). Null at or above it.
+  belowMinimumSince String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([status, updatedAt])

@@ -1,3 +1,4 @@
+import { sweepMinimumHomes } from "@/lib/server/minimum-homes";
 import { sweepMissedVisits } from "@/lib/server/missed-visits";
 import { sweepServiceNotices } from "@/lib/server/service-notices";
 import { purgeExpiredAnonymousAnalytics } from "@/lib/server/anonymous-analytics";
@@ -59,6 +60,8 @@ async function drain(request: Request): Promise<NextResponse> {
     const credentials = await sweepProviderCredentialExpirations();
     let missedVisits: Awaited<ReturnType<typeof sweepMissedVisits>> | null = null;
     try { missedVisits = await sweepMissedVisits(); } catch { missedVisits = null; }
+    let minimumHomes: Awaited<ReturnType<typeof sweepMinimumHomes>> | null = null;
+    try { minimumHomes = await sweepMinimumHomes(); } catch { minimumHomes = null; }
     let serviceNotices = 0, serviceNoticesFailed = false;
     try { serviceNotices = await sweepServiceNotices(); } catch { serviceNoticesFailed = true; }
     const result = await deliverPendingOutbox(100);
@@ -81,7 +84,7 @@ async function drain(request: Request): Promise<NextResponse> {
     let accessNotesFailed = false;
     try { await sealLegacyAccessNotes(); await purgeStaleAccessNotes(); } catch { accessNotesFailed = true; }
     const analytics = await deliverOptionalProductAnalytics();
-    return NextResponse.json({ accessNotesFailed, analyticsCleanupFailed, analytics, recurringPlans, recurringFinancial, hoaStatements, hoaStatementsFailed, qualityResolutionsFailed, ...result, missedVisits, missedVisitsFailed: missedVisits === null, serviceNotices, serviceNoticesFailed, remindersQueued, reconciled, credentials, stripeTest, stripeRefundsFailed });
+    return NextResponse.json({ accessNotesFailed, analyticsCleanupFailed, analytics, recurringPlans, recurringFinancial, hoaStatements, hoaStatementsFailed, qualityResolutionsFailed, ...result, missedVisits, missedVisitsFailed: missedVisits === null, minimumHomes, minimumHomesFailed: minimumHomes === null || minimumHomes.failed > 0, serviceNotices, serviceNoticesFailed, remindersQueued, reconciled, credentials, stripeTest, stripeRefundsFailed });
   } catch (error) {
     console.error("[outbox] drain failed", {
       name: error instanceof Error ? error.name : "UnknownError",

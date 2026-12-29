@@ -82,3 +82,12 @@ it("offers cancel at once, without pause or a 30-day notice, on a rate-card plan
   await waitFor(() => expect(mocks.fetch).toHaveBeenCalledTimes(1));
   expect(body(0)).toEqual({ action: "stop", subscriptionId: "s", kind: "cancel" });
 });
+
+it("shows since when a service is below its minimum homes, and only then (#131)", () => {
+  const plan: RecurringPlanView = { id: "p", scope: "Pool", pricingSource: "rate_card", monthlyPriceCents: 21_000, currency: "usd", billingMode: "monthly", timezone: "America/Los_Angeles", cadenceDays: 7, anchorDate: "2027-02-02", status: "active", endEffectiveDate: null, belowMinimumSince: "2027-03-01", noticeDays: 30, termsToken: null, activeSubscribers: 2, canEnroll: false, canManage: false, canProviderAccept: false, canProviderEnd: true, subscriptions: [] };
+  const { unmount } = render(<RecurringPlanPanel initial={plan} />);
+  expect(screen.getByRole("status").textContent).toContain("Fewer than 3 homes have been active since 2027-03-01");
+  unmount();
+  render(<RecurringPlanPanel initial={{ ...plan, belowMinimumSince: null }} />);
+  expect(screen.queryByText(/Fewer than 3 homes/)).toBeNull();
+});
