@@ -19,6 +19,9 @@ export type LaunchServiceInput = {
 /** "I'm interested" sign-ups (#127) for one service in one community. */
 export type LaunchInterest = { serviceKey: string; serviceName: string; count: number };
 
+/** A manager's latest approval of the announcement for one service (#124). */
+export type LaunchApproval = { serviceKey: string; serviceName: string; approvedAt: string };
+
 export type LaunchCommunityInput = {
   id: string;
   name: string;
@@ -28,6 +31,9 @@ export type LaunchCommunityInput = {
   services: LaunchServiceInput[];
   /** Interest sign-ups per service; omitted means none. */
   interest?: LaunchInterest[];
+  approvals?: LaunchApproval[];
+  /** When the HOA last emailed a shared service to its residents from Bundleen. */
+  emailedAt?: string | null;
 };
 
 export type LaunchService = LaunchServiceInput & { neededHomes: number; homesToStart: number };
@@ -42,6 +48,9 @@ export type LaunchCommunity = {
   services: LaunchService[];
   /** Most sign-ups first; services with none are left out. */
   interest: LaunchInterest[];
+  /** Newest first. */
+  approvals: LaunchApproval[];
+  emailedAt: string | null;
   status: LaunchStatus;
   nextStep: string;
   /** Fewest homes any not-yet-active service still needs; null when none is gathering. */
@@ -88,11 +97,13 @@ export function summarizeLaunchCommunity(input: LaunchCommunityInput): LaunchCom
     id: input.id,
     name: input.name,
     type: input.type,
-    rollout: input.type === "hoa" ? (ROLLOUT_STARTED.has(input.onboardingStatus ?? "") ? "started" : "not_started") : "not_applicable",
+    rollout: input.type === "hoa" ? (input.emailedAt || ROLLOUT_STARTED.has(input.onboardingStatus ?? "") ? "started" : "not_started") : "not_applicable",
     services,
     interest: (input.interest ?? [])
       .filter((entry) => entry.count > 0)
       .sort((a, b) => b.count - a.count || a.serviceName.localeCompare(b.serviceName)),
+    approvals: [...(input.approvals ?? [])].sort((a, b) => b.approvedAt.localeCompare(a.approvedAt)),
+    emailedAt: input.emailedAt ?? null,
     status,
     homesToStart: gathering.length > 0 ? Math.min(...gathering.map((service) => service.homesToStart)) : null,
   } satisfies Omit<LaunchCommunity, "nextStep">;
