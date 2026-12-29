@@ -291,6 +291,11 @@ function OccurrenceBlock({
                     : ""}{" "}
                   · {visit.status.replace("_", " ")}
                 </p>
+                {visit.missed && ["unscheduled", "scheduled", "en_route", "in_progress"].includes(visit.status) ? (
+                  <p className="text-xs font-semibold" style={{ color: "#b91c1c" }}>
+                    Missed. Complete it by the date in our email, or it closes and is not paid.
+                  </p>
+                ) : null}
                 {visit.accessNotes ? (
                   <p className="text-xs" style={{ color: "var(--ink-700)" }}>
                     Access: {visit.accessNotes}

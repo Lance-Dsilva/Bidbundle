@@ -396,6 +396,9 @@ export function ResidentVisitCard({
         {visit.stopLabel}
         {visit.windowStart ? ` · window ${visit.windowStart}–${visit.windowEnd ?? ""}` : ""}
       </p>
+      {visit.missed && !visit.skippedByResident && ["unscheduled", "scheduled", "en_route", "in_progress", "skipped"].includes(visit.status) && (
+        <p className="mt-1 text-xs text-[var(--muted)]">{visit.status === "skipped" ? "The provider missed this visit. You are not charged for it." : "The provider missed this visit. We asked them to make it up. You pay only if they complete it."}</p>
+      )}
       {visit.skippedByResident && <p className="mt-1 text-xs text-[var(--muted)]">You skipped this visit. You are not charged for it.</p>}
       {visit.skipUntil && onSkip && (
         <div className="mt-3 text-xs text-[var(--muted)]">

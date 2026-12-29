@@ -1,3 +1,4 @@
+import { sweepMissedVisits } from "@/lib/server/missed-visits";
 import { sweepServiceNotices } from "@/lib/server/service-notices";
 import { purgeExpiredAnonymousAnalytics } from "@/lib/server/anonymous-analytics";
 import { purgeStaleAccessNotes, sealLegacyAccessNotes } from "@/lib/server/access-notes";
@@ -56,6 +57,8 @@ async function drain(request: Request): Promise<NextResponse> {
     const reconciled = await reconcileExpiredWindows();
     const remindersQueued = await enqueueUpcomingServiceReminders();
     const credentials = await sweepProviderCredentialExpirations();
+    let missedVisits: Awaited<ReturnType<typeof sweepMissedVisits>> | null = null;
+    try { missedVisits = await sweepMissedVisits(); } catch { missedVisits = null; }
     let serviceNotices = 0, serviceNoticesFailed = false;
     try { serviceNotices = await sweepServiceNotices(); } catch { serviceNoticesFailed = true; }
     const result = await deliverPendingOutbox(100);
@@ -78,7 +81,7 @@ async function drain(request: Request): Promise<NextResponse> {
     let accessNotesFailed = false;
     try { await sealLegacyAccessNotes(); await purgeStaleAccessNotes(); } catch { accessNotesFailed = true; }
     const analytics = await deliverOptionalProductAnalytics();
-    return NextResponse.json({ accessNotesFailed, analyticsCleanupFailed, analytics, recurringPlans, recurringFinancial, hoaStatements, hoaStatementsFailed, qualityResolutionsFailed, ...result, serviceNotices, serviceNoticesFailed, remindersQueued, reconciled, credentials, stripeTest, stripeRefundsFailed });
+    return NextResponse.json({ accessNotesFailed, analyticsCleanupFailed, analytics, recurringPlans, recurringFinancial, hoaStatements, hoaStatementsFailed, qualityResolutionsFailed, ...result, missedVisits, missedVisitsFailed: missedVisits === null, serviceNotices, serviceNoticesFailed, remindersQueued, reconciled, credentials, stripeTest, stripeRefundsFailed });
   } catch (error) {
     console.error("[outbox] drain failed", {
       name: error instanceof Error ? error.name : "UnknownError",

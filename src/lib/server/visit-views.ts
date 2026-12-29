@@ -39,6 +39,7 @@ export type VisitViewRow = {
   status: VisitSummary["status"];
   completionNote: string | null;
   completedAt: Date | null;
+  missedAt?: Date | null;
   requiresAfterPhoto?: boolean;
   photos?: Array<{ id: string; purpose: string; createdAt: Date; marketingConsentedAt: Date | null }>;
   reviews?: Array<{ reviewerUserId: string; rating: number; comment: string; createdAt: Date; status: string }>;
@@ -133,6 +134,7 @@ export function serializeVisitForViewer(
     completionNote: row.completionNote,
     completedAt: row.completedAt?.toISOString() ?? null,
     requiresAfterPhoto: row.requiresAfterPhoto ?? false,
+    ...(row.missedAt ? { missed: true } : {}),
     photos: includeLocation ? (row.photos ?? []).map((photo) => visitPhotoRef(photo, options?.canConsent === true)) : [],
     canReview: includeLocation && options?.canReview === true && row.status === "completed" && !ownReview,
     viewerReview: includeLocation && ownReview?.status === "published" ? { rating: ownReview.rating, comment: ownReview.comment, createdAt: ownReview.createdAt.toISOString() } : null,

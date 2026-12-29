@@ -61,6 +61,7 @@ import { chargeRecurringSource, getRecurringPaymentHistory, prepareRecurringChar
 import { endRecurringPlan, generateRecurringMonth, proposeRecurringPlan, requestRecurringStop, runRecurringPlanLifecycle, sealRecurringMonth } from "@/lib/server/recurring-plans";
 import { cancelServiceEnrollment, getServiceEnrollment, joinServiceEnrollment } from "@/lib/server/service-template-enrollment";
 import { sweepServiceNotices } from "@/lib/server/service-notices";
+import { listMissedDays, sweepMissedVisits } from "@/lib/server/missed-visits";
 import { moveServiceDay, skipVisit } from "@/lib/server/visit-changes";
 import { addDaysToDateKey } from "@/lib/server/timezone";
 import { getServiceTemplate } from "@/lib/service-templates/catalog";
@@ -791,4 +792,69 @@ it("moves a route day inside its month, lets a resident skip with notice, and bi
   expect(bill.amountCents).toBe((await visitOn(subs[1], 12)).cents);
   expect(o5.movedToDate).toBeNull();
   expect(o26.movedToDate).toBeNull();
+});
+
+it("marks a missed visit, gives the provider two more days, then closes it without a charge", async () => {
+  // Other tests leave open visits behind, and the sweep covers every service.
+  await db.serviceVisit.updateMany({ where: { recurringSubscriptionId: { not: null }, status: { in: ["unscheduled", "scheduled", "en_route", "in_progress"] } }, data: { status: "blocked" } });
+  const f = await award(3, "pool_care", POOL, "pool_care");
+  const month = monthKey(2), day = (n: number) => `${month}-${String(n).padStart(2, "0")}`;
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, day(5));
+  const subs = [];
+  for (const index of [0, 1, 2]) { await join(f, index); subs.push(await saveCard(f, index)); }
+  await travel(day(2));
+  await generateRecurringMonth(planId, month);
+  const on = async (sub: string, n: number) => (await visits(sub, month)).find((visit) => visit.date === day(n))!;
+  const titles = async (userId: string) => (await db.notification.findMany({ where: { userId, dedupeKey: { startsWith: "missed:" } }, orderBy: { createdAt: "asc" } })).map((row) => row.title);
+  const { title: service } = await db.hoaServiceRequest.findUniqueOrThrow({ where: { id: f.requestId } });
+  const mine = async (userId: string) => (await db.notification.findMany({ where: { userId, dedupeKey: { startsWith: "missed:" }, body: { startsWith: service } }, orderBy: { createdAt: "asc" } })).map((row) => row.title);
+  const first = await on(subs[0], 5);
+
+  // Not before the day is over, in the app or in the database.
+  await travel(day(5));
+  expect(await sweepMissedVisits()).toEqual({ missed: 0, closed: 0 });
+  await expect(db.serviceVisit.update({ where: { id: first.id }, data: { missedAt: new Date() } })).rejects.toThrow("past day is missed");
+  await complete(f, first);
+
+  await travel(day(6));
+  expect(await sweepMissedVisits()).toEqual({ missed: 2, closed: 0 });
+  expect(await sweepMissedVisits()).toEqual({ missed: 0, closed: 0 });
+  expect(await titles(f.residents[0])).toEqual([]);
+  const [notice] = await db.notification.findMany({ where: { userId: f.residents[1], dedupeKey: { startsWith: "missed:" } } });
+  expect(notice.title).toMatch(/^Your .* visit was missed$/);
+  expect(notice.body).toContain("You are not charged for a missed visit.");
+  expect(await titles(f.provider)).toEqual([expect.stringMatching(/^You missed 2 homes on /)]);
+  expect(await mine(f.admin)).toEqual(["Fixture provider missed 2 homes"]);
+
+  // One is made up in time; the other closes after the second day.
+  await travel(day(7));
+  await finish(f, (await on(subs[1], 5)).id);
+  expect(await sweepMissedVisits()).toEqual({ missed: 0, closed: 0 });
+  await travel(day(8));
+  expect(await sweepMissedVisits()).toEqual({ missed: 0, closed: 1 });
+  expect((await on(subs[2], 5)).status).toBe("skipped");
+  expect((await titles(f.residents[2])).at(-1)).toMatch(/is closed$/);
+  expect((await titles(f.residents[1])).length).toBe(1);
+
+  // A second missed day within 30 days asks an admin to step in. Leaving cancels a visit still to be made up.
+  await travel(day(13));
+  expect(await sweepMissedVisits()).toEqual({ missed: 3, closed: 0 });
+  expect(await mine(f.admin)).toContain("Fixture provider missed 2 service days in 30 days");
+  await cancelServiceEnrollment(f.residents[1], f.requestId);
+  expect((await on(subs[1], 12)).status).toBe("cancelled");
+  // Moving a missed day gives a new date, and the record of the miss stays.
+  await moveServiceDay(f.provider, (await on(subs[0], 12)).occurrenceId, { date: day(16), reason: "weather" });
+  await travel(day(17));
+  expect(await sweepMissedVisits()).toEqual({ missed: 0, closed: 0 });
+  await travel(day(19));
+  expect(await sweepMissedVisits()).toEqual({ missed: 0, closed: 2 });
+
+  const rows = (await listMissedDays()).filter((row) => row.service === service);
+  expect(rows.map((row) => [row.date, row.recentMissedDays])).toEqual([[day(16), 2], [day(5), 1]]);
+  expect(rows[1].homes.map((home) => home.outcome).sort()).toEqual(["completed late", "not done"]);
+
+  // Only completed visits are billed, including the one made up late.
+  await db.serviceVisit.updateMany({ where: { recurringSubscriptionId: subs[1], status: "unscheduled" }, data: { status: "blocked" } });
+  await travel(`${monthOf(month, 1)}-02`);
+  expect((await sealRecurringMonth(planId, subs[1], month)).amountCents).toBe((await on(subs[1], 5)).cents);
 });

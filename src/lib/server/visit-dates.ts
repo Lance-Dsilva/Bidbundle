@@ -3,6 +3,9 @@ import "server-only";
 import { db } from "@/lib/server/db";
 import { addDaysToDateKey, zonedDateKey } from "@/lib/server/timezone";
 
+/** Extra days a provider has to make up a missed visit (#141). */
+export const CATCH_UP_DAYS = 2;
+
 export type VisitPlan = { id: string; timezone: string; cadenceDays: number; endEffectiveDate: string | null };
 type Day = { recurringPlanId?: string | null; recurringLocalDate?: string | null; movedToDate?: string | null };
 
@@ -13,6 +16,11 @@ export async function visitPlans(ids: Array<string | null | undefined>): Promise
   if (!wanted.length) return new Map();
   const rows = await db.recurringPlan.findMany({ where: { id: { in: wanted } }, select: { id: true, timezone: true, cadenceDays: true, endEffectiveDate: true } });
   return new Map(rows.map((row) => [row.id, row]));
+}
+
+/** Last local date to make up a missed visit. If the daily job found it late, there is still a day after the notice. */
+export function catchUpUntil(plan: Pick<VisitPlan, "timezone">, serviceDate: string, missedAt: Date) {
+  return [addDaysToDateKey(serviceDate, CATCH_UP_DAYS), addDaysToDateKey(zonedDateKey(missedAt, plan.timezone), 1)].sort()[1];
 }
 
 /**
