@@ -50,7 +50,7 @@ export async function notifyPriceLadderUnlock(tx: Prisma.TransactionClient, requ
     const createdAt = new Date();
     const inserted = await tx.notification.createMany({ data: [{ id: randomUUID(), createdAt, userId: user.id, kind: "request", title, body, linkPath: commitment.request.community.type === "neighborhood" ? "/app/homeowner/neighbourhood" : "/app/homeowner/community", dedupeKey }], skipDuplicates: true });
     if (inserted?.count === 1) evidence.push({userId:user.id,requestId,communityId:commitment.request.communityId,commitmentId:commitment.id,minHomes:tier.minHomes,createdAt});
-    if (user.homeownerProfile?.notifyEmail !== false) await tx.outboxEvent.createMany({ data: [{ id: randomUUID(), kind: "notification_email", dedupeKey: `email:${dedupeKey}`, payload: { to: user.email, subject: title, text: body }, updatedAt: new Date() }], skipDuplicates: true });
+    if (user.homeownerProfile?.notifyEmail !== false) await tx.outboxEvent.createMany({ data: [{ id: randomUUID(), kind: "notification_email", dedupeKey: `email:${dedupeKey}`, payload: { to: user.email, optOutUserId: user.id, subject: title, text: body }, updatedAt: new Date() }], skipDuplicates: true });
   }
   return evidence;
 }

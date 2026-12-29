@@ -41,7 +41,7 @@ export function reminderDedupeKey(bookingId: string, startsAt: Date): string {
 
 export type ReminderOutcome =
   /** An in-app row was written and, where allowed, an email is due. */
-  | { kind: "sent"; email: { to: string; subject: string; text: string } | null }
+  | { kind: "sent"; email: { userId: string; to: string; subject: string; text: string } | null }
   /** The booking moved, was cancelled, or already started. Nothing to send. */
   | { kind: "skipped"; reason: "not_confirmed" | "rescheduled" | "already_started" | "missing" };
 
@@ -131,6 +131,7 @@ export async function resolveBookingReminder(
   return {
     kind: "sent",
     email: {
+      userId: booking.user.id,
       to: booking.user.email,
       subject: title,
       text: `${body}\n\nOpen Bundleen: ${appUrl(linkPath)}`,

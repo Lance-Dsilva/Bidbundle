@@ -13,6 +13,8 @@ export type EmailMessage = {
   to: string;
   subject: string;
   text: string;
+  /** Set on emails the person may turn off: a page to do it, and the one-click address for mail apps. */
+  unsubscribe?: { page: string; oneClick: string };
   /** Stable outbox identity, forwarded to Resend for provider-side deduping. */
   idempotencyKey?: string;
 };
@@ -54,7 +56,10 @@ class ResendEmailProvider implements EmailProvider {
         from: this.fromAddress,
         to: [message.to],
         subject: message.subject,
-        text: message.text,
+        text: message.unsubscribe ? `${message.text}\n\nStop emails like this: ${message.unsubscribe.page}` : message.text,
+        ...(message.unsubscribe
+          ? { headers: { "List-Unsubscribe": `<${message.unsubscribe.oneClick}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } }
+          : {}),
         ...(process.env.EMAIL_REPLY_TO ? { reply_to: process.env.EMAIL_REPLY_TO } : {}),
       }),
     });

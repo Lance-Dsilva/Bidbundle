@@ -4,7 +4,7 @@ const OFFLINE_URL = "/offline.html";
 const PRECACHE = [OFFLINE_URL, "/icons/icon-192.png", "/manifest.webmanifest"];
 
 function isPrivateUrl(url) {
-  return /^\/(?:bid|vendor-unsubscribe|auth|get-started|sign-in|app|admin)(?:\/|$)/.test(url.pathname)
+  return /^\/(?:bid|vendor-unsubscribe|email-unsubscribe|auth|get-started|sign-in|app|admin)(?:\/|$)/.test(url.pathname)
     || url.searchParams.has("returnTo");
 }
 

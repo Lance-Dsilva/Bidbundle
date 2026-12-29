@@ -29,7 +29,7 @@ const nextConfig = {
     };
   },
   async headers() {
-    const privateRoutes = ["/test", "/hoa-tour.html", "/c/:path*", "/bid/:path*", "/vendor-unsubscribe/:path*", "/sign-in/:path*", "/get-started/:path*"].map(source => ({
+    const privateRoutes = ["/test", "/hoa-tour.html", "/c/:path*", "/bid/:path*", "/vendor-unsubscribe/:path*", "/email-unsubscribe/:path*", "/sign-in/:path*", "/get-started/:path*"].map(source => ({
       source,
       headers: [
         { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive" },

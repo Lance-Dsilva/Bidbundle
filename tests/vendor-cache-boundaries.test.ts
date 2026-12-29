@@ -29,7 +29,7 @@ function worker() {
 }
 
 describe("service-worker boundaries for private vendor links", () => {
-  it.each(["/bid/signed-private-token.jpg", "/vendor-unsubscribe/signed-token.png", "/sign-in?returnTo=%2Fbid%2Fsecret", "/get-started/profile", "/app/provider/profile", "/admin/communities", "/public?returnTo=%2Fbid%2Fsecret", "/api/vendor-bids/secret", "/_next/webpack-hmr"])("does not intercept or cache %s", async path => {
+  it.each(["/bid/signed-private-token.jpg", "/vendor-unsubscribe/signed-token.png", "/email-unsubscribe/token", "/sign-in?returnTo=%2Fbid%2Fsecret", "/get-started/profile", "/app/provider/profile", "/admin/communities", "/public?returnTo=%2Fbid%2Fsecret", "/api/vendor-bids/secret", "/_next/webpack-hmr"])("does not intercept or cache %s", async path => {
     const w = worker(); const response = await w.request(path);
     expect(response.handled).toBe(false); expect(w.fetch).not.toHaveBeenCalled(); expect(w.writes).not.toHaveBeenCalled(); expect(w.lookups).not.toHaveBeenCalled();
   });
