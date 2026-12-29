@@ -396,6 +396,7 @@ export function ResidentVisitCard({
         {visit.stopLabel}
         {visit.windowStart ? ` · window ${visit.windowStart}–${visit.windowEnd ?? ""}` : ""}
       </p>
+      {visit.readings && <p className="mt-1 text-xs text-[var(--muted)]">Water test: chlorine {visit.readings.chlorinePpm} ppm, pH {visit.readings.ph}</p>}
       {visit.missed && !visit.skippedByResident && ["unscheduled", "scheduled", "en_route", "in_progress", "skipped"].includes(visit.status) && (
         <p className="mt-1 text-xs text-[var(--muted)]">{visit.status === "skipped" ? "The provider missed this visit. You are not charged for it." : "The provider missed this visit. We asked them to make it up. You pay only if they complete it."}</p>
       )}

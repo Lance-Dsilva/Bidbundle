@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { VisitPhotoPanel } from "@/components/hoa/VisitPhotoPanel";
 import { reconcileServiceDayOrder } from "@/lib/service-day-order";
+import { parsePoolReadings, POOL_READING_HELP } from "@/lib/pool-readings";
 import { apiFetch } from "@/lib/api";
 import type { AgreementSummary, OccurrenceSummary, VisitSummary } from "@/lib/hoa-types";
 import { useProviderMarketplace } from "@/hooks/useProviderMarketplace";
@@ -47,6 +48,8 @@ export default function ProviderSchedulePage() {
     agreementId: string; occurrenceId: string; visitId: string; previousStatus: string;
     status: "completed" | "skipped" | "blocked"; stopLabel: string; serviceDate: string; title: string;
   } | null>(null);
+  const [readings, setReadings] = useState({ chlorinePpm: "", ph: "" });
+  const asksReadings = confirmation?.status === "completed" && Boolean(workspace?.agreements.find((agreement) => agreement.id === confirmation.agreementId)?.needsPoolReadings);
   const currentOccurrence = confirmation ? workspace?.occurrencesByAgreement[confirmation.agreementId]?.find((item) => item.id === confirmation.occurrenceId) : null;
   const currentVisit = confirmation ? currentOccurrence?.visits.find((visit) => visit.id === confirmation.visitId) : null;
   const validConfirmation = Boolean(confirmation && currentVisit && currentVisit.status === confirmation.previousStatus &&
@@ -163,6 +166,7 @@ export default function ProviderSchedulePage() {
                         return;
                       }
                       setActionError(null);
+                      setReadings({ chlorinePpm: "", ph: "" });
                       setConfirmation({
                         agreementId, occurrenceId: occurrence.id, visitId, previousStatus: visit.status,
                         status, stopLabel: visit.stopLabel, serviceDate: occurrence.serviceDate,
@@ -188,10 +192,16 @@ export default function ProviderSchedulePage() {
           onCancel={() => setConfirmation(null)}
           onConfirm={async () => {
             if (!validConfirmation || busy || photoBusy) return false;
+            const measured = asksReadings ? parsePoolReadings(readings) : null;
+            if (asksReadings && !measured) {
+              setActionError(POOL_READING_HELP);
+              return false;
+            }
             return call(`/provider/marketplace/visits/${confirmation.visitId}/status`, {
               status: confirmation.status,
               completionNote: confirmation.status === "skipped" || confirmation.status === "blocked"
                 ? "Reported from the provider schedule." : null,
+              ...(measured ? { readings: measured } : {}),
             });
           }}
           description={<>
@@ -199,6 +209,17 @@ export default function ProviderSchedulePage() {
             <p>{confirmation.status === "completed"
               ? "This marks this visit complete. The resident can view its private photos and may receive a completion notice, followed by a review reminder about two hours later, according to their preferences."
               : `This marks this visit ${confirmation.status}. The resident may be notified according to their preferences. It does not automatically schedule another visit.`}</p>
+            {asksReadings ? (
+              <div className="flex flex-wrap gap-3">
+                {([["chlorinePpm", "Chlorine (ppm)"], ["ph", "pH"]] as const).map(([key, label]) => (
+                  <label className="text-sm" key={key}>
+                    {label}
+                    <input className="mt-1 block min-h-11 w-32 rounded-md border px-2" inputMode="decimal" onChange={(event) => setReadings((current) => ({ ...current, [key]: event.target.value }))} style={{ borderColor: "var(--border-warm)", background: "var(--bg-card)" }} type="text" value={readings[key]} />
+                  </label>
+                ))}
+                <p className="w-full text-xs">The resident sees both readings.</p>
+              </div>
+            ) : null}
           </>}
         />
       ) : null}
@@ -294,6 +315,11 @@ function OccurrenceBlock({
                 {visit.missed && ["unscheduled", "scheduled", "en_route", "in_progress"].includes(visit.status) ? (
                   <p className="text-xs font-semibold" style={{ color: "#b91c1c" }}>
                     Missed. Complete it by the date in our email, or it closes and is not paid.
+                  </p>
+                ) : null}
+                {visit.readings ? (
+                  <p className="text-xs" style={{ color: "var(--ink-700)" }}>
+                    Chlorine {visit.readings.chlorinePpm} ppm, pH {visit.readings.ph}
                   </p>
                 ) : null}
                 {visit.accessNotes ? (

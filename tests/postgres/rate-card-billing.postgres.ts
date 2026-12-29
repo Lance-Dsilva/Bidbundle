@@ -151,7 +151,11 @@ async function visits(subscriptionId: string, month: string) {
 async function finish(f: Fixture, visitId: string) {
   const photo = await sharp({ create: { width: 8, height: 8, channels: 3, background: "white" } }).png().toBuffer();
   await storeVisitPhoto(f.provider, visitId, "visit_after", new Blob([new Uint8Array(photo)], { type: "image/png" }));
-  await updateVisitStatus(f.provider, visitId, { status: "completed", completionNote: null });
+  const { request } = await db.serviceAgreement.findUniqueOrThrow({ where: { id: f.agreementId }, select: { request: { select: { serviceTemplateKey: true } } } });
+  const pool = request.serviceTemplateKey === "pool_care";
+  if (pool) await expect(updateVisitStatus(f.provider, visitId, { status: "completed", completionNote: null })).rejects.toThrow("chlorine and pH");
+  await updateVisitStatus(f.provider, visitId, { status: "completed", completionNote: null, ...(pool ? { readings: { chlorinePpm: 2.3, ph: 7.4 } } : {}) });
+  expect(await db.serviceVisit.findUniqueOrThrow({ where: { id: visitId }, select: { chlorineTenthsPpm: true, phTenths: true } })).toEqual(pool ? { chlorineTenthsPpm: 23, phTenths: 74 } : { chlorineTenthsPpm: null, phTenths: null });
 }
 async function complete(f: Fixture, visit: { id: string; occurrenceId: string; date: string }) {
   await travel(visit.date);

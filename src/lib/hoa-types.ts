@@ -230,6 +230,8 @@ export type AgreementSummary = {
   id: string;
   requestId: string;
   requestTitle: string;
+  /** Visits are completed with chlorine and pH readings (#122). */
+  needsPoolReadings?: boolean;
   communityId: string;
   communityName: string;
   providerUserId: string;
@@ -303,6 +305,8 @@ export type VisitSummary = {
   skippedByResident?: boolean;
   /** The provider did not complete it on its service day (#141). */
   missed?: boolean;
+  /** Water readings of a completed pool visit (#122). */
+  readings?: import("@/lib/pool-readings").PoolReadings;
 };
 
 export type OccurrenceSummary = {
