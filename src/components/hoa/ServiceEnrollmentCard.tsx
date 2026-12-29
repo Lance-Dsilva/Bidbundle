@@ -154,6 +154,8 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
 
   const { quote: current } = view;
   const unit = PRICE_UNIT_LABELS[current.priceUnit];
+  // The next group size that costs less. Providers may price two sizes the same.
+  const cheaper = view.tiers.find((tier) => tier.minHomes > current.homeCount && tier.totalCents < current.totalCents);
 
   return (
     <section aria-label="Join this service" className="mt-3 rounded-lg border p-3" style={{ borderColor: "var(--line)" }}>
@@ -229,6 +231,11 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
                 </li>
               ))}
             </ol>
+            {cheaper ? (
+              <p className="mt-1 text-xs font-semibold text-[var(--teal-800)]">
+                {cheaper.minHomes - current.homeCount} more {cheaper.minHomes - current.homeCount === 1 ? "home" : "homes"} would bring your price down to {money(cheaper.totalCents)}.
+              </p>
+            ) : null}
             <p className="text-xs text-[var(--muted)]">Your price changes if the group moves to another size band.</p>
           </>
         ) : answered ? (
