@@ -17,8 +17,9 @@ function client() {
   if (!stripeFeatureEnabled("REFUNDS") || !isStripeSecretKeyForMode(key)) throw new HoaWorkflowError("Refunds are unavailable.", 503);
   return new Stripe(key, { timeout: 8000, maxNetworkRetries: 0 });
 }
+// Authorization is also used for no-charge quality redos. Money-moving entry
+// points enforce payment readiness separately before reserving or processing funds.
 export async function requireStripeRefundOwner(tx: Prisma.TransactionClient, actorId: string) {
-  requireSandboxStripeStorage();
   await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id"=${actorId} FOR SHARE`;
   await tx.$queryRaw`SELECT "userId" FROM "AdminAccessGrant" WHERE "userId"=${actorId} FOR SHARE`;
   const user = await tx.user.findUnique({ where: { id: actorId }, include: { adminAccess: true } });

@@ -23,7 +23,7 @@ vi.mock("@/lib/server/db", () => ({
   db: {
     hoaServiceRequest: { findMany: async () => state.requestOptions, findFirst: async () => state.request },
     communityMembership: { findFirst: async () => state.membership },
-    communityUnit: { findMany: async () => state.units },
+    communityUnit: { findMany: async () => state.units.map(unit => ({postalCode:"92618",community:{type:"hoa",hoaProfile:null},...unit})) },
     community: { findMany: async () => state.communities, findFirst: async () => ({ id: "hoa-1", name: "Oak HOA" }) },
     serviceInterest: {
       upsert: async (args: Record<string, unknown>) => { state.upserts.push(args); return {}; },
@@ -180,7 +180,7 @@ describe("launch notices", () => {
 
 describe("launch targeting regression", () => {
   it("does not infer a unique home from a truncated postal-code scan", async () => {
-    state.units = Array.from({ length: 5000 }, (_, index) => ({ id: `u${index}`, communityId: "hoa-1", addressLine1: `${index + 12} Oak St`, label: `${index + 12} Oak St` }));
+    state.units = Array.from({ length: 5001 }, (_, index) => ({ id: `u${index}`, communityId: "hoa-1", addressLine1: `${index + 12} Oak St`, label: `${index + 12} Oak St` }));
     await submitVisitorInterest({ serviceKey: "pet_waste", email: "jo@example.com", addressLine1: "12 Oak St", postalCode: "92618" });
     expect(state.upserts[0]).toMatchObject({ create: { unitId: null, communityId: null } });
   });

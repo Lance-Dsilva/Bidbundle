@@ -48,7 +48,7 @@ export default function HomeownerDashboard() {
   const neighborCount = hub?.activeNeighbourCount ?? 0;
   const totalSaved = Math.round((dashboard?.total_saved_cents ?? 0) / 100);
   const animatedSavings = useCountUp(totalSaved);
-  const groupCount = requests.filter((r) => r.status === "collecting_interest").length;
+  const joinedServices = dashboard?.joined_services ?? 0;
   const savingsGoal = totalSaved > 0 ? Math.ceil((totalSaved + 1) / 500) * 500 : 500;
   const savingsProgress = Math.min(100, Math.round((totalSaved / savingsGoal) * 100));
   const totalBidsAcrossRequests = requests.reduce((sum, r) => sum + r.bidCount, 0);
@@ -184,10 +184,10 @@ export default function HomeownerDashboard() {
         <article className="bb-card dash-stat-card mint">
           <div className="dash-stat-topline">
             <span className="dash-icon-tile"><Icon name="users" size={20} /></span>
-            <span className="dash-trend up">forming now</span>
+            <span className="dash-trend neutral">active</span>
           </div>
-          <p className="dash-stat-label">Groups</p>
-          <strong className="dash-stat-number">{groupCount}</strong>
+          <p className="dash-stat-label">Services Joined</p>
+          <strong className="dash-stat-number">{joinedServices}</strong>
           <svg className="dash-sparkline" viewBox="0 0 220 58" aria-hidden="true">
             <path className="dash-spark-area" d="M0,47 C18,41 28,19 46,31 C63,43 78,54 95,36 C112,18 127,23 142,40 C158,58 173,33 190,27 C204,22 211,32 220,30 L220,58 L0,58 Z" />
             <path className="dash-spark-line" d="M0,47 C18,41 28,19 46,31 C63,43 78,54 95,36 C112,18 127,23 142,40 C158,58 173,33 190,27 C204,22 211,32 220,30" />
@@ -252,6 +252,14 @@ export default function HomeownerDashboard() {
                 </Link>
               );
             })}
+          </div>
+        ) : openRequests.length === 0 && joinedServices > 0 ? (
+          <div className="bb-empty-state">
+            <h3>You’ve joined {joinedServices} {joinedServices === 1 ? "service" : "services"}</h3>
+            <p>You haven’t opened a request of your own. See the services you joined with your neighbors.</p>
+            <Link href={hub ? "/app/homeowner/neighbourhood" : "/app/homeowner/community"} className="bb-btn bb-btn-primary bb-btn-block">
+              View my services
+            </Link>
           </div>
         ) : openRequests.length === 0 ? (
           <div className="bb-empty-state">

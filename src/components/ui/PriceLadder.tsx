@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { priceLadderProgress, type PriceLadderTier } from "@/lib/price-ladder";
 
 /** Render only a persisted provider commitment, never a speculative discount. */
-export function PriceLadder({ tiers, joinedHomes, currency = "usd", guaranteedPerHomeCents, enrollment }: {
+export function PriceLadder({ tiers, joinedHomes, currency = "usd", guaranteedPerHomeCents, enrollment, includesFee = false }: {
   tiers: PriceLadderTier[]; joinedHomes: number; currency?: string; guaranteedPerHomeCents?: number;
+  /** True when the prices passed in are what a resident pays, with Bundleen’s fee. */
+  includesFee?: boolean;
   /** Optional for existing public consumers; authenticated cards provide their persisted lifecycle. */
   enrollment?: { status: string; participantsLockedAt: string | null; enrollmentClosesAt: string | null };
 }) {
@@ -44,6 +46,6 @@ export function PriceLadder({ tiers, joinedHomes, currency = "usd", guaranteedPe
     {guaranteedPerHomeCents != null && guaranteedPerHomeCents < progress.current.perHomeCents ? <p className="font-semibold">{enrollmentOpen ? "Your protected group price:" : "Recorded protected group price:"} {money(guaranteedPerHomeCents)} per home for the full service term.</p> : null}
     {enrollmentOpen ? <><p role="status">{next ? `${homesToNext} more ${homesToNext === 1 ? "home" : "homes"} to unlock ${money(next.perHomeCents)}` : "Lowest group price unlocked"}</p>
     <p className="mt-2 text-xs">Your final price is set when enrollment closes and will never exceed the price confirmed when you join.</p>
-    <p className="mt-1 text-xs">Prices shown are the provider’s. Bundleen’s fee is added to each charge and included in the maximum shown before joining.</p></> : <p className="mt-2 text-xs">{checkingDeadline ? "Recorded provider-accepted prices for the full service term. Checking enrollment availability." : "Enrollment is closed. These are the recorded provider-accepted prices for the full service term; this summary does not confirm a booking or payment."}</p>}
+    <p className="mt-1 text-xs">{includesFee ? "Prices shown include Bundleen’s fee." : "Prices shown are the provider’s. Bundleen’s fee is added to each charge and included in the maximum shown before joining."}</p></> : <p className="mt-2 text-xs">{checkingDeadline ? "Recorded provider-accepted prices for the full service term. Checking enrollment availability." : "Enrollment is closed. These are the recorded provider-accepted prices for the full service term; this summary does not confirm a booking or payment."}</p>}
   </section>;
 }

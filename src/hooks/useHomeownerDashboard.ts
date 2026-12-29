@@ -9,7 +9,7 @@ import { apiFetch } from "@/lib/api";
  * Counters for the homeowner shell and dashboard.
  *
  * Reads `/api/homeowner/dashboard`, which aggregates only rows the signed-in
- * account owns. The old `getToken()` gate is gone: it returned a placeholder
+ * account owns or joined. The old `getToken()` gate is gone: it returned a placeholder
  * string, so it never gated anything, and the session travels as Clerk's
  * HttpOnly same-origin cookie instead.
  */
@@ -17,6 +17,7 @@ export interface HomeownerDashboard {
   cold_start: boolean;
   active_requests: number;
   active_bids: number;
+  joined_services: number;
   total_saved_cents: number;
 }
 

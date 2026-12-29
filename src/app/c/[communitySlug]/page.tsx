@@ -33,7 +33,7 @@ function ServiceCard({ request }: { request: PublicCommunityService }) {
         </ul>
       ) : null}
       <p className="mt-3 text-sm">{request.enrollmentAvailability === "open" ? "Enrollment open" : publicEnrollmentCopy[request.enrollmentAvailability].title}</p>
-      <Link href={request.path} className="mt-4 inline-block font-semibold text-teal-700">{request.enrollmentAvailability === "open" ? "Join →" : "View service →"}</Link>
+      <Link href={request.path} className="mt-4 inline-block font-semibold text-teal-700">{request.enrollmentAvailability === "open" || request.enrollmentAvailability === "join_in_account" ? "Join →" : "View service →"}</Link>
     </article>
   );
 }

@@ -16,6 +16,9 @@ const homeRoutes = readdirSync(new URL("./public/bundleen-home/", import.meta.ur
     };
   });
 
+// File tracing cannot see pdfkit's runtime font requires, so list them here.
+const pdfFiles = ["./src/assets/fonts/board-minutes/**/*", "./node_modules/pdfkit/js/standard-fonts/**/*.cjs"];
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   async rewrites() {
@@ -34,19 +37,22 @@ const nextConfig = {
         { key: "Cache-Control", value: "private, no-store" },
       ],
     }));
-    // Keep both copies of the exported forms offline, even if an API with
-    // the same name is introduced in the app later.
-    const offlineForms = ["/", "/overview.html", "/bundleen-home/index.html", "/bundleen-home/overview.html"].map(source => ({
+    // The exported pages may only call this site's own API (homepage inquiries).
+    // Forms are sent by script, so native form submissions stay blocked.
+    const homepageForms = ["/", "/overview.html", "/bundleen-home/index.html", "/bundleen-home/overview.html"].map(source => ({
       source,
-      headers: [{ key: "Content-Security-Policy", value: "connect-src 'none'; form-action 'none'" }],
+      headers: [{ key: "Content-Security-Policy", value: "connect-src 'self'; form-action 'none'" }],
     }));
-    return [...privateRoutes, ...offlineForms];
+    return [...privateRoutes, ...homepageForms];
   },
+  // pdfkit requires its built-in fonts at runtime. Bundled, it looks for them at
+  // the build machine's path, so load it from node_modules (and trace the fonts).
+  serverExternalPackages: ["pdfkit"],
   outputFileTracingIncludes: {
-    "/api/board/requests/*/rounds/*/minutes": ["./src/assets/fonts/board-minutes/**/*"],
-    "/api/hoa/communities/*/revenue-share/statements/*": ["./src/assets/fonts/board-minutes/**/*"],
-    "/api/admin/communities/*/revenue-share/statements/*": ["./src/assets/fonts/board-minutes/**/*"],
-    "/hoa/pilot/board-packet.pdf": ["./src/assets/fonts/board-minutes/**/*"],
+    "/api/board/requests/*/rounds/*/minutes": pdfFiles,
+    "/api/hoa/communities/*/revenue-share/statements/*": pdfFiles,
+    "/api/admin/communities/*/revenue-share/statements/*": pdfFiles,
+    "/hoa/pilot/board-packet.pdf": pdfFiles,
   },
 };
 

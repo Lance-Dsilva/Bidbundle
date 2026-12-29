@@ -122,7 +122,17 @@ export async function renderBoardMinutes(view: BoardReviewView, roundId: string)
     if (!round.proposals.length) paragraph("No shortlisted proposals recorded.");
     round.proposals.forEach((proposal, index) => {
       section(`${index + 1}. ${proposal.providerName}`);
-      paragraph(`Proposal ${proposal.bidId} / version ${proposal.version}\nWhole-job total: ${money(proposal.amountCents, proposal.currency)}`);
+      if (proposal.pricingBasis === "rate_card") {
+        // One home's price by group size (#122), so the minutes must not record it as a total.
+        const summary = proposal.rateCardSummary;
+        const unit = summary?.priceUnit === "per_home_per_visit" ? "per home per visit" : "per home per month";
+        paragraph(`Proposal ${proposal.bidId} / version ${proposal.version}\nProvider's rate card, ${unit}, before Bundleen's fee:`);
+        if (!summary) paragraph("Prices were not available in this record.");
+        for (const tier of summary?.tiers ?? []) paragraph(`${tier.label}: ${money(tier.cents, proposal.currency)}`);
+        for (const option of summary?.options ?? []) paragraph(`${option.label}: +${money(option.cents, proposal.currency)}`);
+      } else {
+        paragraph(`Proposal ${proposal.bidId} / version ${proposal.version}\nWhole-job total: ${money(proposal.amountCents, proposal.currency)}`);
+      }
       if (proposal.poolQuote) {
         for (const tier of POOL_TIERS) {
           const cents = proposal.poolQuote.monthlyCents[tier];
