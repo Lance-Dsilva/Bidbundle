@@ -100,7 +100,7 @@ export function buildAnnouncementKit(input: { communityName: string; serviceKey:
 
   const groupSizes = NEIGHBOR_TIERS.map((tier) => tier.maxHomes === null ? `${tier.minHomes}+ homes` : `${tier.minHomes}–${tier.maxHomes} homes`);
   const startsAt = `Service starts at ${MIN_GROUP_HOMES} homes.`;
-  const groupPricing = `Neighbors who choose the same service are grouped. A licensed, insured local provider quotes one price for each group size: ${sentenceList(groupSizes)}. When the group reaches the next size band, the price drops for every home in it.`;
+  const groupPricing = `Neighbors who choose the same service are grouped. An insured local provider quotes one price for each group size: ${sentenceList(groupSizes)}. When the group reaches the next size band, the price drops for every home in it.`;
   const planned = "Paying monthly after completed visits is planned. You review the details and maximum price before you join.";
   const contact = `Questions go to Bundleen at ${ANNOUNCEMENT_SUPPORT_EMAIL}, not to the HOA or the management company.`;
 
@@ -108,7 +108,7 @@ export function buildAnnouncementKit(input: { communityName: string; serviceKey:
     subject: `An optional ${serviceLower} program for ${community} residents`,
     body: [
       "Dear neighbors,",
-      `Bundleen is offering an optional ${serviceLower} program to ${community} residents. This is an ${NOT_A_VENDOR_CONTRACT}. The association is not hiring a provider and does not handle billing or service questions. If you join, you sign up for your own service directly through Bundleen.`,
+      `Bundleen is offering an optional ${serviceLower} program to ${community} residents. This is an ${NOT_A_VENDOR_CONTRACT}. The association is not hiring a provider and does not handle billing or service questions. If you join, you buy your own service from Bundleen, which hires the local provider that does the work.`,
       `What each visit includes: ${sentenceList(template.scope)}. Schedule: ${schedule(template).toLowerCase()}.`,
       `How the group price works: ${groupPricing} ${startsAt}`,
       planned,

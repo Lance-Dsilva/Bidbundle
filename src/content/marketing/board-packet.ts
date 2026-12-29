@@ -45,14 +45,14 @@ export const boardPacketSections: BoardPacketSection[] = [
     summary: "What Bundleen is, and the one thing the HOA is asked to do.",
     legalDraft: false,
     blocks: [
-      { kind: "paragraph", text: "Bundleen groups neighbors who want the same recurring home service, such as pool care or a gardener, so one licensed, insured local provider can serve them on the same streets. When the group reaches the next size band, the price drops for every home in it." },
-      { kind: "paragraph", text: "Residents choose the services they want and deal with Bundleen directly. Bringing Bundleen to the community has no cost to the association." },
+      { kind: "paragraph", text: "Bundleen groups neighbors who want the same recurring home service, such as pool care or a gardener, so one insured local provider can serve them on the same streets. When the group reaches the next size band, the price drops for every home in it." },
+      { kind: "paragraph", text: "Residents choose the services they want and buy them from Bundleen. Bundleen hires and pays the local provider that does the work. Bringing Bundleen to the community has no cost to the association." },
       { kind: "list", heading: "What the HOA does", items: ["Approve one announcement to residents. Bundleen prepares it; the board or manager reviews and approves the wording."] },
       {
         kind: "list",
         heading: "What the HOA does not do",
         items: [
-          "Sign a vendor contract. Residents who join contract for their own service.",
+          "Sign a vendor contract. Residents who join buy their own service from Bundleen.",
           "Hand Bundleen a full resident roster. Residents sign up from the announcement. During the pilot, the manager can also invite individual residents by email so they can join.",
           "Handle billing. Residents pay for the services they choose; the association does not collect or pay for residents’ services.",
           "Handle complaints. Bundleen answers resident questions and service problems.",
@@ -93,8 +93,8 @@ export const boardPacketSections: BoardPacketSection[] = [
           "Subject: An optional home services program for [Community name] residents",
           "Dear neighbors,",
           "The board has agreed to let Bundleen tell you about an optional resident program for recurring home services, starting with pool care and a gardener.",
-          "This is an optional resident program, not an HOA vendor contract. The association is not hiring a provider and does not handle billing or service questions. If you join, you sign up and pay for your own service directly through Bundleen.",
-          "Neighbors who choose the same service are grouped, and the price for every home drops when the group reaches the next size band. Licensed, insured local providers quote one price per group size.",
+          "This is an optional resident program, not an HOA vendor contract. The association is not hiring a provider and does not handle billing or service questions. If you join, you buy your own service from Bundleen, which hires the local provider that does the work.",
+          "Neighbors who choose the same service are grouped, and the price for every home drops when the group reaches the next size band. Insured local providers quote one price per group size.",
           "To learn more or sign up, visit [community link]. Questions go to Bundleen at [support contact], not to the HOA or the management company.",
           "— The [Community name] Board",
         ],

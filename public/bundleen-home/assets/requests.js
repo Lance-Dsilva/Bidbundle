@@ -14,7 +14,7 @@ const announce=`Subject: Pool care and gardening for our neighborhood
 
 Our board has approved bringing Bundleen to our HOA at no cost to the association. Participation is optional.
 
-Interested in weekly pool care, gardening every two weeks or both? Sign up through our HOA invitation. Licensed, insured providers bid on each service. One provider is selected per service, and you’ll see the scope and group rate before confirming.
+Interested in weekly pool care, gardening every two weeks or both? Sign up through our HOA invitation. Insured local providers bid on each service. One provider is selected per service, and you’ll see the scope and group rate before confirming.
 
 The first homes can start at the 3–5 home rate. As more homes join the same service, everyone on that route can pay less. You pay only after each completed visit, with no extra fees. If something goes wrong, request a redo or refund.
 

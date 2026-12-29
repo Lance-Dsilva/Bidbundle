@@ -21,7 +21,7 @@ export default function HomePage() {
       benefitsTitle={<>More for residents.<br />{" "}Nothing for your HOA to run.</>}
       benefits={[
         { icon: "leaf", title: "Prices that drop together", body: "Service can start with the first homes. As more neighbors join, the group reaches lower price bands and everyone pays less." },
-        { icon: "clean", title: "One trusted provider per service", body: "Licensed, insured local providers quote one price per group size, so residents compare like with like." },
+        { icon: "clean", title: "One trusted provider per service", body: "Insured local providers quote one price per group size, so residents compare like with like." },
         { icon: "calendar", title: "Light work for your HOA", body: "Approve the announcement to residents. Bundleen handles sign-ups, scheduling and resident questions." },
       ]}
       story={{
@@ -35,13 +35,13 @@ export default function HomePage() {
       steps={[
         { title: "Introduce your community.", body: "Tell us about your HOA through community onboarding, and approve the announcement we prepare for your residents." },
         { title: "Residents choose services.", body: "Homeowners sign up for the services they want, starting with pool care and a gardener." },
-        { title: "Service starts with the first homes.", body: "A licensed, insured local provider begins once neighbors join, at the price for the smallest group." },
+        { title: "Service starts with the first homes.", body: "An insured local provider begins once neighbors join, at the price for the smallest group." },
         { title: "Prices drop as the group grows.", body: "When the group reaches the next size band, everyone’s price drops, and residents see where it stands." },
       ]}
       questions={[
         { question: "Who is Bundleen for?", answer: "HOA boards and community managers bring Bundleen to the community. Residents then sign up for the recurring home services they want. We start with pool care and a gardener, and add pest control and more as residents ask for them." },
         { question: "Does the association pay to get started?", answer: "Bringing Bundleen to your HOA has no cost to the association. Residents pay for the services they choose, with any paid pilot terms shared before they commit." },
-        { question: "Who selects the provider?", answer: "Bundleen collects quotes from licensed, insured local providers. Your community’s authorized manager reviews them before a provider is selected, and your HOA’s own approval requirements still apply." },
+        { question: "Who selects the provider?", answer: "Bundleen collects quotes from insured local providers. Your community’s authorized manager reviews them before a provider is selected, and your HOA’s own approval requirements still apply." },
         { question: "What sets the residents’ price?", answer: "The provider quotes one price for each group size. Residents see one all-in monthly price, with no other fees. It drops when the group reaches the next size band." },
         { question: "What do we bring to our board?", answer: "Our board packet has a one-page overview, the draft pilot agreement, a sample resident announcement, a sample insurance certificate and a note on the planned reserve share. The legal sections are drafts pending legal review.", link: { href: "/hoa/pilot", label: "Read the board packet" } },
       ]}

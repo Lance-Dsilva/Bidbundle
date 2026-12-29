@@ -5,6 +5,8 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import InformationPage from "@/app/[info]/page";
 import { AuthShowcase } from "@/components/auth/AuthShowcase";
+import { boardPacketSections } from "@/content/marketing/board-packet";
+import { announcementKitText, buildAnnouncementKit } from "@/lib/announcement-kit";
 
 afterEach(cleanup);
 
@@ -34,5 +36,24 @@ describe("public copy", () => {
       const header = html.slice(html.indexOf("<header>"), html.indexOf("</header>"));
       expect(header).toContain('href="/sign-in"');
     }
+  });
+
+  it("does not call providers licensed, because routine pool care may need no contractor license", () => {
+    const read = (file: string) => readFileSync(resolve(import.meta.dirname, "..", file), "utf8");
+    const kit = JSON.stringify(announcementKitText(buildAnnouncementKit({ communityName: "Example Ranch", serviceKey: "pool_care", signUpUrl: "https://bundleen.com/c/example" })));
+    const claim = /licensed(,| and) insured/i;
+    expect(JSON.stringify(boardPacketSections)).not.toMatch(claim);
+    expect(kit).not.toMatch(claim);
+    for (const file of ["src/app/page.tsx", "public/bundleen-home/index.html", "public/bundleen-home/overview.html"]) expect(read(file)).not.toMatch(claim);
+    // The provider sign-up form still asks a provider for its own credential status.
+    expect(read("public/bundleen-home/assets/requests.js")).not.toMatch(/Licensed, insured/);
+  });
+
+  it("tells boards and residents that Bundleen sells the service and hires the provider", () => {
+    const overview = JSON.stringify(boardPacketSections.find((section) => section.id === "overview"));
+    expect(overview).toContain("buy them from Bundleen");
+    expect(overview).toContain("Bundleen hires and pays the local provider");
+    const kit = buildAnnouncementKit({ communityName: "Example Ranch", serviceKey: "pool_care", signUpUrl: "https://bundleen.com/c/example" });
+    for (const text of [JSON.stringify(boardPacketSections), kit.email.body]) expect(text).toContain("you buy your own service from Bundleen, which hires the local provider that does the work");
   });
 });
