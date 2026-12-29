@@ -1,3 +1,4 @@
+import { POOL_READING_HELP, readingInRange } from "@/lib/pool-readings";
 import { z } from "zod";
 
 import { normalizeServiceCategory, SERVICE_CATEGORIES } from "@/lib/service-categories";
@@ -484,6 +485,12 @@ export const visitStatusSchema = z
   .object({
     status: z.enum(["en_route", "in_progress", "completed", "skipped", "blocked"]),
     completionNote: boundedText(1_000),
+    readings: z
+      .strictObject({
+        chlorinePpm: z.number().refine((value) => readingInRange("chlorinePpm", value), POOL_READING_HELP),
+        ph: z.number().refine((value) => readingInRange("ph", value), POOL_READING_HELP),
+      })
+      .nullish(),
   })
   .strict();
 

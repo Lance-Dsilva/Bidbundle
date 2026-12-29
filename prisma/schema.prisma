@@ -1397,6 +1397,9 @@ model ServiceVisit {
   skippedByResidentAt DateTime?
   /// Still open after its service day ended (#141). Never cleared, also when it is completed late.
   missedAt DateTime?
+  /// Water readings of a completed pool visit, in tenths (#122).
+  chlorineTenthsPpm Int?
+  phTenths Int?
   redoOfVisitId String? @unique
   testPayment StripeTestPayment?
   id           String            @id @default(cuid())

@@ -40,6 +40,8 @@ export type VisitViewRow = {
   completionNote: string | null;
   completedAt: Date | null;
   missedAt?: Date | null;
+  chlorineTenthsPpm?: number | null;
+  phTenths?: number | null;
   requiresAfterPhoto?: boolean;
   photos?: Array<{ id: string; purpose: string; createdAt: Date; marketingConsentedAt: Date | null }>;
   reviews?: Array<{ reviewerUserId: string; rating: number; comment: string; createdAt: Date; status: string }>;
@@ -135,6 +137,7 @@ export function serializeVisitForViewer(
     completedAt: row.completedAt?.toISOString() ?? null,
     requiresAfterPhoto: row.requiresAfterPhoto ?? false,
     ...(row.missedAt ? { missed: true } : {}),
+    ...(includeLocation && row.chlorineTenthsPpm != null && row.phTenths != null ? { readings: { chlorinePpm: row.chlorineTenthsPpm / 10, ph: row.phTenths / 10 } } : {}),
     photos: includeLocation ? (row.photos ?? []).map((photo) => visitPhotoRef(photo, options?.canConsent === true)) : [],
     canReview: includeLocation && options?.canReview === true && row.status === "completed" && !ownReview,
     viewerReview: includeLocation && ownReview?.status === "published" ? { rating: ownReview.rating, comment: ownReview.comment, createdAt: ownReview.createdAt.toISOString() } : null,
