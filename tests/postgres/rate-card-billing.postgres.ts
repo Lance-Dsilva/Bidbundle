@@ -49,6 +49,7 @@ vi.mock("@/lib/server/notifications", async (original) => ({ ...await original<o
 
 import { moveOutOfHome, setHomeResidency } from "@/lib/server/home-residency";
 import { getResidentHoaHub } from "@/lib/server/hoa-market";
+import { setServicePause } from "@/lib/server/service-pause";
 import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus } from "@/lib/server/hoa-market";
 import { storeProviderCredential } from "@/lib/server/provider-credentials";
 import { updateProviderAdministration } from "@/lib/server/providers-admin";
@@ -216,7 +217,7 @@ it("bills pool care by the month: counts homes with a card, holds the price, and
   await expect(db.$executeRaw`DELETE FROM "RecurringPlanMonth" WHERE "planId"=${planId}`).rejects.toThrow("counted month is final");
   await expect(db.serviceVisit.update({ where: { id: first[0].id }, data: { allocatedVisitCents: 1 } })).rejects.toThrow("allocation is immutable");
   await expect(db.recurringSubscription.update({ where: { id: subs[0] }, data: { stopKind: "cancel", status: "cancelled", stopEffectiveDate: anchor, stopRequestedAt: new Date(), stoppedAt: new Date() } })).rejects.toThrow();
-  await expect(requestRecurringStop(f.residents[0], subs[0], "pause")).rejects.toThrow("cannot be paused");
+  await expect(requestRecurringStop(f.residents[0], subs[0], "pause")).rejects.toThrow("from your community page");
 
   // Home 0 gets two visits, then leaves on the third route day.
   await complete(f, first[0]);
@@ -861,4 +862,83 @@ it("marks a missed visit, gives the provider two more days, then closes it witho
   await db.serviceVisit.updateMany({ where: { recurringSubscriptionId: subs[1], status: "unscheduled" }, data: { status: "blocked" } });
   await travel(`${monthOf(month, 1)}-02`);
   expect((await sealRecurringMonth(planId, subs[1], month)).amountCents).toBe((await on(subs[1], 5)).cents);
+});
+
+it("pauses a home while its resident is away, without counting or billing it, and brings it back on resume", async () => {
+  const f = await award(3, "pool_care", POOL, "pool_care");
+  const [m1, m2] = [2, 3].map(monthKey);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${m1}-05`);
+  const subs: string[] = [];
+  for (let index = 0; index < 3; index++) { await join(f, index); subs.push(await saveCard(f, index)); }
+  await travel(addDaysToDateKey(`${m1}-05`, -7));
+  await generateRecurringMonth(planId, m1);
+  const all = await visits(subs[0], m1);
+  const pause = (on: boolean, index = 0) => setServicePause(f.residents[index], f.requestId, on);
+  const told = (userId: string) => db.notification.findMany({ where: { userId, dedupeKey: { startsWith: "home-" } }, orderBy: { createdAt: "asc" } });
+
+  // Only the resident who pays. The database holds visits for a real pause only.
+  await expect(setServicePause(f.manager, f.requestId, true)).rejects.toMatchObject({ status: 409 });
+  await expect(db.serviceVisit.update({ where: { id: all[3].id }, data: { status: "cancelled", paymentHeld: true } })).rejects.toThrow("Only a pause holds a visit");
+
+  // The day before the second visit: that one is too close to stop.
+  await travel(addDaysToDateKey(all[1].date, -1));
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ paused: false, homesReady: 3 });
+  await pause(true);
+  await pause(true);
+  expect((await visits(subs[0], m1)).slice(1).map((visit) => visit.status)).toEqual(["unscheduled", ...all.slice(2).map(() => "cancelled")]);
+  await expect(db.serviceVisit.update({ where: { id: all[1].id }, data: { status: "cancelled", paymentHeld: true } })).rejects.toThrow("Only a pause holds a visit");
+  expect((await visits(subs[1], m1)).map((visit) => visit.status)).not.toContain("cancelled");
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ state: "active", paused: true, homesReady: 2 });
+  expect((await getServiceEnrollment(f.residents[1], f.requestId)).billing).toMatchObject({ paused: false, homesReady: 2 });
+  expect((await told(f.residents[0])).map((row) => row.body)).toEqual([expect.stringContaining("too close to stop")]);
+  expect((await told(f.provider)).map((row) => row.body)).toEqual([expect.stringContaining("Please do not visit Unit 0")]);
+
+  // Next month is counted without it, and it gets no visits.
+  await travel(addDaysToDateKey(`${m2}-01`, -7));
+  await generateRecurringMonth(planId, m2);
+  expect(await db.recurringPlanMonth.findUniqueOrThrow({ where: { planId_month: { planId, month: m2 } } })).toMatchObject({ countedHomes: 2 });
+  expect(await visits(subs[0], m2)).toEqual([]);
+  await expect(db.serviceVisit.updateMany({ where: { recurringSubscriptionId: subs[0], paymentHeld: true }, data: { status: "unscheduled", paymentHeld: false } })).rejects.toThrow();
+
+  // Back home on the 2nd: visits return from two days ahead, at the month's counted price.
+  await travel(`${m2}-02`);
+  await pause(false);
+  await pause(false);
+  await generateRecurringMonth(planId, m2);
+  const back = await visits(subs[0], m2);
+  expect(back.map((visit) => visit.date)).toEqual((await visits(subs[1], m2)).map((visit) => visit.date).filter((date) => date >= `${m2}-04`));
+  expect(back.every((visit) => visit.status === "unscheduled")).toBe(true);
+  expect(await told(f.residents[0])).toHaveLength(2);
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ paused: false, homesReady: 3 });
+
+  // A short trip: visits already planned come back, except the ones too close.
+  await pause(true);
+  expect((await visits(subs[0], m2)).some((visit) => visit.status === "cancelled")).toBe(true);
+  await pause(false);
+  expect((await visits(subs[0], m2)).map((visit) => visit.status)).toEqual(back.map(() => "unscheduled"));
+
+  // Leaving still works while paused.
+  await pause(true);
+  await cancelServiceEnrollment(f.residents[0], f.requestId);
+  await expect(pause(false)).rejects.toMatchObject({ status: 409 });
+});
+
+it("keeps a paused home off the route when its overdue bill is paid, until the resident resumes", async () => {
+  const f = await failedMonth();
+  await travel(f.day(3));
+  await work();
+  await setServicePause(f.residents[0], f.requestId, true);
+  await travel(f.day(7));
+  await work();
+  const sub = () => db.recurringSubscription.findUniqueOrThrow({ where: { id: f.subs[0] } });
+  expect((await sub()).paymentPausedAt).not.toBeNull();
+  const { paymentMethodId } = await db.recurringCharge.findUniqueOrThrow({ where: { id: f.chargeId } });
+  money.intents.set(`pi_${f.chargeId}`, { ...money.intents.get(`pi_${f.chargeId}`)!, status: "succeeded", payment_method: paymentMethodId, latest_charge: `ch_${f.chargeId}` });
+  await getRecurringRecovery(f.residents[0], f.chargeId);
+  expect(await applyPaymentPause(f.subs[0])).toBeNull();
+  expect(await sub()).toMatchObject({ paymentPausedAt: null, residentPausedAt: expect.any(Date) });
+  const open = async () => (await visits(f.subs[0], f.m2)).filter((visit) => visit.date > f.day(9) && visit.status === "unscheduled");
+  expect(await open()).toEqual([]);
+  await setServicePause(f.residents[0], f.requestId, false);
+  expect((await open()).length).toBeGreaterThan(0);
 });

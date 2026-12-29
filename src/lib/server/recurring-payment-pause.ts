@@ -6,6 +6,7 @@ import "server-only";
  * Completed visits are still paid to the provider (recurring-transfers.ts).
  */
 import Stripe from "stripe";
+import type { Prisma, RecurringPlan, RecurringSubscription } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { JOIN_LEAD_DAYS } from "@/lib/server/rate-card-months";
 import { recurringMoneyEnabled } from "@/lib/server/recurring-mode";
@@ -51,6 +52,23 @@ export async function retryFailedPayment(chargeId: string) {
   return true;
 }
 
+/**
+ * Ends one of a home's two pauses. Once neither is left (`visits`), its held
+ * visits come back, from two days ahead so the provider can plan them.
+ */
+export async function returnHeldVisits(tx: Prisma.TransactionClient, plan: Pick<RecurringPlan, "timezone" | "endEffectiveDate">, sub: Pick<RecurringSubscription, "id" | "stopEffectiveDate">, ended: { paymentPausedAt: null } | { residentPausedAt: null }, visits: boolean) {
+  const from = addDaysToDateKey(zonedDateKey(new Date(), plan.timezone), JOIN_LEAD_DAYS);
+  await tx.recurringSubscription.update({ where: { id: sub.id }, data: { ...ended, visitsResumeOn: from } });
+  if (!visits) return { firstDate: null, resumeOn: from };
+  const until = [sub.stopEffectiveDate, plan.endEffectiveDate].filter((date): date is string => Boolean(date)).sort()[0];
+  const held = await tx.serviceVisit.findMany({
+    where: { recurringSubscriptionId: sub.id, paymentHeld: true, status: "cancelled", occurrence: { recurringLocalDate: { gte: from, ...(until ? { lt: until } : {}) }, OR: [{ movedToDate: null }, { movedToDate: { gte: from } }], status: { notIn: ["completed", "cancelled"] } } },
+    select: { id: true, occurrence: { select: { recurringLocalDate: true, movedToDate: true } } },
+  });
+  if (held.length) await tx.serviceVisit.updateMany({ where: { id: { in: held.map((visit) => visit.id) } }, data: { status: "unscheduled", paymentHeld: false, statusChangedAt: new Date(), stopRank: null, scheduledDate: null } });
+  return { firstDate: held.map((visit) => visit.occurrence.movedToDate ?? visit.occurrence.recurringLocalDate!).sort()[0] ?? null, resumeOn: from };
+}
+
 /** Pauses or resumes one home so it matches its resident's bills for the service. Safe to repeat. */
 export async function applyPaymentPause(subscriptionId: string): Promise<"paused" | "resumed" | null> {
   const found = await db.recurringSubscription.findUnique({ where: { id: subscriptionId }, select: { planId: true } });
@@ -62,15 +80,9 @@ export async function applyPaymentPause(subscriptionId: string): Promise<"paused
     const today = zonedDateKey(new Date(), plan.timezone);
     if (sub.paymentPausedAt) {
       if (await unpaidBill(tx, sub.planId, sub.payerUserId)) return null;
-      const from = addDaysToDateKey(today, JOIN_LEAD_DAYS);
-      await tx.recurringSubscription.update({ where: { id: subscriptionId }, data: { paymentPausedAt: null, visitsResumeOn: from } });
-      const until = [sub.stopEffectiveDate, plan.endEffectiveDate].filter((date): date is string => Boolean(date)).sort()[0];
-      const held = await tx.serviceVisit.findMany({
-        where: { recurringSubscriptionId: subscriptionId, paymentHeld: true, status: "cancelled", occurrence: { recurringLocalDate: { gte: from, ...(until ? { lt: until } : {}) }, OR: [{ movedToDate: null }, { movedToDate: { gte: from } }], status: { notIn: ["completed", "cancelled"] } } },
-        select: { id: true, occurrence: { select: { recurringLocalDate: true, movedToDate: true } } },
-      });
-      if (held.length) await tx.serviceVisit.updateMany({ where: { id: { in: held.map((visit) => visit.id) } }, data: { status: "unscheduled", paymentHeld: false, statusChangedAt: new Date(), stopRank: null, scheduledDate: null } });
-      return { outcome: "resumed" as const, since: sub.paymentPausedAt, from: held.map((visit) => visit.occurrence.movedToDate ?? visit.occurrence.recurringLocalDate!).sort()[0] ?? null };
+      const { firstDate } = await returnHeldVisits(tx, plan, sub, { paymentPausedAt: null }, !sub.residentPausedAt);
+      // The resident also paused the service, so nothing starts again yet.
+      return sub.residentPausedAt ? null : { outcome: "resumed" as const, since: sub.paymentPausedAt, from: firstDate };
     }
     const overdue = await tx.recurringCharge.findFirst({
       where: { planId: sub.planId, payerUserId: sub.payerUserId, paidAt: null, status: { in: ["failed", "requires_action"] }, reconciliationHoldReason: null, firstFailedAt: { lt: new Date((utcDay(Date.now()) - PAUSE_AFTER_DAYS + 1) * DAY) }, OR: [{ status: "requires_action" }, { autoRetries: RETRY_DAYS.length }] },

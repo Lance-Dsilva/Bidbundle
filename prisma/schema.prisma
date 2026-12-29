@@ -3396,7 +3396,9 @@ model RecurringSubscription {
   stoppedAt DateTime?
   /// Visits are paused because a bill stayed unpaid for 7 days (#140).
   paymentPausedAt DateTime?
-  /// First local date visits may return after the bill was paid.
+  /// The resident paused the service while away (#131).
+  residentPausedAt DateTime?
+  /// First local date visits may return after the bill was paid or the resident resumed.
   visitsResumeOn String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

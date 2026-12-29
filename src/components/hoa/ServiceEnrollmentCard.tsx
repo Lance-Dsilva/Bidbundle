@@ -36,6 +36,8 @@ function answerPriceLabel(price: AnswerPrice | undefined, unit: string, complete
   return price.addsCents > 0 ? `+ ${money(price.addsCents)} ${unit}` : null;
 }
 
+const smallButton = "min-h-11 rounded-xl border px-4 text-xs font-semibold disabled:opacity-60";
+
 function money(cents: number): string {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 }
@@ -69,6 +71,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
+  const [confirmPause, setConfirmPause] = useState(false);
   const quoteSeq = useRef(0);
 
   const load = useCallback(async () => {
@@ -132,6 +135,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
     } finally {
       setBusy(false);
       setConfirmLeave(false);
+      setConfirmPause(false);
     }
   }
 
@@ -263,9 +267,26 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
               <button type="button" className="min-h-11 rounded-xl border px-4 text-xs font-semibold" style={{ borderColor: "var(--line)" }} disabled={busy}
                 onClick={() => setConfirmLeave(false)}>Stay in</button>
             </>
+          ) : confirmPause ? (
+            <>
+              <p className="w-full text-xs text-[var(--ink-900)]">Visits stop until you resume, and you pay for none of them. A visit today or tomorrow still happens. While paused, your home does not count toward the group price.</p>
+              <button type="button" className={smallButton} style={{ borderColor: "var(--line)" }} disabled={busy}
+                onClick={() => void act(() => call(path, "POST", { action: "pause" }), "Your service is paused.")}>Yes, pause</button>
+              <button type="button" className={smallButton} style={{ borderColor: "var(--line)" }} disabled={busy}
+                onClick={() => setConfirmPause(false)}>Keep visits</button>
+            </>
           ) : (
-            <button type="button" className="min-h-11 rounded-xl border px-4 text-xs font-semibold text-[var(--muted)]" style={{ borderColor: "var(--line)" }} disabled={busy}
-              onClick={() => setConfirmLeave(true)}>Leave this service</button>
+            <>
+              {view.billing?.paused ? (
+                <button type="button" className="min-h-11 rounded-xl bg-[var(--teal-800)] px-4 text-xs font-semibold text-white disabled:opacity-60" disabled={busy}
+                  onClick={() => void act(() => call(path, "POST", { action: "resume" }), "Your service is on again. Visits start on a route day at least 2 days away.")}>Resume service</button>
+              ) : view.billing?.paused === false ? (
+                <button type="button" className={smallButton} style={{ borderColor: "var(--line)" }} disabled={busy}
+                  onClick={() => setConfirmPause(true)}>Pause while away</button>
+              ) : null}
+              <button type="button" className="min-h-11 rounded-xl border px-4 text-xs font-semibold text-[var(--muted)]" style={{ borderColor: "var(--line)" }} disabled={busy}
+                onClick={() => setConfirmLeave(true)}>Leave this service</button>
+            </>
           )
         ) : (
           <button type="button" className="min-h-11 rounded-xl bg-[var(--teal-800)] px-4 text-xs font-semibold text-white disabled:opacity-60" disabled={busy || !priced}

@@ -14,7 +14,7 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 import { requireStripeRefundOwner } from "@/lib/server/stripe-test-refunds";
 import { parseDateKey, zonedDateKey } from "@/lib/server/timezone";
 import { recurringMonthBounds, recurringMonthSchedule, recurringNoticeDate } from "@/lib/server/recurring-calendar";
-import { countedMonth, homeMonthVisits, rateCardTerms, RATE_CARD_TERMS_VERSION, type MonthPriceNotice } from "@/lib/server/rate-card-months";
+import { countedMonth, homeMonthVisits, rateCardTerms, RATE_CARD_TERMS_VERSION, type MonthPriceNotice, SERVED_HOMES} from "@/lib/server/rate-card-months";
 type Tx=Prisma.TransactionClient;
 export const RECURRING_TERMS_VERSION="recurring-monthly-cap-v1";
 const subscriptionView=(s:{id:string;unitId:string;status:string;startDate:string;stopKind:string|null;stopEffectiveDate:string|null;monthlyCapCents:number},own=true)=>({id:s.id,unitId:s.unitId,status:s.status,startDate:s.startDate,stopKind:s.stopKind,stopEffectiveDate:s.stopEffectiveDate,monthlyCapCents:s.monthlyCapCents,canStop:own&&s.status==="active"&&!s.stopKind,canAbandon:own&&s.status==="pending"});
@@ -132,7 +132,7 @@ export async function requestRecurringStop(payerId:string,subscriptionId:string,
  enabled();if(!["pause","cancel"].includes(kind))throw new HoaWorkflowError("Invalid subscription action.",400);
  const stopped=await db.$transaction(async tx=>{const found=await tx.recurringSubscription.findUnique({where:{id:subscriptionId}});if(!found||found.payerUserId!==payerId)throw new HoaWorkflowError("Subscription not found.",404);const plan=await lockPlan(tx,found.planId);await tx.$queryRaw`SELECT "id" FROM "RecurringSubscription" WHERE "id"=${subscriptionId} FOR UPDATE`;const sub=await tx.recurringSubscription.findUniqueOrThrow({where:{id:subscriptionId}});
   if(plan.pricingSource==="rate_card"){
-   if(kind!=="cancel")throw new HoaWorkflowError("This service cannot be paused. You can cancel any time and join again later.",409);
+   if(kind!=="cancel")throw new HoaWorkflowError("Pause this service from your community page.",409);
    if(sub.status==="cancelled")return subscriptionView(sub);
    // Leaving the service stops billing and visits at once, in the database.
    await tx.serviceTemplateEnrollment.update({where:{id:sub.enrollmentId!},data:{status:"cancelled",cancelledAt:new Date()}});
@@ -153,7 +153,7 @@ export async function endRecurringPlan(providerId:string,planId:string){enabled(
  const plan=await db.recurringPlan.findUnique({where:{id:planId},select:{agreementId:true}});if(plan)await sendServiceNotices({agreementId:plan.agreementId});return ended;}
 export async function generateRecurringMonth(planId:string,month:string){enabled();const notices:MonthPriceNotice[]=[];const generated=await db.$transaction(async tx=>{const plan=await lockPlan(tx,planId);if(!["active","ending"].includes(plan.status)||!plan.acceptedAt)return{created:0};const bounds=recurringMonthBounds(month,plan.timezone);const today=zonedDateKey(new Date(),plan.timezone);if(bounds.next<=today)throw new HoaWorkflowError("Cannot generate a past service month.",409);
  const terms=plan.pricingSource==="rate_card"?await rateCardTerms(tx,plan.agreementId):null;const counted=terms?await countedMonth(tx,plan,terms,month):null;if(terms&&!counted)return{created:0};notices.push(...counted?.notices??[]);
- const subscriptions=await tx.recurringSubscription.findMany({where:{planId,status:"active",paymentPausedAt:null}});
+ const subscriptions=await tx.recurringSubscription.findMany({where:{planId,...SERVED_HOMES}});
  // Each home of a rate-card plan has its own price and its own visit dates.
  const homeCents=new Map<string,Map<string,number>>();
  if(terms&&counted){const enrollments=await tx.serviceTemplateEnrollment.findMany({where:{id:{in:subscriptions.map(sub=>sub.enrollmentId!)}},select:{id:true,answers:true}});

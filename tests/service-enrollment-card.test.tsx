@@ -63,6 +63,28 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
     expect(screen.getByRole("button", { name: "Leave this service" })).toBeTruthy();
   });
 
+  it("pauses after a confirmation and resumes with one click (#131)", async () => {
+    const billing = (paused: boolean | null) => ({ state: "active" as const, firstServiceDate: "2027-02-05", startDate: "2027-02-05", endDate: null, homesReady: 3, prices: [], paused, offer: null });
+    const joined = (paused: boolean | null) => ok(view({ joined: true, joinedByYou: true, answers: { pool_size: "standard", spa: "no" }, billing: billing(paused) }));
+    fetchMock.mockResolvedValueOnce(joined(false)).mockResolvedValueOnce(joined(true)).mockResolvedValueOnce(joined(false));
+    const { unmount } = render(<ServiceEnrollmentCard requestId="r1" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Pause while away" }));
+    expect(screen.getByText(/A visit today or tomorrow still happens/)).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Yes, pause" }));
+    expect(await screen.findByText(/You paused this service/)).toBeTruthy();
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ action: "pause" });
+    fireEvent.click(screen.getByRole("button", { name: "Resume service" }));
+    expect(await screen.findByRole("button", { name: "Pause while away" })).toBeTruthy();
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ action: "resume" });
+    unmount();
+    // Without a saved card there is nothing to pause.
+    fetchMock.mockResolvedValueOnce(joined(null));
+    render(<ServiceEnrollmentCard requestId="r1" />);
+    expect(await screen.findByRole("button", { name: "Leave this service" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Pause while away" })).toBeNull();
+  });
+
   it("says how many more homes lower the price, skipping group sizes that cost the same (#130)", async () => {
     const tier = (minHomes: number, maxHomes: number | null, providerCents: number) => { const { homeCount: _count, ...rest } = quote(minHomes, providerCents); return { ...rest, tierLabel: `${minHomes} homes`, minHomes, maxHomes }; };
     const tiers = [tier(3, 5, 17_000), tier(6, 9, 17_000), tier(10, 19, 15_000), tier(20, null, 11_500)];
