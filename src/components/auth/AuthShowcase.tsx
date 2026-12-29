@@ -48,8 +48,8 @@ export function AuthShowcase(_props: AuthShowcaseProps) {
             <span className="text-[#13965f]">Better prices.</span>
           </h2>
           <p className="mt-7 max-w-[425px] text-[17px] leading-[1.75] text-[#647089]">
-            Join thousands of homeowners, service providers, and HOA admins getting better prices
-            through collective power.
+            Neighbors, HOA managers and service providers in one place, so homes on the same
+            route can share a group price.
           </p>
         </div>
 

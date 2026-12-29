@@ -16,7 +16,7 @@ const pages: Record<string, InfoPage> = {
     sections: [
       { heading: "Getting started", body: "Create an account, choose your role, confirm your service area, and Bundleen will take you to the right dashboard." },
       { heading: "Requests and bids", body: "Homeowners can post a service request and review competing offers. Providers can browse nearby opportunities and submit bids." },
-      { heading: "Contact support", body: "For account or service questions, email support@bundleen.com or call +1 (512) 555-0148 during business hours." },
+      { heading: "Contact support", body: "For account or service questions, email support@bundleen.com." },
     ],
   },
   safety: {
@@ -54,9 +54,9 @@ const pages: Record<string, InfoPage> = {
     eyebrow: "Using Bundleen",
     intro: "These preview terms summarize the expected use of the platform.",
     sections: [
-      { heading: "Marketplace role", body: "Bundleen helps homeowners, communities, and independent providers discover and coordinate service opportunities." },
+      { heading: "What Bundleen does", body: "Bundleen groups homes that want the same service. Independent providers bid for the group and do the service work." },
       { heading: "User responsibilities", body: "Users are responsible for accurate information, lawful conduct, account security, and reviewing an offer before accepting it." },
-      { heading: "Service agreements", body: "The provider and customer remain responsible for the final scope, scheduling, payment, and performance of service work." },
+      { heading: "Service agreements", body: "The scope, price and schedule are shown before you accept. For services paid through Bundleen, Bundleen charges you after completed visits and pays the provider. Contact Bundleen about a charge or a refund." },
     ],
   },
   accessibility: {
