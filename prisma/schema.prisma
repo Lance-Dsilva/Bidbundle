@@ -1395,6 +1395,8 @@ model ServiceVisit {
   paymentHeld Boolean @default(false)
   /// The resident skipped this visit with notice, so it is not charged (#138).
   skippedByResidentAt DateTime?
+  /// Still open after its service day ended (#141). Never cleared, also when it is completed late.
+  missedAt DateTime?
   redoOfVisitId String? @unique
   testPayment StripeTestPayment?
   id           String            @id @default(cuid())

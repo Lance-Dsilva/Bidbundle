@@ -301,6 +301,8 @@ export type VisitSummary = {
   /** Last local date on which the resident can still skip this visit. Null when it cannot be skipped. */
   skipUntil?: string | null;
   skippedByResident?: boolean;
+  /** The provider did not complete it on its service day (#141). */
+  missed?: boolean;
 };
 
 export type OccurrenceSummary = {
