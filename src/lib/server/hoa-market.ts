@@ -44,6 +44,7 @@ import { buildAuditEntry } from "@/lib/server/audit";
 import { db } from "@/lib/server/db";
 import { circleCoversLocation } from "@/lib/server/provider-coverage";
 import { movableDay, skippableVisit, visitPlans } from "@/lib/server/visit-dates";
+import { needsPoolReadings, toTenths } from "@/lib/pool-readings";
 import {
   HoaWorkflowError,
   requireActiveResident,
@@ -369,7 +370,7 @@ type AgreementRow = {
   status: AgreementSummary["status"];
   createdAt: Date;
   poolSnapshot?: unknown;
-  request: { title: string };
+  request: { title: string; serviceTemplateKey?: string | null };
   community: { name: string };
   provider: { fullName: string; providerProfile: { companyName: string | null } | null };
 };
@@ -389,6 +390,7 @@ function serializeAgreement(row: AgreementRow): AgreementSummary {
     id: row.id,
     requestId: row.requestId,
     requestTitle: row.request.title,
+    ...(needsPoolReadings(row.request.serviceTemplateKey) ? { needsPoolReadings: true } : {}),
     communityId: row.communityId,
     communityName: row.community.name,
     providerUserId: row.providerUserId,
@@ -2807,7 +2809,7 @@ export async function updateVisitStatus(
               status: true,
               requestId: true,
               community: { select: { name: true, type: true } },
-              request: { select: { title: true, kind: true } },
+              request: { select: { title: true, kind: true, serviceTemplateKey: true } },
             },
           },
         },
@@ -2835,6 +2837,13 @@ export async function updateVisitStatus(
   if (input.status === "completed" && visit.requiresAfterPhoto && visit.photos.length === 0) {
     throw new HoaWorkflowError("Upload an after photo before completing this visit.", 409);
   }
+  const poolVisit = needsPoolReadings(visit.occurrence.agreement.request.serviceTemplateKey);
+  if (input.status === "completed" && poolVisit && !input.readings) {
+    throw new HoaWorkflowError("Enter the chlorine and pH readings before completing this visit.", 400);
+  }
+  if (input.readings && !(input.status === "completed" && poolVisit)) {
+    throw new HoaWorkflowError("Readings are only for a completed pool visit.", 400);
+  }
 
   const now = new Date();
   const resident = residentOfVisit(visit);
@@ -2859,6 +2868,7 @@ export async function updateVisitStatus(
         statusChangedAt: now,
         completionNote: input.completionNote ?? null,
         ...(input.status === "completed" ? { completedAt: now } : {}),
+        ...(input.readings ? { chlorineTenthsPpm: toTenths(input.readings.chlorinePpm), phTenths: toTenths(input.readings.ph) } : {}),
       },
     }),
     db.serviceOccurrence.updateMany({
