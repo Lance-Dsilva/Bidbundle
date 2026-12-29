@@ -8,7 +8,7 @@ import {getRecurringRecovery,startRecurringRecoveryCard,retryRecurringPayment} f
 const bodySchema=z.discriminatedUnion('action',[
  z.strictObject({action:z.literal('status')}),
  z.strictObject({action:z.literal('start_card')}),
- z.strictObject({action:z.literal('retry'),setupIntentId:z.string().regex(/^seti_[A-Za-z0-9]+$/),termsToken:z.string().min(1).max(128),accepted:z.literal(true)}),
+ z.strictObject({action:z.literal('retry'),setupIntentId:z.string().regex(/^seti_[A-Za-z0-9]+$/),termsToken:z.string().min(1).max(128),accepted:z.literal(true),useForLater:z.boolean().optional()}),
 ]);
 const privateResponse=(response:Response)=>{response.headers.set('Cache-Control','private, no-store');response.headers.set('X-Content-Type-Options','nosniff');return response;};
 export async function recurringRecoveryAction(request:Request,context:{params:Promise<{chargeId:string}>}){

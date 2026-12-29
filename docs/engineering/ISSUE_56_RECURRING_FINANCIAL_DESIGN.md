@@ -79,3 +79,12 @@ Recurring no-charge redos also need to remain possible after 104. Additive 18000
 - **Per run:** billing, retries, refunds and payouts run in rounds of 10 until nothing is left or 40 seconds have passed since the job started (the platform stops it at 60). The first round always runs. Stored Stripe events and one-time payments take up to 50 per run, with the first three always handled; before, it was three a day.
 - **Retries a day later:** Stripe may forget an idempotency key after 24 hours, and the daily job comes back about 24 hours later. Attempts older than 23 hours used to stop for manual review, so one network error would strand a bill or payout. Now the job first looks up the earlier attempt in Stripe by our own metadata. It adopts one match, repeats when there is none, and still stops when the answer is unclear.
 - **Pilot size:** 10 homes with one service each fit in the first round. More homes depend on Stripe's response time, which has not been measured.
+
+## Replacement card for later bills (Dec 29, 2026)
+
+A Stripe sandbox run showed that a card used to pay a declined monthly bill paid that bill only, and the next month went back to the declined card.
+
+- The recovery form has a second, unticked box: use this card for later bills of this service. The answer is `RecurringChargeRecovery.useForLater` (migration `20261229040000_replacement_card`).
+- `prepareRecurringCharge` moves the subscription to that card before the next bill, under the locks it already holds. The subscription guard allows only a card that paid a bill of this subscription with that consent. The original acceptance and card dates stay.
+- A bill that was already reserved keeps its own card.
+- The lifecycle job now locks the agreement before the plan, like every other writer. Overlapping runs used to deadlock and roll back.

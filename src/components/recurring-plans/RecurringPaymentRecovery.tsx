@@ -31,14 +31,15 @@ export function RecurringPaymentRecovery({chargeId}:{chargeId:string}){
 }
 function RecoveryCard({chargeId,setup,onComplete}:{chargeId:string;setup:Recovery;onComplete:(value:Recovery)=>Promise<void>}){
  const stripe=useStripe(),elements=useElements(),pending=useRef(false),confirmed=useRef<string|null>(null);
- const [accepted,setAccepted]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
+ const [accepted,setAccepted]=useState(false),[later,setLater]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null);
  const amount=new Intl.NumberFormat('en-US',{style:'currency',currency:setup.currency}).format(setup.amountCents/100);
  return <form className="space-y-3" onSubmit={async e=>{e.preventDefault();if(!stripe||!elements||!accepted||pending.current)return;pending.current=true;setBusy(true);setError(null);try{
   if(!confirmed.current){const result=await stripe.confirmSetup({elements,redirect:'if_required'});if(result.error||result.setupIntent?.status!=='succeeded')throw new Error(result.error?.message??'Card verification is incomplete.');confirmed.current=result.setupIntent.id;}
-  const next=await action(chargeId,{action:'retry',setupIntentId:confirmed.current,termsToken:setup.termsToken,accepted:true});await onComplete(next);
+  const next=await action(chargeId,{action:'retry',setupIntentId:confirmed.current,termsToken:setup.termsToken,accepted:true,useForLater:later});await onComplete(next);
  }catch(e){setError(e instanceof Error?e.message:'Please retry confirmation.');}finally{pending.current=false;setBusy(false);}}}>
   <PaymentElement/>
   <label className="flex gap-3"><input className="h-5 w-5 shrink-0" type="checkbox" checked={accepted} disabled={busy} onChange={e=>setAccepted(e.target.checked)}/><span>I authorize retrying this original {amount} payment using this {copy.card}.</span></label>
+  <label className="flex gap-3"><input className="h-5 w-5 shrink-0" type="checkbox" checked={later} disabled={busy} onChange={e=>setLater(e.target.checked)}/><span>Also use this card for my later bills for this service, under the monthly terms I accepted. Without this, the next bill goes to my earlier card.</span></label>
   <button className="bb-btn bb-btn-primary min-h-11" disabled={!accepted||busy||!stripe||!elements}>{busy?'Checking payment…':`Retry ${amount} payment`}</button>
   {error&&<p role="alert">{error}</p>}
  </form>;

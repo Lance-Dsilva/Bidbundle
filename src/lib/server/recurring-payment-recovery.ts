@@ -76,7 +76,7 @@ export async function startRecurringRecoveryCard(actor:string,id:string){
   return {clientSecret:setup!.client_secret,termsToken:terms(current),amountCents:paymentCashCents(current),currency:current.currency};
  });
 }
-export async function retryRecurringPayment(actor:string,id:string,input:{setupIntentId:string;accepted:boolean;termsToken:string}){
+export async function retryRecurringPayment(actor:string,id:string,input:{setupIntentId:string;accepted:boolean;termsToken:string;useForLater?:boolean}){
  const stripe=recurringTestClient();const c=await owner(actor,id);
  if(input.accepted!==true||input.termsToken!==terms(c))throw new HoaWorkflowError("Accept the exact original payment amount.",400);
  const setup=await stripe.setupIntents.retrieve(input.setupIntentId,{expand:["payment_method"]});const method=setup.payment_method;
@@ -94,7 +94,7 @@ export async function retryRecurringPayment(actor:string,id:string,input:{setupI
   const setupReservation=await tx.recurringRecoverySetup.findUnique({where:{setupIntentId:setup.id}});
   if(!setupReservation||setupReservation.chargeId!==id||setupReservation.sequence!==sequence||setup.metadata?.bundleenRecurringSetupId!==setupReservation.id)throw new HoaWorkflowError("Recovery setup reservation mismatch.",409);
   if(setup.metadata?.bundleenRecoverySequence!==String(sequence))throw new HoaWorkflowError("Recovery attempt is stale.",409);
-  await tx.recurringChargeRecovery.create({data:{chargeId:id,sequence,payerUserId:actor,paymentMethodId:method.id,setupIntentId:setup.id,termsToken:terms(current)}});
+  await tx.recurringChargeRecovery.create({data:{chargeId:id,sequence,payerUserId:actor,paymentMethodId:method.id,setupIntentId:setup.id,termsToken:terms(current),useForLater:input.useForLater===true}});
  });
  await db.$transaction(async tx=>{
   const current=await lockedOwner(tx,actor,id);const attempts=await tx.recurringChargeRecovery.findMany({where:{chargeId:id},orderBy:{sequence:"desc"}});

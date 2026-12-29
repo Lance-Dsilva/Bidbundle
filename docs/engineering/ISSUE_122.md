@@ -118,3 +118,7 @@ Standard services bill through the recurring billing already built for #56, usin
 - **Merge order:** after #150, #147 and #148 (whose migration sorts earlier), each with its approved schema reference. Part 2 also needs #147 (fee pricing), which its branch merges in.
 - **`provider-bid-invitations.ts`** still hard-codes v1 pool invitations; template invitations come with the provider UI.
 - **Release gate:** with `VERIFY_STRIPE_BETA_RELEASE=1`, a legacy production history needs an approved schema reference that includes these migrations before merge. `tests/stripe-beta-release.test.ts` pins this behaviour.
+
+## The price shown matches the bill
+
+Once the provider has set the first service date, the headline price on the service card counts homes with a saved card, or the month's final count, as the bill does. Before, it counted every joined home and could show a lower price than the bill. Until that date nothing is billed and it still counts joined homes.
