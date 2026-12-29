@@ -13,6 +13,8 @@ import { normalizeServiceCategory, CATEGORY_LABELS } from "@/lib/service-categor
 import type { PublicEnrollmentAvailability } from "@/lib/public-enrollment";
 import { countByStreet, serviceProgress, type ServiceProgress } from "@/lib/community-progress";
 import { COMING_SOON_SERVICES } from "@/lib/service-interest";
+import { serviceTemplateRequestsEnabled } from "@/lib/server/service-template-requests";
+import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 
 export const validShareToken = (value: string) => /^[A-Za-z0-9_-]{32}$/.test(value);
 export const publicSharingEnabled = () => process.env.PUBLIC_REQUEST_SHARING === "1";
@@ -47,9 +49,9 @@ export async function setRequestSharing(userId: string, requestId: string, actio
 const publicSelect = {
   id: true, stripeMode: true, category: true, status: true, enrollmentClosesAt: true, minHomes: true,
   stripeTestEnrollmentRequired: true,
-  participantsLockedAt: true, maxHomes: true, totalOccurrences: true, poolTemplate: true,
+  participantsLockedAt: true, maxHomes: true, totalOccurrences: true, poolTemplate: true, serviceTemplateKey: true,
   priceCommitment: { select: { acceptedAt: true, guaranteedPerHomeCents: true, tiers: { select: { minHomes: true, perHomeCents: true }, orderBy: { minHomes: "asc" as const } } } },
-  agreement: { select: { provider: { select: { providerProfile: { select: { companyName: true } } } } } },
+  agreement: { select: { status: true, _count: { select: { templateEnrollments: { where: { status: "active" as const } } } }, provider: { select: { providerProfile: { select: { companyName: true } } } } } },
   bids: { where: { status: "submitted" as const }, select: { validUntil: true, provider: { select: { role: true, providerProfile: { select: { ...providerVerificationSelect, accountStatus: true } } } } } },
   _count: { select: { participations: { where: { response: "joined" as const, unitId: { not: null } } } } },
 } as const;
@@ -64,9 +66,19 @@ async function legacyBillingReviewRequests(rows: readonly PublicRow[]) {
     where: { requestId: { in: candidates } }, _count: { _all: true } });
   return new Set(counts.filter(row => row._count._all > 0).map(row => row.requestId));
 }
+/** Standard services (#122) are joined after the award, as enrollments on the
+ * agreement; every other request counts joined participations. */
+function joinedHomes(row: PublicRow): number {
+  return row.serviceTemplateKey ? row.agreement?._count.templateEnrollments ?? 0 : row._count.participations;
+}
 function enrollmentAvailability(row: PublicRow, price: PublicRequestSummary["priceLadder"], now: Date, legacyReview: boolean): PublicEnrollmentAvailability {
   // Advisory public snapshot only. Authorized enrollment still locks/rereads
   // the request, membership, consent, capacity and card at every mutation.
+  if (row.serviceTemplateKey) {
+    // Mirrors `load` in service-template-enrollment.ts, which joins without a card.
+    if (!serviceTemplateRequestsEnabled()) return "unavailable";
+    return SERVICE_ENROLLMENT_STATUSES.includes(row.status) && row.agreement?.status === "active" ? "join_in_account" : "not_ready";
+  }
   if ((row.stripeMode ?? "test") !== stripeMode()) return "unavailable";
   if (row.status !== "collecting_interest" || row.participantsLockedAt || (row.enrollmentClosesAt && row.enrollmentClosesAt <= now)) return "closed";
   if (legacyReview || !price || row.poolTemplate || !Number.isSafeInteger(row.totalOccurrences) || row.totalOccurrences < 1 ||
@@ -90,7 +102,7 @@ function serialize(row: PublicRow, path: string, legacyReview = false): PublicRe
   }
   const now = new Date();
   const verifiedBidders = (row.bids ?? []).filter(bid => (!bid.validUntil || bid.validUntil > now) && bid.provider.role === "provider" && bid.provider.providerProfile?.accountStatus === "active" && providerVerificationState(bid.provider.providerProfile, now).verified).length;
-  return { enrollmentAvailability: enrollmentAvailability(row, priceLadder, now, legacyReview), priceLadder, verifiedBidders, providerName: row.agreement ? (row.agreement.provider.providerProfile?.companyName?.trim() || "Community service provider") : null, service: category ? CATEGORY_LABELS[category] : "Community service", status: row.status, joinedHomes: row._count.participations, minimumHomes: row.minHomes, enrollmentClosesAt: row.enrollmentClosesAt?.toISOString() ?? null, path };
+  return { enrollmentAvailability: enrollmentAvailability(row, priceLadder, now, legacyReview), priceLadder, verifiedBidders, providerName: row.agreement ? (row.agreement.provider.providerProfile?.companyName?.trim() || "Community service provider") : null, service: category ? CATEGORY_LABELS[category] : "Community service", status: row.status, joinedHomes: joinedHomes(row), minimumHomes: row.minHomes, enrollmentClosesAt: row.enrollmentClosesAt?.toISOString() ?? null, path };
 }
 
 export type PublicCommunityService = PublicRequestSummary & { progress: ServiceProgress };
@@ -101,11 +113,13 @@ export type PublicCommunity = { name: string; requests: PublicCommunityService[]
 async function streetCounts(requestIds: readonly string[]) {
   const byRequest = new Map<string, Array<string | null>>();
   if (!requestIds.length) return byRequest;
-  const rows = await db.hoaRequestParticipation.findMany({
-    where: { requestId: { in: [...requestIds] }, response: "joined", unitId: { not: null } },
-    select: { requestId: true, unit: { select: { addressLine1: true } } },
-  });
-  for (const row of rows) (byRequest.get(row.requestId) ?? byRequest.set(row.requestId, []).get(row.requestId)!).push(row.unit?.addressLine1 ?? null);
+  const select = { requestId: true, unit: { select: { addressLine1: true } } } as const;
+  // A request uses one of these: standard services enroll, the others record participation.
+  const [participations, enrollments] = await Promise.all([
+    db.hoaRequestParticipation.findMany({ where: { requestId: { in: [...requestIds] }, response: "joined", unitId: { not: null } }, select }),
+    db.serviceTemplateEnrollment.findMany({ where: { requestId: { in: [...requestIds] }, status: "active" }, select }),
+  ]);
+  for (const row of [...participations, ...enrollments]) (byRequest.get(row.requestId) ?? byRequest.set(row.requestId, []).get(row.requestId)!).push(row.unit?.addressLine1 ?? null);
   return byRequest;
 }
 

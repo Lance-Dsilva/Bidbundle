@@ -60,3 +60,10 @@ it("shows live progress by street, the current tier price and coming-soon intere
   expect(html).toContain("Be the first to show interest");
   expect(html).toContain("I&#x27;m interested");
 });
+
+it("sends residents to their account to join a standard service, without a card step", async () => {
+  m.request.mockResolvedValue({ ...summary(), priceLadder: null, status: "awarded", joinedHomes: 5, enrollmentAvailability: "join_in_account" });
+  const html = renderToStaticMarkup(await RequestPage({ params }));
+  expect(html).toContain("5 homes joined"); expect(html).toContain("Sign in to join"); expect(html).toContain("joining charges nothing");
+  expect(html).not.toContain("Enrollment is closed"); expect(html).not.toContain("save a card");
+});
