@@ -1700,6 +1700,8 @@ model HomeownerProfile {
   notifyGroups  Boolean @default(true)
   notifySavings Boolean @default(false)
   notifyEmail   Boolean @default(true)
+  /// Secret part of the unsubscribe link in emails (#139). Never sent to the browser app.
+  emailUnsubscribeToken String @unique @default(dbgenerated("gen_random_uuid()::text"))
   notifyPush    Boolean @default(true)
 
   /// Fixed community radius. Stored so queries have a value to join against,

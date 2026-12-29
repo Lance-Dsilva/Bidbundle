@@ -604,7 +604,7 @@ export async function sendBroadcast(
         // Stable per broadcast and per recipient: this is the key that makes a
         // retry a no-op, both in our table and at Resend.
         dedupeKey: `broadcast:${broadcastId}:${user.id}`,
-        payload: { to: email, subject: rendered.subject, text: rendered.text },
+        payload: { to: email, ...(bypassesPreference ? {} : { optOutUserId: user.id }), subject: rendered.subject, text: rendered.text },
         updatedAt: now,
       });
 

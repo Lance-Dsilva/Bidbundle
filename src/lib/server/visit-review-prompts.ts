@@ -15,7 +15,7 @@ export function buildVisitReviewPromptData(visitId: string, completedAt: Date, r
   };
 }
 
-type Outcome = { kind: "skipped"; reason: string } | { kind: "sent"; email: { to: string; subject: string; text: string } | null };
+type Outcome = { kind: "skipped"; reason: string } | { kind: "sent"; email: { userId: string; to: string; subject: string; text: string } | null };
 
 /** No inbox or email before the two-hour delay; retries retain one logical prompt. */
 export async function resolveVisitReviewPrompt(payload: unknown, appUrl: (path: string) => string, now = new Date()): Promise<Outcome> {
@@ -47,6 +47,6 @@ export async function resolveVisitReviewPrompt(payload: unknown, appUrl: (path: 
     dedupeKey: `visit-review-prompt:${visit.id}:${resident.id}`,
   }], skipDuplicates: true });
   return { kind: "sent", email: resident.homeownerProfile?.notifyEmail === false || !resident.email ? null : {
-    to: resident.email, subject: title, text: `${body}\n\nOpen Bundleen: ${appUrl(path)}`,
+    userId: resident.id, to: resident.email, subject: title, text: `${body}\n\nOpen Bundleen: ${appUrl(path)}`,
   } };
 }

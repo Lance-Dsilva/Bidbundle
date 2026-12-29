@@ -15,7 +15,8 @@ import {
   REMINDER_OUTBOX_KIND,
   resolveBookingReminder,
 } from "@/lib/server/amenity-reminders";
-import { getEmailProvider } from "@/lib/server/email";
+import { getEmailProvider, type EmailMessage } from "@/lib/server/email";
+import { emailOptOut } from "@/lib/server/email-opt-out";
 import { db } from "@/lib/server/db";
 import { resolveVisitReviewPrompt, VISIT_REVIEW_PROMPT_KIND } from "@/lib/server/visit-review-prompts";
 
@@ -136,6 +137,7 @@ export function buildNotificationOps(intents: readonly NotificationIntent[], cli
       payload: {
         to: intent.email as string,
         ...(intent.vendorOutreach ? { vendorOutreach: true } : {}),
+        ...(intent.emailPolicy === "required" || intent.vendorOutreach ? {} : { optOutUserId: intent.userId }),
         subject: intent.title.slice(0, 200),
         text: `${intent.body.slice(0, 1_000)}\n\nOpen Bundleen: ${absoluteAppUrl(intent.linkPath, intent.emailLinkOrigin)}`,
       },
@@ -341,6 +343,13 @@ function backoffMinutes(attempts: number): number {
   return Math.min(60, 2 ** attempts);
 }
 
+/** Sends an email the person may turn off: with an unsubscribe link, and not at all once they opted out. */
+async function sendOptional(userId: string, message: EmailMessage) {
+  const optOut = await emailOptOut(userId, absoluteAppUrl);
+  if (optOut === "stopped") return { providerMessageId: null };
+  return getEmailProvider().send({ ...message, ...(optOut ? { unsubscribe: optOut } : {}) });
+}
+
 /**
  * Drains due outbox events. Safe to call concurrently: each event is claimed
  * with an optimistic `updateMany` on its previous state, so two workers cannot
@@ -383,7 +392,7 @@ export async function deliverPendingOutbox(limit = 25): Promise<OutboxDrainResul
         await chargeStripeTestVisit(payload.visitId);
         await notifyStripeTestPaymentProblem(payload.visitId);
       } else if (event.kind === "notification_email") {
-        const payload = event.payload as { to?: string; subject?: string; text?: string; vendorOutreach?: boolean; requestId?: string; providerUserId?: string };
+        const payload = event.payload as { to?: string; subject?: string; text?: string; vendorOutreach?: boolean; optOutUserId?: string; requestId?: string; providerUserId?: string };
         if (!payload.to || !payload.subject || !payload.text) {
           throw new Error("outbox payload is incomplete");
         }
@@ -391,7 +400,7 @@ export async function deliverPendingOutbox(limit = 25): Promise<OutboxDrainResul
         const vendorInvitation = payload.vendorOutreach === true || (event.dedupeKey.startsWith("email:provider-bid-invite:") || event.dedupeKey.startsWith("email:provider-request-open:"));
         const delivery = vendorInvitation
           ? await (await import("@/lib/server/vendor-outreach")).dispatchRegisteredVendorEmail({ ...message, requestId: payload.requestId, providerUserId: payload.providerUserId })
-          : await getEmailProvider().send(message);
+          : payload.optOutUserId ? await sendOptional(payload.optOutUserId, message) : await getEmailProvider().send(message);
         providerMessageId = delivery.providerMessageId;
       } else if (event.kind === "vendor_outreach") {
         const payload = event.payload as { invitationId?: unknown; slot?: unknown };
@@ -409,16 +418,15 @@ export async function deliverPendingOutbox(limit = 25): Promise<OutboxDrainResul
         // the event without sending anything.
         const outcome = await resolveBookingReminder(event.payload, absoluteAppUrl, now);
         if (outcome.kind === "sent" && outcome.email) {
-          const delivery = await getEmailProvider().send({
-            ...outcome.email,
-            idempotencyKey: event.dedupeKey,
-          });
+          const { userId, ...email } = outcome.email;
+          const delivery = await sendOptional(userId, { ...email, idempotencyKey: event.dedupeKey });
           providerMessageId = delivery.providerMessageId;
         }
       } else if (event.kind === VISIT_REVIEW_PROMPT_KIND) {
         const outcome = await resolveVisitReviewPrompt(event.payload, absoluteAppUrl, now);
         if (outcome.kind === "sent" && outcome.email) {
-          const delivery = await getEmailProvider().send({ ...outcome.email, idempotencyKey: event.dedupeKey });
+          const { userId, ...email } = outcome.email;
+          const delivery = await sendOptional(userId, { ...email, idempotencyKey: event.dedupeKey });
           providerMessageId = delivery.providerMessageId;
         }
       } else {
