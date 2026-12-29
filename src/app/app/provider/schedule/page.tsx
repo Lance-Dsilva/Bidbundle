@@ -153,6 +153,7 @@ export default function ProviderSchedulePage() {
                       publish: true,
                     })
                   }
+                  onMove={(date, reason) => call(`/provider/marketplace/occurrences/${occurrence.id}/move`, { date, reason })}
                   onStatus={(visitId, status) => {
                     if (status === "completed" || status === "skipped" || status === "blocked") {
                       const visit = occurrence.visits.find((item) => item.id === visitId);
@@ -209,6 +210,7 @@ function OccurrenceBlock({
   occurrence,
   busy,
   onPublish,
+  onMove,
   onStatus,
   canUploadPhotos,
   onPhotosUpdated,
@@ -217,6 +219,7 @@ function OccurrenceBlock({
   occurrence: OccurrenceSummary;
   busy: boolean;
   onPublish: (stops: Array<{ visitId: string; stopRank: number }>) => void;
+  onMove: (date: string, reason: string) => Promise<boolean>;
   onStatus: (visitId: string, status: string) => void;
   canUploadPhotos: boolean;
   onPhotosUpdated: () => Promise<unknown>;
@@ -230,6 +233,9 @@ function OccurrenceBlock({
     const byId = new Map(occurrence.visits.map((visit) => [visit.id, visit]));
     return reconcileServiceDayOrder(order, occurrence.visits).map((id) => byId.get(id)).filter((visit): visit is VisitSummary => Boolean(visit));
   }, [occurrence.visits, order]);
+
+  // Finished and skipped stops are not part of a plan that is still being published.
+  const open = ordered.filter((visit) => !["completed", "skipped", "cancelled"].includes(visit.status));
 
   const move = (index: number, delta: number) => {
     setOrder((current) => {
@@ -249,15 +255,22 @@ function OccurrenceBlock({
           {new Date(occurrence.serviceDate).toLocaleDateString()}
         </p>
         <Button
-          disabled={busy || ordered.length === 0}
+          disabled={busy || open.length === 0}
           onClick={() =>
-            onPublish(ordered.map((visit, index) => ({ visitId: visit.id, stopRank: index + 1 })))
+            onPublish(open.map((visit, index) => ({ visitId: visit.id, stopRank: index + 1 })))
           }
           variant="warm"
         >
           {occurrence.schedulePublishedAt ? "Republish plan" : "Publish plan"}
         </Button>
       </div>
+
+      {occurrence.movedFrom ? (
+        <p className="mt-1 text-xs" style={{ color: "var(--ink-700)" }}>
+          Moved from {new Date(`${occurrence.movedFrom}T12:00:00`).toLocaleDateString()}
+        </p>
+      ) : null}
+      {occurrence.move ? <MoveDay busy={busy} label={`service day ${occurrence.sequence}`} window={occurrence.move} onMove={onMove} /> : null}
 
       <ol className="mt-3 space-y-2">
         {ordered.map((visit, index) => (
@@ -326,5 +339,46 @@ function OccurrenceBlock({
         ))}
       </ol>
     </div>
+  );
+}
+
+function MoveDay({ window, label, busy, onMove }: { window: { earliest: string; latest: string }; label: string; busy: boolean; onMove: (date: string, reason: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [date, setDate] = useState("");
+  const [reason, setReason] = useState("weather");
+  if (!open) {
+    return (
+      <button className="mt-2 min-h-11 rounded-md border px-3 text-xs font-semibold" disabled={busy} onClick={() => setOpen(true)} style={{ borderColor: "var(--border-warm)" }} type="button">
+        Move this day
+      </button>
+    );
+  }
+  const field = { borderColor: "var(--border-warm)", background: "var(--bg-card)" };
+  return (
+    <form
+      aria-label={`Move ${label}`}
+      className="mt-2 flex flex-wrap items-end gap-2 text-xs"
+      onSubmit={async (event) => {
+        event.preventDefault();
+        if (await onMove(date, reason)) setOpen(false);
+      }}
+      style={{ color: "var(--ink-700)" }}
+    >
+      <label>
+        New date
+        <input className="mt-1 block min-h-11 rounded-md border px-2" max={window.latest} min={window.earliest} onChange={(event) => setDate(event.target.value)} required style={field} type="date" value={date} />
+      </label>
+      <label>
+        Reason
+        <select className="mt-1 block min-h-11 rounded-md border px-2" onChange={(event) => setReason(event.target.value)} style={field} value={reason}>
+          <option value="weather">Weather</option>
+          <option value="holiday">Holiday</option>
+          <option value="provider">A change on our side</option>
+        </select>
+      </label>
+      <Button disabled={busy || !date} type="submit" variant="warm">Move day and tell residents</Button>
+      <button className="min-h-11 rounded-md px-3 font-semibold" disabled={busy} onClick={() => setOpen(false)} type="button">Keep the day</button>
+      <p className="w-full">The whole route day moves. Every home gets an email.</p>
+    </form>
   );
 }

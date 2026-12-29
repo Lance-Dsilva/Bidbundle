@@ -61,6 +61,7 @@ import { chargeRecurringSource, getRecurringPaymentHistory, prepareRecurringChar
 import { endRecurringPlan, generateRecurringMonth, proposeRecurringPlan, requestRecurringStop, runRecurringPlanLifecycle, sealRecurringMonth } from "@/lib/server/recurring-plans";
 import { cancelServiceEnrollment, getServiceEnrollment, joinServiceEnrollment } from "@/lib/server/service-template-enrollment";
 import { sweepServiceNotices } from "@/lib/server/service-notices";
+import { moveServiceDay, skipVisit } from "@/lib/server/visit-changes";
 import { addDaysToDateKey } from "@/lib/server/timezone";
 import { getServiceTemplate } from "@/lib/service-templates/catalog";
 import { pricedQuestions } from "@/lib/service-templates/schema";
@@ -713,4 +714,81 @@ it("tells a resident their payment went through, and a provider what it was sent
   await sweepServiceNotices();
   await sweepServiceNotices();
   expect((await service(g.provider, "payout:")).map((row) => row.body)).toEqual([expect.stringContaining("sent $42.50")]);
+});
+
+it("moves a route day inside its month, lets a resident skip with notice, and bills only completed visits", async () => {
+  const f = await award(3, "pool_care", POOL, "pool_care");
+  const month = monthKey(2), day = (n: number) => `${month}-${String(n).padStart(2, "0")}`;
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, day(5));
+  const subs = [];
+  for (const index of [0, 1, 2]) { await join(f, index); subs.push(await saveCard(f, index)); }
+  await travel(day(2));
+  await generateRecurringMonth(planId, month);
+  const dates = async (sub: string) => (await visits(sub, month)).map((visit) => visit.date);
+  expect(await dates(subs[0])).toEqual([5, 12, 19, 26].map(day));
+  const occurrence = async (n: number) => db.serviceOccurrence.findUniqueOrThrow({ where: { recurringPlanId_recurringLocalDate: { recurringPlanId: planId, recurringLocalDate: day(n) } } });
+  const [o5, o12, o19, o26] = await Promise.all([5, 12, 19, 26].map(occurrence));
+  const mail = (userId: string, prefix: string) => db.outboxEvent.count({ where: { dedupeKey: { startsWith: `email:${prefix}`, endsWith: userId } } });
+
+  // Who may move, and where to.
+  await expect(moveServiceDay(f.residents[0], o12.id, { date: day(13), reason: "weather" })).rejects.toMatchObject({ status: 404 });
+  for (const date of [day(2), day(19), day(20)]) await expect(moveServiceDay(f.provider, o12.id, { date, reason: "weather" })).rejects.toMatchObject({ status: 409 });
+  await moveServiceDay(f.provider, o19.id, { date: day(16), reason: "holiday" });
+  await expect(moveServiceDay(f.provider, o12.id, { date: day(16), reason: "weather" })).rejects.toThrow("already have a service day");
+  // The database holds the same line without the app.
+  await expect(db.serviceOccurrence.update({ where: { id: o12.id }, data: { serviceDate: new Date(`${day(13)}T20:00:00Z`) } })).rejects.toThrow("immutable");
+  await expect(db.serviceOccurrence.update({ where: { id: o12.id }, data: { movedToDate: day(20), serviceDate: new Date(`${day(20)}T20:00:00Z`) } })).rejects.toThrow("cannot move");
+
+  await moveServiceDay(f.provider, o12.id, { date: day(14), reason: "weather" });
+  await moveServiceDay(f.provider, o12.id, { date: day(14), reason: "weather" });
+  expect(await occurrence(12)).toMatchObject({ recurringLocalDate: day(12), movedToDate: day(14) });
+  const notice = await db.notification.findMany({ where: { userId: f.residents[1], dedupeKey: { startsWith: `visit-moved:${o12.id}` } } });
+  expect(notice.map((row) => row.body)).toEqual([expect.stringContaining("because of the weather. Your price does not change.")]);
+  expect(await mail(f.residents[1], `visit-moved:${o12.id}`)).toBe(1);
+  expect(await db.adminAuditLog.count({ where: { targetId: planId, metadata: { path: ["operation"], equals: "recurring_day_moved" } } })).toBe(2);
+  // Generating again neither repeats the day on its old date nor adds visits.
+  expect(await generateRecurringMonth(planId, month)).toEqual({ created: 0 });
+
+  // Skipping: only the payer, only with notice.
+  const visitOn = async (sub: string, n: number) => (await visits(sub, month)).find((visit) => visit.date === day(n))!;
+  const [v5, v26] = [await visitOn(subs[1], 5), await visitOn(subs[1], 26)];
+  await expect(skipVisit(f.residents[0], v26.id)).rejects.toMatchObject({ status: 404 });
+  await expect(db.serviceVisit.update({ where: { id: v26.id }, data: { skippedByResidentAt: new Date() } })).rejects.toThrow("24 hours");
+  const mine = async (index: number) => (await getResidentHoaHub(f.residents[index])).communities[0].myVisits;
+  expect((await mine(1)).map((visit) => [visit.serviceDate?.slice(0, 10), visit.skipUntil]).slice(0, 4)).toEqual([[day(5), day(3)], [day(14), day(13)], [day(16), day(15)], [day(26), day(24)]]);
+  await travel(day(4));
+  await expect(skipVisit(f.residents[1], v5.id)).rejects.toThrow("too late");
+  await expect(db.serviceVisit.update({ where: { id: v5.id }, data: { status: "skipped", skippedByResidentAt: new Date() } })).rejects.toThrow("24 hours");
+  await skipVisit(f.residents[1], v26.id);
+  await skipVisit(f.residents[1], v26.id);
+  expect(await mail(v26.id, "visit-skipped:")).toBe(1);
+  expect(await db.notification.count({ where: { userId: f.provider, dedupeKey: `visit-skipped:${v26.id}` } })).toBe(1);
+  expect((await mine(1)).find((visit) => visit.id === v26.id)).toMatchObject({ status: "skipped", skippedByResident: true });
+
+  // A moved day is worked on its new date, not on the old one.
+  const open = async (id: string) => (await db.serviceVisit.findMany({ where: { occurrenceId: id, status: { in: ["unscheduled", "scheduled"] } }, orderBy: { id: "asc" } }));
+  await travel(day(12));
+  await saveDayPlan(f.provider, o12.id, { publish: true, stops: (await open(o12.id)).map((visit, index) => ({ visitId: visit.id, stopRank: index + 1, windowStart: null, windowEnd: null, estimatedMinutes: null })) });
+  const moved = await visitOn(subs[1], 12);
+  await expect(db.serviceVisit.update({ where: { id: moved.id }, data: { status: "completed", completedAt: new Date() } })).rejects.toThrow();
+  // Moving a published day carries the date shown to residents. A resident told late can still skip.
+  await moveServiceDay(f.provider, o12.id, { date: day(13), reason: "provider" });
+  expect((await db.serviceVisit.findUniqueOrThrow({ where: { id: moved.id } })).scheduledDate?.toISOString().slice(0, 10)).toBe(day(13));
+  await skipVisit(f.residents[2], (await visitOn(subs[2], 12)).id);
+
+  // Leaving between the old and the new date cancels the visit that has not happened.
+  await travel(day(13));
+  await finish(f, moved.id);
+  await expect(moveServiceDay(f.provider, o12.id, { date: day(15), reason: "weather" })).rejects.toThrow("has started");
+  await cancelServiceEnrollment(f.residents[0], f.requestId);
+  expect((await visitOn(subs[0], 12)).status).toBe("cancelled");
+  expect((await visitOn(subs[0], 5)).status).toBe("unscheduled");
+
+  // The skipped visit costs nothing.
+  await db.serviceVisit.updateMany({ where: { recurringSubscriptionId: subs[1], status: "unscheduled" }, data: { status: "blocked" } });
+  await travel(`${monthOf(month, 1)}-02`);
+  const bill = await sealRecurringMonth(planId, subs[1], month);
+  expect(bill.amountCents).toBe((await visitOn(subs[1], 12)).cents);
+  expect(o5.movedToDate).toBeNull();
+  expect(o26.movedToDate).toBeNull();
 });

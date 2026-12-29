@@ -43,6 +43,7 @@ import { distanceMiles, roundDistanceMiles } from "@/lib/geo";
 import { buildAuditEntry } from "@/lib/server/audit";
 import { db } from "@/lib/server/db";
 import { circleCoversLocation } from "@/lib/server/provider-coverage";
+import { movableDay, skippableVisit, visitPlans } from "@/lib/server/visit-dates";
 import {
   HoaWorkflowError,
   requireActiveResident,
@@ -1676,6 +1677,7 @@ export async function getProviderHoaWorkspace(userId: string): Promise<ProviderH
       orderBy: { sequence: "asc" },
       include: { visits: { where: { OR: [{ recurringSubscriptionId: null }, { status: { not: "cancelled" } }] }, include: visitInclude } },
     });
+    const plans = await visitPlans(occurrences.map((occurrence) => occurrence.recurringPlanId));
     const templateAgreements = new Set(agreements.filter((agreement) => agreement.request.serviceTemplateKey).map((agreement) => agreement.id));
     const enrollments = templateAgreements.size ? await db.serviceTemplateEnrollment.findMany({
       where: { agreementId: { in: [...templateAgreements] }, status: "active" },
@@ -1688,10 +1690,10 @@ export async function getProviderHoaWorkspace(userId: string): Promise<ProviderH
       // These are the provider's *own* agreements, so they won the work and
       // need exact stops to perform it.
       (occurrencesByAgreement[occurrence.agreementId] ??= []).push(
-        serializeOccurrence(occurrence, true, {
+        { ...serializeOccurrence(occurrence, true, {
           includeAccessNotes: activeAgreementIds.has(occurrence.agreementId),
           canReadVisitNotes: (visit) => visit.status !== "cancelled" && (!templateAgreements.has(occurrence.agreementId) || Boolean(visit.unitId && enrolledHomes.has(`${occurrence.agreementId}:${visit.unitId}`))),
-        }),
+        }), ...movableDay(occurrence, plans) },
       );
     }
   }
@@ -2911,6 +2913,7 @@ export async function closeOccurrence(userId: string, occurrenceId: string): Pro
       status: true,
       recurringPlanId: true,
       recurringLocalDate: true,
+      movedToDate: true,
       agreement: { select: { id: true, communityId: true, requestId: true } },
       visits: { select: { status: true } },
     },
@@ -2927,7 +2930,7 @@ export async function closeOccurrence(userId: string, occurrenceId: string): Pro
   if (occurrence.recurringPlanId && occurrence.recurringLocalDate) {
     const recurringPlan = await db.recurringPlan.findUnique({ where: { id: occurrence.recurringPlanId }, select: { timezone: true } });
     const { zonedDateKey } = await import("@/lib/server/timezone");
-    if (recurringPlan && occurrence.recurringLocalDate > zonedDateKey(new Date(), recurringPlan.timezone)) throw new HoaWorkflowError("A future recurring service day cannot be closed.", 409);
+    if (recurringPlan && (occurrence.movedToDate ?? occurrence.recurringLocalDate) > zonedDateKey(new Date(), recurringPlan.timezone)) throw new HoaWorkflowError("A future recurring service day cannot be closed.", 409);
   }
   const unresolved = occurrence.visits.filter(
     (visit) => !["completed", "skipped", "blocked", "cancelled"].includes(visit.status),
@@ -3313,8 +3316,8 @@ export async function getResidentHoaHub(userId: string): Promise<ResidentHoaHub>
       }),
       db.serviceVisit.findMany({
         where: { ...visitScope, status: { in: ["unscheduled", "scheduled", "en_route", "in_progress"] } },
-        orderBy: [{ scheduledDate: { sort: "asc", nulls: "last" } }, { id: "asc" }],
-        take: 20, include: visitInclude,
+        orderBy: [{ occurrence: { serviceDate: "asc" } }, { id: "asc" }],
+        take: 20, include: { ...visitInclude, occurrence: { select: { serviceDate: true, recurringPlanId: true, recurringLocalDate: true, movedToDate: true } } },
       }),
       db.serviceVisit.findMany({
         where: { ...visitScope, status: { in: ["skipped", "blocked", "cancelled"] } },
@@ -3329,6 +3332,9 @@ export async function getResidentHoaHub(userId: string): Promise<ResidentHoaHub>
       return true;
     });
 
+    const upcoming = new Map((visitSlices[1] ?? []).map((visit) => [visit.id, visit.occurrence]));
+    const plans = await visitPlans([...upcoming.values()].map((occurrence) => occurrence?.recurringPlanId));
+
     communities.push({
       id: community.id,
       name: community.name,
@@ -3338,7 +3344,10 @@ export async function getResidentHoaHub(userId: string): Promise<ResidentHoaHub>
       requests: community.hoaRequests.map((request) => serializeRequest(request, userId, requestRatings.get(request.id))),
       bidsByRequest,
       agreements: community.serviceAgreements.map(serializeAgreement),
-      myVisits: myVisits.map((visit) => serializeVisit(visit, true, { includeAccessNotes: true, viewerUserId: userId, canConsent: true, canReview: true })),
+      myVisits: myVisits.map((visit) => ({
+        ...serializeVisit(visit, true, { includeAccessNotes: true, viewerUserId: userId, canConsent: true, canReview: true }),
+        ...skippableVisit(visit, upcoming.get(visit.id), plans, userId),
+      })),
       surveys: community.hoaSurveys.map((survey) => serializeSurvey(survey, userId)),
     });
   }

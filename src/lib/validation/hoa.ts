@@ -476,6 +476,10 @@ export const dayPlanSchema = z
 
 export type DayPlanInput = z.infer<typeof dayPlanSchema>;
 
+export const dayMoveSchema = z
+  .object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose the new date."), reason: z.enum(["weather", "holiday", "provider"]) })
+  .strict();
+
 export const visitStatusSchema = z
   .object({
     status: z.enum(["en_route", "in_progress", "completed", "skipped", "blocked"]),
