@@ -17,6 +17,7 @@ export type EnrollmentBillingClientView = {
   endDate: string | null;
   homesReady: number;
   prices: Array<{ month: string; homes: number; totalCents: number; final: boolean }>;
+  paymentPlanId?: string | null;
   offer: { termsToken: string; monthlyMaximumCents: number; feeBps: number; feeMinCents: number } | null;
 };
 type Setup = { clientSecret: string; subscriptionId: string };
@@ -63,6 +64,11 @@ export function EnrollmentBilling({ path, unit, billing, onSaved }: { path: stri
     <section aria-label="Monthly billing" className="mt-3 rounded-lg bg-[var(--canvas)] p-3 text-xs text-[var(--ink-900)]">
       <h5 className="font-semibold">Monthly billing</h5>
       {billing.state === "active" && billing.startDate ? <p className="mt-1">Your card is saved. Your visits start {day(billing.startDate)}.</p> : null}
+      {billing.paymentPlanId ? (
+        <p role="status" className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-900">
+          A bill is unpaid, so your visits are paused. <a className="font-semibold underline" href={`/app/recurring-plans/${encodeURIComponent(billing.paymentPlanId)}`}>Pay the bill</a> and they start again on the next route day at least 2 days away.
+        </p>
+      ) : null}
       {billing.state === "ending" ? <p className="mt-1">Your provider is ending this service{billing.endDate ? `. The last day is before ${day(billing.endDate)}` : ""}.</p> : null}
       <ul role="list" aria-label="Price by month" className="mt-1 space-y-0.5">
         {billing.prices.map((price) => (

@@ -146,7 +146,7 @@ export async function endRecurringPlan(providerId:string,planId:string){enabled(
  const endEffectiveDate=recurringNoticeDate(plan.timezone);const updated=await tx.recurringPlan.update({where:{id:planId},data:{status:"ending",endRequestedAt:new Date(),endEffectiveDate}});for(const sub of await tx.recurringSubscription.findMany({where:{planId,status:"active"}}))await cancelFuture(tx,sub.id,endEffectiveDate);await audit(tx,providerId,plan.communityId,planId,"recurring_provider_end_notice",{effectiveDate:endEffectiveDate});return{id:updated.id};});}
 export async function generateRecurringMonth(planId:string,month:string){enabled();const notices:MonthPriceNotice[]=[];const generated=await db.$transaction(async tx=>{const plan=await lockPlan(tx,planId);if(!["active","ending"].includes(plan.status)||!plan.acceptedAt)return{created:0};const bounds=recurringMonthBounds(month,plan.timezone);const today=zonedDateKey(new Date(),plan.timezone);if(bounds.next<=today)throw new HoaWorkflowError("Cannot generate a past service month.",409);
  const terms=plan.pricingSource==="rate_card"?await rateCardTerms(tx,plan.agreementId):null;const counted=terms?await countedMonth(tx,plan,terms,month):null;if(terms&&!counted)return{created:0};notices.push(...counted?.notices??[]);
- const subscriptions=await tx.recurringSubscription.findMany({where:{planId,status:"active"}});
+ const subscriptions=await tx.recurringSubscription.findMany({where:{planId,status:"active",paymentPausedAt:null}});
  // Each home of a rate-card plan has its own price and its own visit dates.
  const homeCents=new Map<string,Map<string,number>>();
  if(terms&&counted){const enrollments=await tx.serviceTemplateEnrollment.findMany({where:{id:{in:subscriptions.map(sub=>sub.enrollmentId!)}},select:{id:true,answers:true}});
@@ -155,7 +155,7 @@ export async function generateRecurringMonth(planId:string,month:string){enabled
  const last=await tx.serviceOccurrence.findFirst({where:{agreementId:plan.agreementId},orderBy:{sequence:"desc"}});let sequence=last?.sequence??0,created=0;
  for(const date of recurringMonthSchedule(plan,month)){
   if(date.localDate<plan.anchorDate||date.localDate<today||(plan.endEffectiveDate&&date.localDate>=plan.endEffectiveDate))continue;
-  const eligible=subscriptions.filter(sub=>(!terms||homeCents.get(sub.id)!.has(date.localDate))&&sub.startDate<=date.localDate&&(!sub.stopEffectiveDate||date.localDate<sub.stopEffectiveDate));if(!eligible.length)continue;
+  const eligible=subscriptions.filter(sub=>(!terms||homeCents.get(sub.id)!.has(date.localDate))&&sub.startDate<=date.localDate&&(!sub.visitsResumeOn||sub.visitsResumeOn<=date.localDate)&&(!sub.stopEffectiveDate||date.localDate<sub.stopEffectiveDate));if(!eligible.length)continue;
   let occurrence=await tx.serviceOccurrence.findUnique({where:{recurringPlanId_recurringLocalDate:{recurringPlanId:planId,recurringLocalDate:date.localDate}}});
   if(occurrence&&["completed","cancelled"].includes(occurrence.status))continue;
   if(!occurrence)occurrence=await tx.serviceOccurrence.create({data:{agreementId:plan.agreementId,sequence:++sequence,serviceDate:date.serviceDate,recurringPlanId:planId,recurringLocalDate:date.localDate}});

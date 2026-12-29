@@ -96,6 +96,8 @@ export type EnrollmentBillingView = {
   homesReady: number;
   /** All-in price for the month being served, and for the next one. `final` once counted. */
   prices: Array<{ month: string; homes: number; totalCents: number; final: boolean }>;
+  /** An unpaid bill paused this home's visits (#140). Paying it resumes them. Only for the payer. */
+  paymentPlanId: string | null;
   /** What the resident accepts when saving a card. Null when there is nothing to accept. */
   offer: { termsToken: string; monthlyMaximumCents: number; feeBps: number; feeMinCents: number } | null;
 };
@@ -120,12 +122,12 @@ export async function pricedHomes(client: Pick<Tx, "recurringPlan" | "recurringS
   const plan = await client.recurringPlan.findUnique({ where: { agreementId } });
   if (!plan || plan.pricingSource !== "rate_card") return null;
   const mine = enrollmentId ? await client.recurringSubscription.findFirst({ where: { planId: plan.id, enrollmentId, status: "active" } }) : null;
-  if (mine) {
-    const today = zonedDateKey(new Date(), plan.timezone);
-    const counted = await client.recurringPlanMonth.findMany({ where: { planId: plan.id, month: { in: [(plan.anchorDate > today ? plan.anchorDate : today).slice(0, 7)] } } });
-    if (counted[0]) return counted[0].pricedHomes;
-  }
-  return Math.max(1, (await client.recurringSubscription.count({ where: { planId: plan.id, status: "active" } })) + (mine ? 0 : 1));
+  // The month of this home's next bill. Without a card, that is the month a card saved today starts in.
+  const today = zonedDateKey(new Date(), plan.timezone);
+  const from = mine ? (mine.startDate > today ? mine.startDate : today) : nextRouteDay(plan.anchorDate, addDaysToDateKey(today, JOIN_LEAD_DAYS));
+  const counted = await client.recurringPlanMonth.findMany({ where: { planId: plan.id, month: { in: [from.slice(0, 7)] } } });
+  if (counted[0]) return counted[0].pricedHomes;
+  return Math.max(1, (await client.recurringSubscription.count({ where: { planId: plan.id, status: "active", paymentPausedAt: null } })) + (mine && !mine.paymentPausedAt ? 0 : 1));
 }
 
 /** Billing part of the resident's service card. Null while billing is off or the home has not joined. */
@@ -135,9 +137,9 @@ export async function enrollmentBilling(
 ): Promise<EnrollmentBillingView | null> {
   if (!rateCardBillingEnabled() || !enrollment) return null;
   const plan = await client.recurringPlan.findUnique({ where: { agreementId } });
-  const none = { firstServiceDate: null, startDate: null, endDate: null, homesReady: 0, prices: [], offer: null };
+  const none = { firstServiceDate: null, startDate: null, endDate: null, homesReady: 0, prices: [], paymentPlanId: null, offer: null };
   if (!plan || plan.pricingSource !== "rate_card") return { state: "not_scheduled", ...none };
-  const homesReady = await client.recurringSubscription.count({ where: { planId: plan.id, status: "active" } });
+  const homesReady = await client.recurringSubscription.count({ where: { planId: plan.id, status: "active", paymentPausedAt: null } });
   const mine = await client.recurringSubscription.findFirst({ where: { planId: plan.id, enrollmentId: enrollment.id, status: "active" } });
   const answers = enrollment.answers as Record<string, string>;
   const fees = chargeFeeConfig();
@@ -147,7 +149,7 @@ export async function enrollmentBilling(
   const counted = await client.recurringPlanMonth.findMany({ where: { planId: plan.id, month: { in: [current, next] } } });
   const prices = [current, next].filter((month) => !plan.endEffectiveDate || `${month}-01` < plan.endEffectiveDate).map((month) => {
     const row = counted.find((entry) => entry.month === month);
-    const homes = row?.pricedHomes ?? Math.max(1, homesReady + (mine ? 0 : 1));
+    const homes = row?.pricedHomes ?? Math.max(1, homesReady + (mine && !mine.paymentPausedAt ? 0 : 1));
     return { month, homes, totalCents: residentQuote(template, rateCard, homes, answers, fees).totalCents, final: Boolean(row) };
   });
   const canAccept = plan.status === "active" && !mine && enrollment.payerUserId === viewerId;
@@ -155,6 +157,7 @@ export async function enrollmentBilling(
   return {
     state: plan.status === "ending" || plan.status === "ended" ? "ending" : mine ? "active" : "card_needed",
     firstServiceDate: plan.anchorDate, startDate: mine?.startDate ?? offer?.startDate ?? null, endDate: plan.endEffectiveDate, homesReady, prices,
+    paymentPlanId: mine?.paymentPausedAt && mine.payerUserId === viewerId ? plan.id : null,
     offer: offer ? { termsToken: offer.termsToken, monthlyMaximumCents: recurringMonthlyMaximumWithFee({ monthlyPriceCents: offer.monthlyCapCents, billingMode: "monthly", cadenceDays: 7 }, fees), ...fees } : null,
   };
 }

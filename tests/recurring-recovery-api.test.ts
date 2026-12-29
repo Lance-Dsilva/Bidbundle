@@ -1,5 +1,7 @@
 import {beforeEach,expect,it,vi} from 'vitest';
-const m=vi.hoisted(()=>({auth:vi.fn(),limit:vi.fn(),status:vi.fn(),start:vi.fn(),retry:vi.fn()}));
+const m=vi.hoisted(()=>({auth:vi.fn(),limit:vi.fn(),status:vi.fn(),start:vi.fn(),retry:vi.fn(),resume:vi.fn(),charge:vi.fn()}));
+vi.mock('@/lib/server/db',()=>({db:{recurringCharge:{findUnique:m.charge}}}));
+vi.mock('@/lib/server/recurring-payment-pause',()=>({applyPaymentPause:m.resume}));
 vi.mock('@/lib/server/auth',()=>({authorizeRequest:m.auth}));
 vi.mock('@/lib/server/auth-guard',()=>({guardHoaMutation:m.limit,guardFailureResponse:()=>new Response('Limited',{status:429})}));
 vi.mock('@/lib/server/hoa-api',()=>({readHoaBody:async(r:Request)=>({ok:true,value:await r.json()}),hoaErrorResponse:(_:string,e:{message:string;status:number})=>Response.json({error:e.message},{status:e.status})}));
@@ -34,4 +36,14 @@ it('sanitizes unexpected failures',async()=>{
  m.start.mockRejectedValue(new Error('private processor response'));
  const response=await recurringRecoveryAction(req({action:'start_card'}),ctx);
  expect(response.status).toBe(503);expect(await response.text()).not.toContain('private processor');
+});
+
+it('brings paused visits back as soon as the bill is paid, and still answers if that fails',async()=>{
+ m.charge.mockResolvedValue({subscriptionId:'sub'});
+ m.retry.mockResolvedValue({amountCents:1001,currency:'usd',termsToken:'terms',status:'failed',clientSecret:null});
+ const input={action:'retry',setupIntentId:'seti_valid',termsToken:'terms',accepted:true};
+ await recurringRecoveryAction(req(input),ctx);expect(m.resume).not.toHaveBeenCalled();
+ m.retry.mockResolvedValue({amountCents:1001,currency:'usd',termsToken:'terms',status:'succeeded',clientSecret:null});
+ vi.spyOn(console,'error').mockImplementation(()=>{});m.resume.mockRejectedValue(new Error('locked'));
+ expect((await recurringRecoveryAction(req(input),ctx)).status).toBe(200);expect(m.resume).toHaveBeenCalledWith('sub');
 });
