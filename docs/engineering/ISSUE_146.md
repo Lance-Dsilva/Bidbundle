@@ -14,7 +14,24 @@
 The terms are in `src/content/legal/resident-terms.ts` and at `/terms/residents`. Change
 `RESIDENT_TERMS_VERSION` whenever the wording changes.
 
-Not built yet: the yearly reminder of the service, the price and how to cancel (terms B2.4).
+## Notices the terms promise
+
+- **Yearly (B2.4).** On each anniversary of joining, a resident is told the service, how often, the price and how to cancel.
+- **Changed terms (B6.2).** Set `UPCOMING_RESIDENT_TERMS` when a new version is decided, at least 30 days before it
+  starts. The daily job tells every enrolled resident once, and the terms page shows it.
+
+## Signed papers
+
+Papers are signed outside the app. An administrator records them (`SignedPaper`): the HOA's agreement on the
+community page, and the provider's agreement, promise to the HOA (Exhibit D), workers' compensation and W-9 on the
+provider page. A record is permanent; a mistake is withdrawn.
+
+- A provider can't be presented to residents until the first four are recorded and current (agreement 4.1). The W-9
+  is asked for, because it is needed before the first payout, but doesn't block anything.
+- The provider's visits stop when its recorded workers' compensation ends (4.4).
+- The HOA's 90-day term: administrators are reminded 30, 15 and 3 days before it ends, and once it has ended (10.1).
+  Nothing is switched off by itself, because residents may keep their own service (10.4). For an extension, record
+  the agreement again with the new last day.
 
 ## Joining without an invitation
 

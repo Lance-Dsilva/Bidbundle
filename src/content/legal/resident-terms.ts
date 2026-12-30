@@ -5,6 +5,16 @@
  * version, because each sign-up records the version that was accepted.
  */
 export const RESIDENT_TERMS_VERSION = "2026-12-30.2";
+/**
+ * Residents hear about a change at least 30 days before it starts (B6.2). Set this
+ * when a new version is decided: the daily job tells every enrolled resident once,
+ * and the terms page shows it. On `effectiveOn`, change the text and
+ * RESIDENT_TERMS_VERSION, and set this back to null.
+ */
+export type ResidentTermsChange = { version: string; announcedOn: string; effectiveOn: string; summary: string };
+export const UPCOMING_RESIDENT_TERMS: ResidentTermsChange | null = null;
+export const TERMS_NOTICE_DAYS = 30;
+
 export const RESIDENT_TERMS_PATH = "/terms/residents";
 
 export type TermsPart = { title: string; sections: { heading: string; clauses: string[] }[] };

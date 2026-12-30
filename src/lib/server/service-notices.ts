@@ -7,14 +7,15 @@ import "server-only";
  * sending is safe to repeat. A change sends its notices right away; the daily
  * job looks back three days and sends any that were missed.
  */
+import { RESIDENT_TERMS_PATH, UPCOMING_RESIDENT_TERMS, type ResidentTermsChange } from "@/content/legal/resident-terms";
 import type { NotificationIntent } from "@/lib/server/notifications";
 import { chargeFeeConfig } from "@/lib/server/charge-fee-config";
 import { db } from "@/lib/server/db";
 import { stripeMode } from "@/lib/server/stripe-mode";
 import { chargeSellers } from "@/lib/server/provider-seller";
-import { neighborTierLabel, snapshotDisplay, PRICE_UNIT_SHORT_LABELS } from "@/lib/service-templates/display";
+import { cadenceLabel, neighborTierLabel, snapshotDisplay, PRICE_UNIT_SHORT_LABELS } from "@/lib/service-templates/display";
 import { residentTierQuotes } from "@/lib/service-templates/resident-quote";
-import { serviceTemplateSchema, type RateCard } from "@/lib/service-templates/schema";
+import { FREQUENCY_QUESTION, serviceTemplateSchema, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
 
 const LOOK_BACK_MS = 3 * 86_400_000;
 const LIMIT = 500;
@@ -53,6 +54,10 @@ async function services(agreementIds: string[]) {
     }] as const];
   }));
 }
+
+/** Every group price this home can pay, fee included: "3–5 homes: $187.00; …". */
+const groupPrices = (service: { template: ServiceTemplate; rateCard: RateCard }, answers: unknown) =>
+  residentTierQuotes(service.template, service.rateCard, answers as Record<string, string>, chargeFeeConfig()).map((tier) => `${neighborTierLabel(tier)}: ${money(tier.totalCents)}`).join("; ");
 
 /** A home that joined its backup provider's service (#141) hears nothing more when the old one ends. */
 async function handovers(agreementIds: string[]) {
@@ -114,12 +119,11 @@ async function signupNotices(scope: NoticeScope, since: Date): Promise<Notificat
       ];
     }
     const unit = PRICE_UNIT_SHORT_LABELS[service.template.priceUnit];
-    const tiers = residentTierQuotes(service.template, service.rateCard, row.answers as Record<string, string>, chargeFeeConfig()).map((tier) => `${neighborTierLabel(tier)}: ${money(tier.totalCents)}`).join("; ");
     const next = service.plan ? `Visits start after you save a card. The first service day is ${longDay(service.plan.anchorDate)}.` : "We will email you when your provider sets the first service day.";
     return [
       to(row.payer, {
         key: `joined:${row.id}`, linkPath: RESIDENT_PAGE, title: `You joined ${service.name}`,
-        body: `You joined ${service.name} at ${home}, sold by ${row.sellerName ?? service.providerName}. Bundleen charges your card for them. Joining costs nothing: you pay only for completed visits. Your price ${unit}, including Bundleen’s fee, depends on how many homes sign up. ${tiers}. ${next} You can leave any time.`,
+        body: `You joined ${service.name} at ${home}, sold by ${row.sellerName ?? service.providerName}. Bundleen charges your card for them. Joining costs nothing: you pay only for completed visits. Your price ${unit}, including Bundleen’s fee, depends on how many homes sign up. ${groupPrices(service, row.answers)}. ${next} You can leave any time.`,
       }),
       ...(service.plan ? [] : [to(service.provider, { key: `home-joined:${row.id}`, linkPath: PROVIDER_PAGE, title: `A home joined ${service.name}`, body: `${home} joined ${service.name}. Set the first service day when you are ready to start.` })]),
     ];
@@ -196,6 +200,38 @@ async function payoutNotices(now: Date): Promise<NotificationIntent[]> {
   });
 }
 
+/** Once a year each resident is told what they have, how often, the price and how to cancel (terms B2.4). */
+async function yearlyNotices(since: Date, now: Date): Promise<NotificationIntent[]> {
+  const yearsBefore = (date: Date, years: number) => { const day = new Date(date); day.setUTCFullYear(day.getUTCFullYear() - years); return day; };
+  const windows = Array.from({ length: 10 }, (_, index) => ({ years: index + 1, joinedAt: { gte: yearsBefore(since, index + 1), lt: yearsBefore(now, index + 1) } }));
+  const rows = await db.serviceTemplateEnrollment.findMany({
+    where: { status: "active", OR: windows.map(({ joinedAt }) => ({ joinedAt })) },
+    orderBy: { joinedAt: "asc" }, take: LIMIT,
+    select: { id: true, agreementId: true, joinedAt: true, answers: true, sellerName: true, unit: { select: { label: true } }, payer: person },
+  });
+  if (!rows.length) return [];
+  const known = await services([...new Set(rows.map((row) => row.agreementId))]);
+  return rows.flatMap((row): NotificationIntent[] => {
+    const service = known.get(row.agreementId), years = windows.find(({ joinedAt }) => row.joinedAt >= joinedAt.gte && row.joinedAt < joinedAt.lt)?.years;
+    if (!service || !years) return [];
+    const chosen = service.template.priceQuestions.find((question) => question.key === FREQUENCY_QUESTION)?.answers.find((answer) => answer.key === (row.answers as Record<string, string>)[FREQUENCY_QUESTION]);
+    return [to(row.payer, {
+      key: `yearly:${row.id}:${years}`, emailPolicy: "required", linkPath: RESIDENT_PAGE, title: `Your yearly reminder: ${service.name}`,
+      body: `You have ${service.name} at ${row.unit.label}, ${service.community}, sold by ${row.sellerName ?? service.providerName}. How often: ${chosen?.label ?? cadenceLabel(service.template)}. It continues every month until you cancel. Your price ${PRICE_UNIT_SHORT_LABELS[service.template.priceUnit]}, including Bundleen’s fee, depends on how many homes have the service. ${groupPrices(service, row.answers)}. Bundleen charges your card once a month, for completed visits only. To cancel at any time, open your community page and leave the service, or email support@bundleen.com.`,
+    })];
+  });
+}
+
+/** A decided change to the resident terms, to everyone who has a service (terms B6.2). */
+async function termsNotices(change: ResidentTermsChange | null): Promise<NotificationIntent[]> {
+  if (!change) return [];
+  const people = await db.user.findMany({ where: { templateEnrollments: { some: { status: "active" } } }, orderBy: { id: "asc" }, ...person });
+  return people.map((resident) => to(resident, {
+    key: `terms:${change.version}`, emailPolicy: "required", linkPath: RESIDENT_TERMS_PATH, title: `Our resident terms change on ${longDay(change.effectiveOn)}`,
+    body: `${change.summary} The change starts on ${longDay(change.effectiveOn)}. You can cancel your service at any time, at no cost, on your community page or by email to support@bundleen.com.`,
+  }));
+}
+
 async function send(intents: NotificationIntent[]) {
   if (!intents.length) return 0;
   const { enqueueNotifications } = await import("@/lib/server/notifications");
@@ -214,7 +250,7 @@ export async function sendServiceNotices(scope: NoticeScope) {
 }
 
 /** Daily: everything of the last three days that was not sent yet. */
-export async function sweepServiceNotices(now = new Date()) {
+export async function sweepServiceNotices(now = new Date(), termsChange = UPCOMING_RESIDENT_TERMS) {
   const since = new Date(now.getTime() - LOOK_BACK_MS);
-  return send((await Promise.all([signupNotices({}, since), cardNotices({}, since), scheduleNotices({}, since), replacementNotices({}, since), receiptNotices(since), payoutNotices(now)])).flat());
+  return send((await Promise.all([signupNotices({}, since), cardNotices({}, since), scheduleNotices({}, since), replacementNotices({}, since), receiptNotices(since), payoutNotices(now), yearlyNotices(since, now), termsNotices(termsChange)])).flat());
 }

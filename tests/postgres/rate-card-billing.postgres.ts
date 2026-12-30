@@ -883,6 +883,25 @@ it("emails residents and the provider at each step, once", async () => {
   expect((await titles(second)).at(-1)).toMatch(/^Weekly pool care is ending at /);
 });
 
+it("reminds a resident once a year of the service, the price and how to cancel, and of changed terms (#146)", async () => {
+  const f = await award(1, "pool_care", POOL, "pool_care");
+  await join(f, 0);
+  const sent = (prefix: string) => db.notification.findMany({ where: { userId: f.residents[0], dedupeKey: { startsWith: `service:${prefix}` } } });
+  const { joinedAt } = await db.serviceTemplateEnrollment.findFirstOrThrow({ where: { agreementId: f.agreementId } });
+  const after = (days: number) => new Date(joinedAt.getTime() + days * 86_400_000);
+  await sweepServiceNotices(after(360));
+  expect(await sent("yearly:")).toEqual([]);
+  for (const days of [367, 368]) await sweepServiceNotices(after(days));
+  const [reminder, ...more] = await sent("yearly:");
+  expect(more).toEqual([]);
+  for (const text of ["sold by Fixture provider", "How often: Weekly", "3–5 homes: $187.00", "To cancel at any time"]) expect(reminder.body).toContain(text);
+  await sweepServiceNotices(after(732));
+  expect(await sent("yearly:")).toHaveLength(2);
+  const change = { version: `test-${randomUUID()}`, announcedOn: "2027-01-01", effectiveOn: "2027-02-15", summary: "A test change." };
+  for (let run = 0; run < 2; run++) await sweepServiceNotices(new Date(), change);
+  expect(await sent(`terms:${change.version}`)).toHaveLength(1);
+});
+
 it("tells a resident their payment went through, and a provider what it was sent last month", async () => {
   const f = await failedMonth();
   await pay(f.residents[0], f.chargeId);

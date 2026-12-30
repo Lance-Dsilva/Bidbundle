@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   completedAgreements: [] as Row[],
   reviewGroups: [] as Row[],
   reviews: [] as Row[],
+  papers: [] as Row[],
   unreadCount: 0,
   conversations: [] as Row[],
   /** Every `where` the services issued, for the scoping assertions. */
@@ -59,6 +60,12 @@ vi.mock("@/lib/server/db", () => ({
       findMany: async (args: Row) => {
         record("serviceAgreement.findMany", args as { where?: unknown });
         return state.completedAgreements;
+      },
+    },
+    signedPaper: {
+      groupBy: async (args: Row) => {
+        record("signedPaper", args as { where?: unknown });
+        return state.papers;
       },
     },
     review: {
@@ -121,7 +128,10 @@ beforeEach(() => {
 describe("provider set-up steps", () => {
   it("shows what is missing, what is in review, and leaves payouts out while they are switched off", async () => {
     state.profile = { ...state.profile, id: "p", licenseDocument: null, insuranceDocument: { credentialReviewStatus: "pending" } } as typeof state.profile;
-    expect((await getProviderOverview(PROVIDER, NOW)).setup).toEqual({ license: "to_do", insurance: "in_review", payouts: null });
+    expect((await getProviderOverview(PROVIDER, NOW)).setup).toEqual({ license: "to_do", insurance: "in_review", papers: "to_do", payouts: null });
+    state.papers = [{ kind: "provider_agreement" }, { kind: "workers_comp" }, { kind: "w9" }];
+    expect((await getProviderOverview(PROVIDER, NOW)).setup.papers).toBe("done");
+    state.papers = [];
   });
 });
 
