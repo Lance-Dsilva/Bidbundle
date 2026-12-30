@@ -5,6 +5,7 @@ import { del, get, put } from "@vercel/blob";
 import { Prisma } from "@/generated/prisma/client";
 import type { VisitPhotoRef } from "@/lib/hoa-types";
 import { db } from "@/lib/server/db";
+import { homeSince, isResidentVisit } from "@/lib/server/resident-visits";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { normalizeUpload } from "@/lib/server/media";
 import { visitPhotoStorageAuth } from "@/lib/server/visit-photo-storage-auth";
@@ -50,7 +51,10 @@ export async function visitPhotoAccess(userId: string, visitId: string) {
       userId, communityId: agreement.communityId, status: "active", role: { in: ["hoa_manager", "hoa_team", "neighborhood_manager"] },
     }, select: { id: true } }),
   ]);
-  const resident = actor.role === "homeowner" && !!membership && (!!visit.unitId || visit.homeownerUserId === userId);
+  // A home's earlier visits stay private from the person who moves in next.
+  const since = membership && visit.unitId ? await homeSince(userId, agreement.communityId, visit.unitId) : null;
+  const resident = actor.role === "homeowner" && !!membership &&
+    (visit.unitId ? !!since && isResidentVisit(userId, since, visit) : visit.homeownerUserId === userId);
   const provider = actor.role === "provider" && agreement.providerUserId === userId;
   const manager = (actor.role === "homeowner" || actor.role === "hoa_staff") && !!staff;
   const admin = actor.role === "admin" && actor.isVerified && actor.adminAccess?.status === "active" &&

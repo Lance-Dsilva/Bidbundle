@@ -2,9 +2,9 @@ import "server-only";
 
 import { z } from "zod";
 
+import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
-import { residentUnitIds, resolveCommunityAccess } from "@/lib/server/ai/scope";
-import { AiToolError } from "@/lib/server/ai/errors";
+import { chooseCommunity, residentUnitIds, resolveCallerCommunity } from "@/lib/server/ai/scope";
 import type { ToolDefinition } from "@/lib/server/ai/tools/types";
 
 const inputSchema = z
@@ -18,6 +18,7 @@ type Input = z.infer<typeof inputSchema>;
 const visitSelect = {
   id: true,
   scheduledDate: true,
+  occurrence: { select: { serviceDate: true } },
   windowStart: true,
   windowEnd: true,
   status: true,
@@ -28,6 +29,7 @@ const visitSelect = {
 function serializeVisit(visit: {
   id: string;
   scheduledDate: Date | null;
+  occurrence: { serviceDate: Date };
   windowStart: string | null;
   windowEnd: string | null;
   status: string;
@@ -39,6 +41,8 @@ function serializeVisit(visit: {
     // A stop is an HOA unit or a neighbourhood home; both have a label.
     stopLabel: visit.unit?.label ?? visit.serviceLabel ?? "Home",
     scheduledDate: visit.scheduledDate?.toISOString() ?? null,
+    // Planned by the service, even when the provider has not set a time yet.
+    serviceDate: visit.occurrence.serviceDate.toISOString(),
     windowStart: visit.windowStart,
     windowEnd: visit.windowEnd,
     status: visit.status,
@@ -48,13 +52,13 @@ function serializeVisit(visit: {
 export const getServiceSchedule: ToolDefinition<Input> = {
   name: "get_service_schedule",
   description:
-    "Upcoming scheduled service visits. Providers get their own upcoming visits (no `communityId` needed). Homeowners, HOA managers, and admins must pass `communityId`; homeowners who are not a manager of that community see only their own unit's visits.",
+    "Upcoming service visits, soonest first. `serviceDate` is the planned day; an `unscheduled` visit has no time set yet. Providers get their own upcoming visits (no `communityId` needed). Homeowners and HOA managers get their own community unless `communityId` is given; admins must pass it. Homeowners who are not a manager of that community see only their own unit's visits.",
   parameters: {
     type: "object",
     properties: {
       communityId: {
         type: "string",
-        description: "Required for homeowner/HOA manager/admin callers; ignored for providers.",
+        description: "Omit to use the caller's own community. Required for admins; ignored for providers.",
       },
       limit: { type: "integer", minimum: 1, maximum: 20, description: "Max visits to return." },
     },
@@ -62,15 +66,19 @@ export const getServiceSchedule: ToolDefinition<Input> = {
   },
   inputSchema,
   async run(scope, input) {
-    const now = new Date();
+    // From the start of today, so today's visits still count. A visit the
+    // provider has not put on a day plan yet has no scheduledDate.
+    const today = new Date(new Date().setUTCHours(0, 0, 0, 0));
+    const upcoming = {
+      status: { in: ["unscheduled", "scheduled", "en_route", "in_progress"] },
+      occurrence: { serviceDate: { gte: today } },
+    } satisfies Prisma.ServiceVisitWhereInput;
+    const orderBy = { occurrence: { serviceDate: "asc" } } as const;
 
     if (scope.role === "provider") {
       const visits = await db.serviceVisit.findMany({
-        where: {
-          occurrence: { agreement: { providerUserId: scope.userId } },
-          scheduledDate: { gte: now },
-        },
-        orderBy: { scheduledDate: "asc" },
+        where: { AND: [upcoming, { occurrence: { agreement: { providerUserId: scope.userId } } }] },
+        orderBy,
         take: input.limit,
         select: visitSelect,
       });
@@ -80,11 +88,9 @@ export const getServiceSchedule: ToolDefinition<Input> = {
       };
     }
 
-    if (!input.communityId) {
-      throw new AiToolError("communityId is required for this role.", 400);
-    }
-
-    const access = await resolveCommunityAccess(scope, input.communityId);
+    const community = await resolveCallerCommunity(scope, input.communityId);
+    if ("choices" in community) return chooseCommunity(community.choices);
+    const { access } = community;
     // Two kinds of stop live in this table. A manager sees the community's
     // whole schedule; a resident sees only their own home, whether that home
     // is an HOA unit or their own neighbourhood address.
@@ -111,8 +117,8 @@ export const getServiceSchedule: ToolDefinition<Input> = {
         };
 
     const visits = await db.serviceVisit.findMany({
-      where: { ...scopeFilter, scheduledDate: { gte: now } },
-      orderBy: { scheduledDate: "asc" },
+      where: { AND: [upcoming, scopeFilter] },
+      orderBy,
       take: input.limit,
       select: visitSelect,
     });

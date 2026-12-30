@@ -8,6 +8,7 @@ import { MobileSheet } from "@/components/layout/MobileSheet";
 import { CreativeIcon, type CreativeIconName } from "@/components/ui/CreativeIcon";
 import { Icon, type IconName } from "@/components/ui/Icon";
 import { ThemeToggle } from "@/components/ui/ThemeToggle";
+import type { ViewerContext } from "@/lib/community-types";
 import { getRole, type UserRole } from "@/utils/onboardingState";
 
 export interface TabDefinition {
@@ -65,15 +66,20 @@ export function roleFromPathname(pathname: string): UserRole | null {
   return null;
 }
 
-export function useAppRole(): UserRole {
+/**
+ * Whose links to show. The route decides inside a role's own area; a shared page
+ * such as board review uses the server's role, so an HOA manager isn't shown the
+ * homeowner menu. Browser storage only fills in until the server has answered.
+ */
+export function useAppRole(serverRole?: UserRole | null): UserRole {
   const pathname = usePathname();
   const [role, setRole] = useState<UserRole>("homeowner");
 
   useEffect(() => {
     const storedRole = getRole();
     const routeRole = roleFromPathname(pathname);
-    setRole(routeRole ?? storedRole ?? "homeowner");
-  }, [pathname]);
+    setRole(routeRole ?? serverRole ?? storedRole ?? "homeowner");
+  }, [pathname, serverRole]);
 
   return role;
 }
@@ -84,9 +90,9 @@ export function isTabActive(tab: TabDefinition, pathname: string) {
     : pathname.startsWith(tab.href);
 }
 
-export function AppBottomNav() {
+export function AppBottomNav({ context }: { context: ViewerContext | null }) {
   const pathname = usePathname();
-  const role = useAppRole();
+  const role = useAppRole(context?.role);
   const tabs = tabsByRole[role];
 
   if (pathname === "/app/homeowner/dashboard") return null;

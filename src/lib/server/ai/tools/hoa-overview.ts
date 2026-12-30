@@ -3,29 +3,30 @@ import "server-only";
 import { z } from "zod";
 
 import { db } from "@/lib/server/db";
-import { communityHref, resolveCommunityAccess } from "@/lib/server/ai/scope";
+import { chooseCommunity, communityHref, resolveCallerCommunity } from "@/lib/server/ai/scope";
 import type { ToolDefinition } from "@/lib/server/ai/tools/types";
 
 const inputSchema = z
-  .object({ communityId: z.string().trim().min(1).max(64) })
+  .object({ communityId: z.string().trim().min(1).max(64).optional() })
   .strict();
 type Input = z.infer<typeof inputSchema>;
 
 export const getHoaOverview: ToolDefinition<Input> = {
   name: "get_hoa_overview",
   description:
-    "Overview of one HOA/neighborhood community the caller has access to: unit count, active resident count, and open service requests by status. Requires the community's id.",
+    "Overview of one HOA/neighborhood community the caller has access to: unit count, active resident count, and open service requests by status. Uses the caller's own community unless `communityId` is given.",
   parameters: {
     type: "object",
     properties: {
-      communityId: { type: "string", description: "The Bundleen community id." },
+      communityId: { type: "string", description: "Omit to use the caller's own community. Only pass an id a tool returned." },
     },
-    required: ["communityId"],
     additionalProperties: false,
   },
   inputSchema,
   async run(scope, input) {
-    const access = await resolveCommunityAccess(scope, input.communityId);
+    const community = await resolveCallerCommunity(scope, input.communityId);
+    if ("choices" in community) return chooseCommunity(community.choices);
+    const { access } = community;
 
     const [unitCount, activeMemberCount, requestsByStatus] = await Promise.all([
       db.communityUnit.count({ where: { communityId: access.communityId } }),

@@ -36,3 +36,10 @@ it("keeps the first-request prompt for a resident with nothing yet", () => {
   render(<HomeownerDashboard />);
   expect(screen.getByText("No active requests yet")).toBeTruthy();
 });
+
+it("greets at any hour and never claims activity that is not there", () => {
+  m.dashboard.mockReturnValue(counters(0));
+  render(<HomeownerDashboard />);
+  expect(screen.getByRole("heading", { name: "Welcome back, Test" })).toBeTruthy();
+  expect(screen.queryByText(/good morning|new activity/i)).toBeNull();
+});

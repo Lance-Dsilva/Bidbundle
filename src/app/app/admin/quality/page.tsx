@@ -16,7 +16,7 @@ export default async function QualityPage() {
     db.stripeTestRefund.findMany({ where: { id: { in: claims.flatMap(claim => claim.refundOperationId ? [claim.refundOperationId] : []) } }, select: { id: true, amountCents: true } }),
     db.recurringChargeRefund.findMany({ where: { id: { in: claims.flatMap(claim => claim.recurringRefundOperationId ? [claim.recurringRefundOperationId] : []) } }, select: { id: true, amountCents: true } }),
   ]);
-  return <div className="space-y-5"><h1 className="bb-page-heading">Service quality reports</h1>
+  return <div className="space-y-5 px-4 py-6 md:px-6 xl:px-8 xl:py-7"><h1 className="bb-page-heading">Service quality reports</h1>
     <section className="bb-card bb-card-pad space-y-3"><h2 className="bb-card-title">Quality in the last 30 days</h2><p className="text-sm">Review suggested above {metrics.thresholdBps / 100}% reported visits, with at least {metrics.minimumVisits} completed visits. This does not automatically restrict providers.</p><ul className="space-y-2">{metrics.providers.map(provider => <li key={provider.providerUserId}>{provider.providerName}: {provider.claims} reports / {provider.completedVisits} completed visits ({(provider.claimRateBps / 100).toFixed(1)}%){provider.reviewSuggested && <strong> — Review suggested</strong>}</li>)}</ul></section>
     {claims.length === 0 && <p>No reports are waiting.</p>}
     {claims.map(claim => {

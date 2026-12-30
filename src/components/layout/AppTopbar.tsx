@@ -6,24 +6,20 @@ import { usePathname } from "next/navigation";
 
 import { isTabActive, tabsByRole, useAppRole } from "@/components/layout/AppBottomNav";
 import { roleLine } from "@/components/layout/ViewerIdentity";
-import { CreativeIcon } from "@/components/ui/CreativeIcon";
 import { BundleenCompanyIcon } from "@/components/brand/BundleenCompanyIcon";
-import { useViewerContext } from "@/hooks/useViewerContext";
+import type { ViewerContext } from "@/lib/community-types";
 
-export function AppTopbar() {
+export function AppTopbar({ context }: { context: ViewerContext | null }) {
   const pathname = usePathname();
-  const role = useAppRole();
+  const role = useAppRole(context?.role);
   const tabs = tabsByRole[role];
-  // Navigation uses the route; the identity label uses the server. Only the
-  // second of those is an authorization-adjacent fact, and only it is trusted.
-  const { context } = useViewerContext();
 
   if (pathname === "/app/homeowner/dashboard") return null;
 
   return (
     <header className="bb-topbar">
       <div className="bb-container" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20 }}>
-        <Link href={`/app/${role}/dashboard`} className="bb-brand" aria-label="Bundleen home">
+        <Link href={tabs[0].href} className="bb-brand" aria-label="Bundleen home">
           <BundleenCompanyIcon size={38} />
           <span>Bundleen</span>
         </Link>
@@ -38,9 +34,6 @@ export function AppTopbar() {
         </nav>
 
         <div className="flex items-center" style={{ gap: 12 }}>
-          <button className="bb-icon-btn" aria-label="Notifications" type="button">
-            <CreativeIcon name="bell" size={20} />
-          </button>
           {context && (
             <div className="hidden text-right leading-tight sm:block">
               <strong className="block text-[13px]" style={{ color: "var(--ink-900)" }}>

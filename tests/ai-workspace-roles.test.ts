@@ -52,9 +52,9 @@ it("reads the authenticated homeowner's quotes using the same account query as t
 it("scopes the provider schedule and gates the operations summary", async () => {
   mocks.upcomingVisits.mockResolvedValue([]);
   const schedule = await runTool("show_workspace", provider, '{"view":"provider-schedule"}');
-  expect(mocks.upcomingVisits).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
-    occurrence: { agreement: { providerUserId: provider.userId } },
-  }) }));
+  expect(mocks.upcomingVisits).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [
+    expect.anything(), { occurrence: { agreement: { providerUserId: provider.userId } } },
+  ] } }));
   expect(resolveAiNavigation(schedule.action)?.target).toBe("ai-provider-schedule");
   await expect(runTool("show_workspace", provider, '{"view":"admin-overview"}')).rejects.toMatchObject({ status: 403 });
   expect(mocks.communityCount).not.toHaveBeenCalled();
@@ -62,4 +62,19 @@ it("scopes the provider schedule and gates the operations summary", async () => 
   const overview = await runTool("show_workspace", { role: "admin", userId: "ops", isAdmin: true }, '{"view":"admin-overview"}');
   expect(overview.data).toMatchObject({ activeCommunities: 3 });
   expect(resolveAiNavigation(overview.action)?.target).toBe("ai-admin-overview");
+});
+
+it("tells a provider about a planned visit that has no time set yet", async () => {
+  const serviceDate = new Date(new Date().setUTCHours(0, 0, 0, 0));
+  mocks.upcomingVisits.mockResolvedValue([{ id: "v1", scheduledDate: null, occurrence: { serviceDate }, windowStart: null, windowEnd: null, status: "unscheduled", unit: { label: "1003" } }]);
+  const schedule = await runTool("get_service_schedule", provider, "{}");
+  // Today's visit counts, and the filter no longer needs a time.
+  expect(mocks.upcomingVisits.mock.calls[0][0].where.AND[0]).toMatchObject({ occurrence: { serviceDate: { gte: serviceDate } } });
+  expect(JSON.stringify(mocks.upcomingVisits.mock.calls[0][0].where)).not.toContain("scheduledDate");
+  expect(schedule.data).toMatchObject({ visits: [{ stopLabel: "1003", serviceDate: serviceDate.toISOString(), status: "unscheduled" }] });
+
+  mocks.providerWorkspace.mockResolvedValue({ feed: [], agreements: [], bids: [], occurrencesByAgreement: { a: [{ serviceDate: serviceDate.toISOString(), visits: [{ id: "v1", stopLabel: "1003", scheduledDate: null, status: "unscheduled" }] }] } });
+  mocks.recentBids.mockResolvedValue([]);
+  mocks.reviews.mockResolvedValue({ _avg: { rating: null }, _count: { _all: 0 } });
+  expect((await runTool("get_provider_pipeline", provider, "{}")).data).toMatchObject({ upcomingVisits: [{ id: "v1" }] });
 });

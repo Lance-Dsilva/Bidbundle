@@ -36,6 +36,7 @@ import type {
 
 import { hoaRequestCreateSchema } from "@/lib/validation/hoa";
 import { CATEGORY_LABELS, SERVICE_CATEGORIES, serviceCategoryLabel } from "@/lib/service-categories";
+import { serviceDayLabel } from "@/lib/service-day";
 
 type ActionState = { busy: boolean; error: string | null; success: string | null };
 const IDLE: ActionState = { busy: false, error: null, success: null };
@@ -870,7 +871,7 @@ function RequestCard({
                   <BidPrice bid={bid} />
                   <p className="mt-1 text-xs text-[#64748b]">
                     {bid.cadenceLabel ? `${bid.cadenceLabel} · ` : ""}
-                    {bid.proposedStartDate ? `starts ${dateLabel(bid.proposedStartDate)} · ` : ""}
+                    {bid.proposedStartDate ? `starts ${serviceDayLabel(bid.proposedStartDate)} · ` : ""}
                     v{bid.version}
                   </p>
                   {bid.pricingBasis !== "total" && bid.pricingBasis !== "rate_card" && !bid.priceLadder?.length && bid.status === "submitted" ? <LegacyBidNotice requestStatus={request.status} /> : null}
@@ -929,7 +930,7 @@ function OccurrenceList({
           <div className="rounded-lg bg-[#f6faf9] p-3" key={occurrence.id}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm font-semibold text-[#102a43]">
-                Cycle {occurrence.sequence} · {dateLabel(occurrence.serviceDate)}
+                Cycle {occurrence.sequence} · {serviceDayLabel(occurrence.serviceDate)}
               </p>
               <span className="flex items-center gap-2">
                 <Badge tone={occurrence.status === "completed" ? "green" : occurrence.status === "in_progress" ? "amber" : "gray"}>

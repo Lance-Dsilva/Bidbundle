@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { SandboxBetaBadge } from "@/components/billing/SandboxBetaBadge";
 import { paymentCopy, publicPaymentMode } from "@/lib/payment-mode-copy";
 import { useProviderEarnings } from "@/hooks/useProviderEarnings";
+import { serviceDayLabel } from "@/lib/service-day";
 
 /**
  * Provider earnings, from awarded agreements.
@@ -61,7 +62,7 @@ export default function ProviderEarningsPage() {
         </h1>
         <p className="mt-1 text-sm" style={{ color: "var(--ink-400)" }}>
           {earnings.completedJobs} completed · {earnings.activeJobs} active ·{" "}
-          {earnings.completedVisits} visits finished.
+          {earnings.completedVisits} {earnings.completedVisits === 1 ? "visit" : "visits"} finished.
         </p>
       </header>
 
@@ -119,7 +120,7 @@ export default function ProviderEarningsPage() {
                     {entry.communityName} ·{" "}
                     {entry.context === "hoa" ? "HOA" : "Neighbourhood"} ·{" "}
                     {entry.startDate
-                      ? new Date(entry.startDate).toLocaleDateString()
+                      ? serviceDayLabel(entry.startDate)
                       : "date to be set"}
                   </p>
                 </div>

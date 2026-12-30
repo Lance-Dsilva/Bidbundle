@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 export default async function ResidentBillingPage({ searchParams }: { searchParams: Promise<{ after?: string }> }) {
   if (stripeMode() === "live" && !stripePaymentsReady()) {
     await requireRole(["homeowner"], "/app/homeowner/billing");
-    return <section><h1>Service payments</h1><p role="status">Payments are being set up. Card setup and payments will be available soon.</p></section>;
+    return <section><h1 className="bb-page-heading">Service payments</h1><p role="status" className="bb-page-subtitle">Payments are being set up. Card setup and payments will be available soon.</p></section>;
   }
   const setupEnabled = stripeFeatureEnabled("CARD_SETUP");
   const paymentsEnabled = stripeFeatureEnabled("PAYMENTS");

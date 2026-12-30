@@ -116,7 +116,7 @@ export default async function AdminDashboardPage() {
               <span className="text-[11px] text-slate-400">Customer &amp; service operations</span>
             </div>
             <h1 className="text-[25px] font-extrabold tracking-[-0.035em] text-slate-950 md:text-[29px]">
-              Good morning, {user.name?.split(" ")[0] || "admin"}
+              Welcome back, {user.name?.split(" ")[0] || "admin"}
             </h1>
             <p className="mt-1 text-[13px] text-slate-500">
               Monitor HOA onboarding, resident adoption, and marketplace delivery from one view.

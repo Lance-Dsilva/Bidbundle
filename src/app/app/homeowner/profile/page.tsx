@@ -280,7 +280,8 @@ export default function HomeownerProfilePage() {
             <div style={{ height: 88, position: "relative", background: "linear-gradient(120deg, #f9c99c, #f7ebd8 46%, var(--teal-50))" }}>
               <img src="/creative/illustrations/house-hero.svg" alt="" style={{ position: "absolute", right: 0, bottom: 0, width: "30%", opacity: 0.9 }} />
             </div>
-            <div style={{ padding: "0 28px 24px", marginTop: -38 }}>
+            {/* Positioned, so the banner above can't cover the avatar and "Add photo". */}
+            <div style={{ position: "relative", zIndex: 1, padding: "0 28px 24px", marginTop: -38 }}>
               <AvatarField
                 url={profile.avatarUrl}
                 name={profile.fullName}
