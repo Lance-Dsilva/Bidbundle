@@ -13,7 +13,7 @@ vi.mock("@/hooks/useCountUp", () => ({ useCountUp: (value: number) => value }));
 vi.mock("@/hooks/useProviderOverview", () => ({
   useProviderOverview: () => ({
     overview: {
-      companyName: "Shared Services", accountStatus: "active", setup: { license: "done", insurance: "done", payouts: null }, activeBids: 0,
+      companyName: "Shared Services", accountStatus: "active", setup: { license: "done", insurance: "done", papers: "done", payouts: null }, activeBids: 0,
       jobsCompleted: 0, activeJobs: 0, revenueTotalCents: 0, revenue30dCents: 0,
       previous30dCents: 0, revenueChangePct: null, monthlyRevenue: [], currency: "usd",
       winRatePct: null, averageRating: null, reviewsCount: 0, unreadMessages: 0, recentThreads: [],

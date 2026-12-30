@@ -22,10 +22,11 @@ import { ServiceOfferList } from "@/components/admin/ServiceOfferList";
 
 const prices = { priceUnit: "per_home_per_month" as const, tiers: [{ label: "3–5 homes", cents: 17_000 }, { label: "20+ homes", cents: 11_500 }], options: [{ label: "Pool size: Large", cents: 2_500 }] };
 const request: ServiceOfferRequest = {
-  requestId: "request-1", service: "Weekly pool care", community: "Synthetic HOA",
+  requestId: "request-1", service: "Weekly pool care", community: "Synthetic HOA", communityId: "hoa-1",
   offers: [
-    { bidId: "bid-a", version: 2, provider: "Fixture Pools", prices, validUntil: null, problem: null },
-    { bidId: "bid-b", version: 1, provider: "Lapsed Pools", prices, validUntil: null, problem: "insurance" },
+    { bidId: "bid-a", version: 2, provider: "Fixture Pools", prices, validUntil: null, problem: null, providerUserId: "provider-a", missingPapers: [] },
+    { bidId: "bid-b", version: 1, provider: "Lapsed Pools", prices, validUntil: null, problem: "insurance", providerUserId: "provider-b", missingPapers: [] },
+    { bidId: "bid-c", version: 1, provider: "Unsigned Pools", prices, validUntil: null, problem: null, providerUserId: "provider-c", missingPapers: ["hoa_agreement", "workers_comp"] },
   ],
 };
 
@@ -39,6 +40,13 @@ describe("present a provider (#146)", () => {
     expect(screen.getByRole("button", { name: "Present Fixture Pools" })).toBeEnabled();
     expect(screen.getByText("This provider needs a current, approved insurance certificate.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Present Lapsed Pools" })).not.toBeInTheDocument();
+  });
+
+  it("names the missing signed papers, links to where they are recorded, and offers no button", () => {
+    render(<ServiceOfferList requests={[request]} />);
+    expect(screen.getByRole("link", { name: "Bundleen Community Service Agreement" })).toHaveAttribute("href", "/app/admin/communities/hoa-1");
+    expect(screen.getByRole("link", { name: "Workers’ compensation" })).toHaveAttribute("href", "/app/admin/providers/provider-c");
+    expect(screen.queryByRole("button", { name: "Present Unsigned Pools" })).not.toBeInTheDocument();
   });
 
   it("asks once more, sends the version the admin saw, and keeps the result when the request leaves the list", async () => {

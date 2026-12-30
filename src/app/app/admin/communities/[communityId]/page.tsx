@@ -3,11 +3,13 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { CommunityDetailWorkspace } from "@/components/admin/CommunityDetailWorkspace";
+import { SignedPapers } from "@/components/admin/SignedPapers";
 import { Icon } from "@/components/ui/Icon";
 import { AppPageHeader } from "@/components/layout/AppPageHeader";
 import { requireRole } from "@/lib/server/auth";
 import { getCommunityDetail } from "@/lib/server/communities";
 import { db } from "@/lib/server/db";
+import { listSignedPapers } from "@/lib/server/signed-papers";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +50,7 @@ export default async function AdminCommunityDetailPage({ params }: PageProps) {
         },
       })
     : null;
+  const papers = detail.community.type === "hoa" && !admin.adminIsStaffAccount ? await listSignedPapers({ communityId }) : null;
 
   return (
     <div className="flex flex-col">
@@ -100,6 +103,7 @@ export default async function AdminCommunityDetailPage({ params }: PageProps) {
             </div>
           </section>
         )}
+        {papers ? <div className="mb-5"><SignedPapers owner={{ communityId }} papers={papers} /></div> : null}
         <CommunityDetailWorkspace initialDetail={detail} revenueShareEnabled={process.env.HOA_REVENUE_SHARE === "1"} />
       </div>
     </div>

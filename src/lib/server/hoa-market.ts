@@ -56,6 +56,7 @@ import {
 } from "@/lib/server/hoa";
 import { getHoaProfile } from "@/lib/server/hoa-units";
 import { agreementLapse, assertProviderMayWork, meetsInsurancePolicy } from "@/lib/server/provider-coverage-lapse";
+import { assertPapersSigned } from "@/lib/server/signed-papers";
 import {
   findNeighborhoodManager,
   isBundleenAdmin,
@@ -2283,6 +2284,7 @@ export async function awardBid(
   if (!isNeighborhood && (!policy || !meetsInsurancePolicy(provider.providerProfile, policy))) {
     throw new HoaWorkflowError("That provider does not meet this HOA’s insurance coverage and additional-insured requirements.", 409);
   }
+  if (serviceTemplate && !isNeighborhood) await assertPapersSigned(db, { providerUserId: bid.providerUserId, communityId: request.communityId });
 
   if (request.stripeTestEnrollmentRequired) requireStripeRecordMode(request);
   const verifiedPayoutAccountId = (requestPaymentsEnabled(request) || request.stripeTestEnrollmentRequired) &&

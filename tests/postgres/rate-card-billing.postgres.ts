@@ -57,6 +57,7 @@ import { listServiceInterestSummary, sendServiceLaunchNotices } from "@/lib/serv
 import { setServicePause } from "@/lib/server/service-pause";
 import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus } from "@/lib/server/hoa-market";
 import { storeProviderCredential } from "@/lib/server/provider-credentials";
+import { listSignedPapers, recordSignedPaper, sweepSignedPapers, withdrawSignedPaper } from "@/lib/server/signed-papers";
 import { updateProviderAdministration } from "@/lib/server/providers-admin";
 import { confirmEnrollmentBilling, listServicesToSchedule, setFirstServiceDate, startEnrollmentBilling } from "@/lib/server/rate-card-billing";
 import { applyPaymentPause, listFailedPayments, resumeAfterPayment } from "@/lib/server/recurring-payment-pause";
@@ -126,6 +127,14 @@ async function awardTo(admin: { id: string }, managerId: string, communityId: st
   vi.stubEnv("STRIPE_TEST_PAYMENTS", "0");
   // The HOA does not choose a provider for residents: Bundleen presents one (#146).
   await expect(awardBid(managerId, requestId, { bidId: bid.id, expectedBidVersion: bid.version })).rejects.toMatchObject({ status: 403 });
+  // Nor before the papers its agreement asks for are recorded (4.1).
+  await expect(awardBid(admin.id, requestId, { bidId: bid.id, expectedBidVersion: bid.version })).rejects.toThrow("Record these signed papers first: ");
+  const actor = { id: admin.id, name: "Isolated admin", email: "admin@example.invalid" }, party = "Fixture signer", startsOn = "2026-01-01";
+  if (!(await listSignedPapers({ communityId })).length) await recordSignedPaper(actor, { kind: "hoa_agreement", providerUserId: null, communityId, party, startsOn, endsOn: "2099-12-31" });
+  await recordSignedPaper(actor, { kind: "provider_agreement", providerUserId: provider.id, communityId: null, party, startsOn, endsOn: null });
+  await recordSignedPaper(actor, { kind: "hoa_promise", providerUserId: provider.id, communityId, party, startsOn, endsOn: null });
+  await expect(awardBid(admin.id, requestId, { bidId: bid.id, expectedBidVersion: bid.version })).rejects.toThrow("Record these signed papers first: Workers’ compensation.");
+  await recordSignedPaper(actor, { kind: "workers_comp", providerUserId: provider.id, communityId: null, party, startsOn, endsOn: "2099-12-31" });
   const agreementId = await awardBid(admin.id, requestId, { bidId: bid.id, expectedBidVersion: bid.version });
   vi.unstubAllEnvs();
   return { provider: provider.id, requestId, agreementId };
@@ -360,6 +369,36 @@ it("puts visits, sign-ups and cards on hold while the provider's insurance has l
   await expireInsurance(f, () => finish(f, first.id));
   await expireInsurance(f, () => updateVisitStatus(f.provider, second.id, { status: "blocked", completionNote: "No insurance today" }));
   expect((await visits(sub, month)).slice(0, 2).map((visit) => visit.status)).toEqual(["completed", "blocked"]);
+});
+
+it("keeps signed papers as permanent records, and holds visits when workers' compensation ends (#146)", async () => {
+  const f = await award(1, "pool_care", POOL, "pool_care");
+  const actor = { id: f.admin, name: "Isolated admin", email: "admin@example.invalid" };
+  const month = monthKey(2);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
+  await join(f, 0);
+  const sub = await saveCard(f, 0);
+  await travel(`${month}-01`);
+  await generateRecurringMonth(planId, month);
+  const [visit] = await visits(sub, month);
+  const plan = () => saveDayPlan(f.provider, visit.occurrenceId, { publish: true, stops: [{ visitId: visit.id, stopRank: 1, windowStart: "10:00", windowEnd: "11:00" }] });
+
+  const [policy] = await db.signedPaper.findMany({ where: { providerUserId: f.provider, kind: "workers_comp" } });
+  // Nobody edits or deletes a record, in the app or in the database.
+  await expect(db.signedPaper.update({ where: { id: policy.id }, data: { endsOn: new Date("2100-01-01") } })).rejects.toThrow();
+  await expect(db.signedPaper.delete({ where: { id: policy.id } })).rejects.toThrow("permanent record");
+  await expect(recordSignedPaper({ ...actor, id: f.manager }, { kind: "w9", providerUserId: f.provider, communityId: null, party: "X", startsOn: "2026-01-01", endsOn: null })).rejects.toThrow();
+  await withdrawSignedPaper(actor, policy.id);
+  await expect(withdrawSignedPaper(actor, policy.id)).rejects.toThrow("already removed");
+
+  const yesterday = new Date(`${month}-01T00:00:00Z`); yesterday.setUTCDate(0);
+  const old = await recordSignedPaper(actor, { kind: "workers_comp", providerUserId: f.provider, communityId: null, party: "Old insurer", startsOn: "2026-01-01", endsOn: yesterday.toISOString().slice(0, 10) });
+  await expect(plan()).rejects.toThrow("workers’ compensation has ended");
+  await sweepSignedPapers();
+  await sweepSignedPapers();
+  expect(await db.notification.findMany({ where: { userId: f.provider, dedupeKey: { startsWith: `signed-paper:${old}` } }, select: { title: true } })).toEqual([{ title: "Your workers’ compensation has ended" }]);
+  await recordSignedPaper(actor, { kind: "workers_comp", providerUserId: f.provider, communityId: null, party: "New insurer", startsOn: `${month}-01`, endsOn: "2099-12-31" });
+  await plan();
 });
 async function expireInsurance<T>(f: Fixture, run: () => Promise<T>): Promise<T> {
   const where = { userId: f.provider };
@@ -842,6 +881,25 @@ it("emails residents and the provider at each step, once", async () => {
   await join(f, 1);
   await endRecurringPlan(f.provider, planId);
   expect((await titles(second)).at(-1)).toMatch(/^Weekly pool care is ending at /);
+});
+
+it("reminds a resident once a year of the service, the price and how to cancel, and of changed terms (#146)", async () => {
+  const f = await award(1, "pool_care", POOL, "pool_care");
+  await join(f, 0);
+  const sent = (prefix: string) => db.notification.findMany({ where: { userId: f.residents[0], dedupeKey: { startsWith: `service:${prefix}` } } });
+  const { joinedAt } = await db.serviceTemplateEnrollment.findFirstOrThrow({ where: { agreementId: f.agreementId } });
+  const after = (days: number) => new Date(joinedAt.getTime() + days * 86_400_000);
+  await sweepServiceNotices(after(360));
+  expect(await sent("yearly:")).toEqual([]);
+  for (const days of [367, 368]) await sweepServiceNotices(after(days));
+  const [reminder, ...more] = await sent("yearly:");
+  expect(more).toEqual([]);
+  for (const text of ["sold by Fixture provider", "How often: Weekly", "3–5 homes: $187.00", "To cancel at any time"]) expect(reminder.body).toContain(text);
+  await sweepServiceNotices(after(732));
+  expect(await sent("yearly:")).toHaveLength(2);
+  const change = { version: `test-${randomUUID()}`, announcedOn: "2027-01-01", effectiveOn: "2027-02-15", summary: "A test change." };
+  for (let run = 0; run < 2; run++) await sweepServiceNotices(new Date(), change);
+  expect(await sent(`terms:${change.version}`)).toHaveLength(1);
 });
 
 it("tells a resident their payment went through, and a provider what it was sent last month", async () => {
