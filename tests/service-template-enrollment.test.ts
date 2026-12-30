@@ -256,7 +256,7 @@ describe("exact all-in quote from home details (#118)", () => {
     const view = await getServiceEnrollment("resident-1", "request-1");
     // 3 homes, large pool: 19,500 + 10% (not 15%)
     expect(view.quote).toMatchObject({ providerCents: 19_500, feeCents: 1_950, totalCents: 21_450 });
-    expect(view.quote.lines.at(-1)).toEqual({ kind: "fee", label: "Bundleen fee", cents: 1_950 });
+    expect(view.quote.lines.slice(-2)).toEqual([{ kind: "fee", label: "Bundleen fee", cents: 1_950 }, { kind: "tax", label: "Sales tax", cents: 0 }]);
     expect(view.tiers.map((tier) => tier.feeCents)).toEqual([1_950, 1_800, 1_600, 1_400]);
   });
 

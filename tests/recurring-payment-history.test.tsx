@@ -11,6 +11,7 @@ it('shows aggregate and constituent refunds without leaking identifiers or provi
  expect(screen.getByText('Total charged').nextSibling?.textContent).toBe('$12.01');
  expect(screen.getByText('Service').nextSibling?.textContent).toBe('$10.01');
  expect(screen.getByText('Bundleen fee').nextSibling?.textContent).toBe('$2.00');
+ expect(screen.getByText('Sales tax').nextSibling?.textContent).toBe('$0.00');
  expect(screen.getByText('2026-11-05')).toBeTruthy();
  expect(container.textContent).toContain('$12.01 including Bundleen’s fee');
  expect(container.textContent).toContain('$10.00');

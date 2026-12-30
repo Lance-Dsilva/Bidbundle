@@ -22,7 +22,7 @@ import { ServiceOfferList } from "@/components/admin/ServiceOfferList";
 
 const prices = { priceUnit: "per_home_per_month" as const, tiers: [{ label: "3–5 homes", cents: 17_000 }, { label: "20+ homes", cents: 11_500 }], options: [{ label: "Pool size: Large", cents: 2_500 }] };
 const request: ServiceOfferRequest = {
-  requestId: "request-1", service: "Weekly pool care", community: "Synthetic HOA", communityId: "hoa-1",
+  requestId: "request-1", service: "Weekly pool care", community: "Synthetic HOA", communityId: "hoa-1", taxKnown: true,
   offers: [
     { bidId: "bid-a", version: 2, provider: "Fixture Pools", prices, validUntil: null, problem: null, providerUserId: "provider-a", missingPapers: [] },
     { bidId: "bid-b", version: 1, provider: "Lapsed Pools", prices, validUntil: null, problem: "insurance", providerUserId: "provider-b", missingPapers: [] },
@@ -47,6 +47,12 @@ describe("present a provider (#146)", () => {
     expect(screen.getByRole("link", { name: "Bundleen Community Service Agreement" })).toHaveAttribute("href", "/app/admin/communities/hoa-1");
     expect(screen.getByRole("link", { name: "Workers’ compensation" })).toHaveAttribute("href", "/app/admin/providers/provider-c");
     expect(screen.queryByRole("button", { name: "Present Unsigned Pools" })).not.toBeInTheDocument();
+  });
+
+  it("offers no provider where the service’s sales tax is not known (#145)", () => {
+    render(<ServiceOfferList requests={[{ ...request, taxKnown: false }]} />);
+    expect(screen.getByText(/Sales tax for this service is not set up/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Present / })).not.toBeInTheDocument();
   });
 
   it("asks once more, sends the version the admin saw, and keeps the result when the request leaves the list", async () => {

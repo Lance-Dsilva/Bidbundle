@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import type { ServiceOffer, ServiceOfferRequest } from "@/lib/server/service-offers";
+import { NO_TAX_RULE } from "@/lib/sales-tax";
 import { PAPERS } from "@/lib/signed-papers";
 
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
@@ -30,6 +31,7 @@ export function ServiceOfferList({ requests }: Readonly<{ requests: ServiceOffer
       {requests.map((request) => (
         <section key={request.requestId} aria-label={`${request.service}, ${request.community}`} className="bb-card bb-card-pad space-y-3 text-sm">
           <h2 className="font-semibold">{request.service}, {request.community}</h2>
+          {request.taxKnown ? null : <p>{NO_TAX_RULE}</p>}
           {request.offers.length === 0 ? <p>No provider has sent prices yet.</p> : (
             <ul className="space-y-3">{request.offers.map((offer) => <Offer key={offer.bidId} request={request} offer={offer} onPresented={setPresented} />)}</ul>
           )}
@@ -75,7 +77,7 @@ function Offer({ request, offer, onPresented }: { request: ServiceOfferRequest; 
           <ul className="list-disc pl-5">{offer.missingPapers.map((kind) => <li key={kind}><Link className="font-semibold text-[var(--teal-800)] underline" href={kind === "hoa_agreement" ? `/app/admin/communities/${encodeURIComponent(request.communityId)}` : `/app/admin/providers/${encodeURIComponent(offer.providerUserId)}`}>{PAPERS[kind].title}</Link></li>)}</ul>
         </div>
       ) : null}
-      {offer.problem || offer.missingPapers.length ? null : confirming ? (
+      {offer.problem || offer.missingPapers.length || !request.taxKnown ? null : confirming ? (
         <div className="mt-2 space-y-2">
           <p>Residents are told that they can join with {offer.provider}. Other providers’ prices for this service are turned down. This can’t be undone.</p>
           <button type="button" className={`${button} bg-[var(--teal-800)] text-white`} disabled={busy} onClick={() => void present()}>{busy ? "Saving…" : "Yes, present this provider"}</button>

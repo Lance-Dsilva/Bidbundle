@@ -19,6 +19,7 @@ describe("residentQuote (#122 part 2)", () => {
       lines: [
         { kind: "tier", label: "Provider price for 3–5 homes", cents: 17_000 },
         { kind: "fee", label: "Bundleen fee", cents: 1_700 },
+        { kind: "tax", label: "Sales tax", cents: 0 },
       ],
       visitsPerYear: null, monthlyEstimateCents: null,
     });
@@ -62,13 +63,14 @@ describe("exact all-in quote (#118)", () => {
       { kind: "option", label: "Pool size: Large", cents: 2_500 },
       { kind: "option", label: "Attached spa: Yes", cents: 1_500 },
       { kind: "fee", label: "Bundleen fee", cents: 1_950 },
+      { kind: "tax", label: "Sales tax", cents: 0 },
     ]);
     expect(quote.lines.reduce((sum, line) => sum + line.cents, 0)).toBe(quote.totalCents);
     expect(quote.totalCents).toBe(21_450);
   });
 
   it("leaves out baseline answers, which add nothing", () => {
-    expect(residentQuote(pool, card, 7, basic, LAUNCH).lines.map((line) => line.kind)).toEqual(["tier", "fee"]);
+    expect(residentQuote(pool, card, 7, basic, LAUNCH).lines.map((line) => line.kind)).toEqual(["tier", "fee", "tax"]);
   });
 
   it("prices the same home at every group size, using the same calculation as the current quote", () => {
@@ -105,7 +107,7 @@ describe("gardener: priced per visit, frequency chosen by the home (#128)", () =
     expect([at("monthly"), at("every_2_weeks"), at("weekly")].map((q) => [q.totalCents, q.visitsPerYear, q.monthlyEstimateCents])).toEqual([
       [9_680, 12, 9_680], [9_680, 26, 20_973], [9_680, 52, 41_947],
     ]);
-    expect(at("weekly").lines.map((line) => line.label)).toEqual(["Provider price for 3–5 homes", "Lawn size: Medium (1,500 to 4,000 sq ft)", "Bushes and hedges to trim: 6 to 10", "Beds to weed: Front beds", "Bundleen fee"]);
+    expect(at("weekly").lines.map((line) => line.label)).toEqual(["Provider price for 3–5 homes", "Lawn size: Medium (1,500 to 4,000 sq ft)", "Bushes and hedges to trim: 6 to 10", "Beds to weed: Front beds", "Bundleen fee", "Sales tax"]);
   });
 
   it("needs a frequency", () => {

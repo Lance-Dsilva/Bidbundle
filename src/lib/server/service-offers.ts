@@ -3,13 +3,14 @@ import "server-only";
 import { db } from "@/lib/server/db";
 import { providerVerificationSelect } from "@/lib/provider-verification";
 import { coverageLapse, type CoverageLapse } from "@/lib/server/provider-coverage-lapse";
+import { salesTaxRule } from "@/lib/sales-tax";
 import { missingPapers } from "@/lib/server/signed-papers";
 import { rateCardSummary, templateHash, type RateCardSummary } from "@/lib/server/service-template-requests";
 import { serviceTemplateSchema, type RateCard } from "@/lib/service-templates/schema";
 import type { PaperKind } from "@/lib/signed-papers";
 
 export type ServiceOffer = { bidId: string; version: number; provider: string; prices: RateCardSummary; validUntil: string | null; problem: CoverageLapse | "expired" | null; providerUserId: string; missingPapers: PaperKind[] };
-export type ServiceOfferRequest = { requestId: string; service: string; community: string; communityId: string; offers: ServiceOffer[] };
+export type ServiceOfferRequest = { requestId: string; service: string; community: string; communityId: string; taxKnown: boolean; offers: ServiceOffer[] };
 
 /** Standard services in an HOA that wait for Bundleen to present a provider (#146). Awarding repeats every check. */
 export async function listServiceOffers(now = new Date()): Promise<ServiceOfferRequest[]> {
@@ -19,7 +20,7 @@ export async function listServiceOffers(now = new Date()): Promise<ServiceOfferR
     select: {
       id: true, serviceTemplateSnapshot: true, serviceTemplateHash: true,
       communityId: true,
-      community: { select: { name: true, hoaProfile: { select: { minimumInsuranceCoverageCents: true, requiresAdditionalInsured: true } } } },
+      community: { select: { name: true, hoaProfile: { select: { minimumInsuranceCoverageCents: true, requiresAdditionalInsured: true, region: true } } } },
       bids: {
         where: { status: "submitted", pricingBasis: "rate_card" },
         select: { id: true, version: true, validUntil: true, providerUserId: true, rateCards: { orderBy: { bidVersion: "desc" }, take: 1, select: { rateCard: true } },
@@ -41,6 +42,6 @@ export async function listServiceOffers(now = new Date()): Promise<ServiceOfferR
       problem: coverageLapse(bid.provider.providerProfile, request.community.hoaProfile, now) ?? (bid.validUntil && bid.validUntil <= now ? "expired" : null),
     }] : []);
     offers.sort((a, b) => a.prices.tiers[0].cents - b.prices.tiers[0].cents);
-    return [{ requestId: request.id, service: parsed.data.displayName, community: request.community.name, communityId: request.communityId, offers }];
+    return [{ requestId: request.id, service: parsed.data.displayName, community: request.community.name, communityId: request.communityId, taxKnown: salesTaxRule(request.community.hoaProfile?.region, parsed.data.serviceKey) !== null, offers }];
   });
 }
