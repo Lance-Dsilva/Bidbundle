@@ -14,6 +14,7 @@ import { HoaWorkflowError, requireActiveResident } from "@/lib/server/hoa";
 import { FeeConfigError, readFeeConfig } from "@/lib/server/fee-config";
 import { recordInviteJoin } from "@/lib/server/neighbor-invite-joins";
 import { requireHomeResidency } from "@/lib/server/home-residency";
+import { leaveReplacement } from "@/lib/server/rate-card-months";
 import { requestTemplate } from "@/lib/server/service-template-requests";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 import { answerPrices, baselineAnswers, residentQuote, residentTierQuotes, type AnswerPrice, type ResidentQuote, type TierQuote } from "@/lib/service-templates/resident-quote";
@@ -52,7 +53,7 @@ export type ServiceEnrollmentView = {
   billing: EnrollmentBillingView | null;
 };
 
-type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment" | "communityUnitHomeDetail" | "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge" | "serviceVisit">;
+type Client = Pick<Prisma.TransactionClient, "hoaServiceRequest" | "serviceTemplateEnrollment" | "serviceReplacement" | "serviceAgreement" | "communityUnitHomeDetail" | "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge" | "serviceVisit">;
 
 function feeConfig() {
   try {
@@ -226,6 +227,7 @@ export async function cancelServiceEnrollment(userId: string, requestId: string)
     if (!loaded.mine) throw new HoaWorkflowError("Your home has not joined this service.", 409);
     if (loaded.mine.payerUserId !== userId) throw new HoaWorkflowError("Only the resident who joined can cancel.", 403);
     await tx.serviceTemplateEnrollment.update({ where: { id: loaded.mine.id }, data: { status: "cancelled", cancelledAt: new Date() } });
+    await leaveReplacement(tx, { agreementId: loaded.agreement.id, unitId: loaded.mine.unitId, payerUserId: userId });
     return withBilling(tx, await load(tx, userId, requestId));
   });
   await sendServiceNotices({ payerUserId: userId });

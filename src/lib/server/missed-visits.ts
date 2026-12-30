@@ -95,7 +95,7 @@ async function sendMissedNotices(now: Date) {
     const count = await missedDays(planId, mine.serviceDate);
     if (count < 2) continue;
     const company = mine.agreement.provider.providerProfile?.companyName ?? "The provider";
-    for (const admin of admins) send(admin, `repeat:${mine.id}`, `${company} missed ${count} service days in ${REPEAT_DAYS} days`, `${mine.agreement.request.title} at ${mine.agreement.community.name}. Warn the provider, or look for a replacement.`, "/app/admin/missed-visits");
+    for (const admin of admins) send(admin, `repeat:${mine.id}`, `${company} missed ${count} service days in ${REPEAT_DAYS} days`, `${mine.agreement.request.title} at ${mine.agreement.community.name}. Warn the provider, or move the homes to a backup provider.`, "/app/admin/backup-providers");
   }
   await enqueueNotifications(intents);
 }

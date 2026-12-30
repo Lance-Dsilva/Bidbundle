@@ -148,3 +148,13 @@ export function homeMonthVisits(plan: PlanRow, terms: RateCardTerms, month: stri
   const route = recurringMonthSchedule(plan, month).map((day) => day.localDate);
   return homeVisitDates(route, month, startDate, answers[FREQUENCY_QUESTION]).map((localDate) => ({ localDate, allocatedCents: price }));
 }
+
+/** Leaving a service that is about to change provider also leaves the new provider's. Call inside the leaving transaction. */
+export async function leaveReplacement(tx: Tx, home: { agreementId: string; unitId: string; payerUserId: string }) {
+  const replacement = await tx.serviceReplacement.findUnique({ where: { fromAgreementId: home.agreementId } });
+  if (!replacement) return;
+  await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "id"=${replacement.toAgreementId} FOR UPDATE`;
+  const next = await tx.serviceTemplateEnrollment.findFirst({ where: { agreementId: replacement.toAgreementId, unitId: home.unitId, payerUserId: home.payerUserId, status: "active" } });
+  if (!next) return;
+  await tx.serviceTemplateEnrollment.update({ where: { id: next.id }, data: { status: "cancelled", cancelledAt: new Date() } });
+}
