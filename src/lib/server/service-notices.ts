@@ -11,6 +11,7 @@ import type { NotificationIntent } from "@/lib/server/notifications";
 import { chargeFeeConfig } from "@/lib/server/charge-fee-config";
 import { db } from "@/lib/server/db";
 import { stripeMode } from "@/lib/server/stripe-mode";
+import { chargeSellers } from "@/lib/server/provider-seller";
 import { neighborTierLabel, snapshotDisplay, PRICE_UNIT_SHORT_LABELS } from "@/lib/service-templates/display";
 import { residentTierQuotes } from "@/lib/service-templates/resident-quote";
 import { serviceTemplateSchema, type RateCard } from "@/lib/service-templates/schema";
@@ -53,49 +54,31 @@ async function services(agreementIds: string[]) {
   }));
 }
 
-/** Homes moved to a backup provider (#141) get one notice about the move, not the usual ones for joining, card and leaving. */
-async function moves(agreementIds: string[]) {
-  const rows = await db.serviceReplacement.findMany({ where: { OR: [{ fromAgreementId: { in: agreementIds } }, { toAgreementId: { in: agreementIds } }] } });
-  if (!rows.length) return { arrived: () => false, handedOver: () => false };
-  const homes = await db.serviceTemplateEnrollment.findMany({ where: { agreementId: { in: rows.flatMap((row) => [row.fromAgreementId, row.toAgreementId]) } }, select: { agreementId: true, unitId: true, payerUserId: true, status: true, joinedAt: true } });
-  type Home = { agreementId: string; unitId: string; payerUserId: string; joinedAt: Date };
-  const same = (a: Omit<Home, "joinedAt">, b: Omit<Home, "joinedAt">) => a.unitId === b.unitId && a.payerUserId === b.payerUserId;
-  return {
-    /** Created by the move itself, in the same transaction as the replacement. */
-    arrived: (home: Home) => rows.some((row) => row.toAgreementId === home.agreementId && Math.abs(home.joinedAt.getTime() - row.createdAt.getTime()) < 60_000 && homes.some((old) => old.agreementId === row.fromAgreementId && same(old, home))),
-    /** Left the old provider because the new one took over, and still has the new one. */
-    handedOver: (home: Home) => rows.some((row) => row.fromAgreementId === home.agreementId && homes.some((next) => next.agreementId === row.toAgreementId && next.status === "active" && same(next, home))),
-  };
+/** A home that joined its backup provider's service (#141) hears nothing more when the old one ends. */
+async function handovers(agreementIds: string[]) {
+  const rows = await db.serviceReplacement.findMany({ where: { fromAgreementId: { in: agreementIds } } });
+  const joined = rows.length ? await db.serviceTemplateEnrollment.findMany({ where: { agreementId: { in: rows.map((row) => row.toAgreementId) }, status: "active" }, select: { agreementId: true, unitId: true, payerUserId: true } }) : [];
+  return (home: { agreementId: string; unitId: string; payerUserId: string }) => rows.some((row) => row.fromAgreementId === home.agreementId && joined.some((next) => next.agreementId === row.toAgreementId && next.unitId === home.unitId && next.payerUserId === home.payerUserId));
 }
 
 async function replacementNotices(scope: NoticeScope, since: Date): Promise<NotificationIntent[]> {
   const rows = await db.serviceReplacement.findMany({ where: { createdAt: { gte: since }, ...(scope.agreementId ? { fromAgreementId: scope.agreementId } : {}) }, orderBy: { createdAt: "asc" }, take: LIMIT });
   if (!rows.length) return [];
   const ids = rows.flatMap((row) => [row.fromAgreementId, row.toAgreementId]);
-  const [known, homes, cards] = await Promise.all([
+  const [known, homes] = await Promise.all([
     services(ids),
-    db.serviceTemplateEnrollment.findMany({ where: { agreementId: { in: ids }, status: "active" }, select: { id: true, agreementId: true, unitId: true, payerUserId: true, joinedAt: true, unit: { select: { label: true } }, payer: person } }),
-    db.recurringSubscription.findMany({ where: { movedFromId: { not: null }, status: "active", planId: { in: (await db.recurringPlan.findMany({ where: { agreementId: { in: ids } }, select: { id: true } })).map((plan) => plan.id) } }, select: { enrollmentId: true } }),
+    db.serviceTemplateEnrollment.findMany({ where: { agreementId: { in: rows.map((row) => row.fromAgreementId) }, status: "active" }, select: { agreementId: true, payer: person } }),
   ]);
   return rows.flatMap((row): NotificationIntent[] => {
     const old = known.get(row.fromAgreementId), next = known.get(row.toAgreementId);
     if (!old || !next) return [];
     const day = longDay(row.startDate), service = `${old.name} at ${old.community}`;
-    const joined = homes.filter((home) => home.agreementId === row.toAgreementId);
-    const leaving = homes.filter((home) => home.agreementId === row.fromAgreementId);
-    const moved = leaving.flatMap((home) => joined.filter((other) => other.unitId === home.unitId && other.payerUserId === home.payerUserId));
-    const behind = leaving.filter((home) => !joined.some((other) => other.unitId === home.unitId && other.payerUserId === home.payerUserId));
-    const labels = moved.map((home) => home.unit.label);
+    const asked = homes.filter((home) => home.agreementId === row.fromAgreementId);
     return [
-      ...moved.map((home) => {
-        const hasCard = cards.some((card) => card.enrollmentId === home.id);
-        return to(home.payer, { key: `replaced:${row.id}`, emailPolicy: "required", linkPath: RESIDENT_PAGE, title: `${next.providerName} takes over your ${old.name} on ${day}`,
-          body: `${next.providerName} replaces ${old.providerName} for ${service}. ${next.providerName} visits on ${weekday(row.startDate)}s, starting ${day}. ${next.providerName}’s prices are the same or lower. ${hasCard ? "Your home is moved for you, and your saved card is used for completed visits, as before." : "Your sign-up is moved for you. Save a card to get visits."} If you don’t want the new provider, open the service and leave it. You can leave at once, at no cost.` });
-      }),
-      ...behind.map((home) => to(home.payer, { key: `replaced-ends:${row.id}`, emailPolicy: "required", linkPath: RESIDENT_PAGE, title: `${service} is changing provider`,
-        body: `${next.providerName} replaces ${old.providerName} on ${day}. Your home was not moved, because of an unpaid bill or a change to your home or account. Your visits with ${old.providerName} end by then. To keep the service, pay any unpaid bill, then join ${next.providerName}’s service from your community page.` })),
-      to(old.provider, { key: `replaced-from:${row.id}`, emailPolicy: "required", linkPath: PROVIDER_PAGE, title: `${service} moves to another provider`, body: `Bundleen chose another provider for ${service}. Please do every visit planned before ${day}, and none from that day on. You are paid for every visit you complete.` }),
-      to(next.provider, { key: `replaced-to:${row.id}`, emailPolicy: "required", linkPath: PROVIDER_PAGE, title: `You take over ${service} on ${day}`, body: `${moved.length === 1 ? "1 home moves" : `${moved.length} homes move`} to you${labels.length ? `: ${labels.slice(0, 20).join(", ")}${labels.length > 20 ? " and more" : ""}` : ""}. Homes with a saved card get visits from ${day}. They appear in your schedule before then.` }),
+      ...asked.map((home) => to(home.payer, { key: `replaced:${row.id}`, emailPolicy: "required", linkPath: RESIDENT_PAGE, title: `Choose if ${next.providerName} takes over your ${old.name}`,
+        body: `${old.providerName} stops ${service} on ${day}. ${next.providerName} can take over that day, at the same price or less for each group size. To continue, open your community page, join ${next.providerName}’s service, accept its contract and save a card. If you do nothing, your service ends on ${day} and you pay only for completed visits.` })),
+      to(old.provider, { key: `replaced-from:${row.id}`, emailPolicy: "required", linkPath: PROVIDER_PAGE, title: `${service} moves to another provider`, body: `Another provider takes over ${service}. Please do every visit planned before ${day}, and none from that day on. You are paid for completed visits when the resident pays.` }),
+      to(next.provider, { key: `replaced-to:${row.id}`, emailPolicy: "required", linkPath: PROVIDER_PAGE, title: `You can take over ${service} from ${day}`, body: `We asked ${asked.length === 1 ? "1 home" : `${asked.length} homes`} to join your service. Each home that accepts your contract and saves a card gets visits from ${day}, and appears in your schedule before then.` }),
     ];
   });
 }
@@ -104,17 +87,17 @@ async function signupNotices(scope: NoticeScope, since: Date): Promise<Notificat
   const rows = await db.serviceTemplateEnrollment.findMany({
     where: { ...scope, OR: [{ joinedAt: { gte: since } }, { cancelledAt: { gte: since } }] },
     orderBy: { joinedAt: "asc" }, take: LIMIT,
-    select: { id: true, agreementId: true, unitId: true, payerUserId: true, joinedAt: true, status: true, answers: true, unit: { select: { label: true } }, payer: person },
+    select: { id: true, agreementId: true, unitId: true, payerUserId: true, joinedAt: true, status: true, answers: true, sellerName: true, unit: { select: { label: true } }, payer: person },
   });
   if (!rows.length) return [];
-  const [move, known, subscriptions] = await Promise.all([
-    moves([...new Set(rows.map((row) => row.agreementId))]),
+  const [handedOver, known, subscriptions] = await Promise.all([
+    handovers([...new Set(rows.map((row) => row.agreementId))]),
     services([...new Set(rows.map((row) => row.agreementId))]),
     db.recurringSubscription.findMany({ where: { enrollmentId: { in: rows.map((row) => row.id) }, cardVerifiedAt: { not: null } }, select: { enrollmentId: true } }),
   ]);
   return rows.flatMap((row): NotificationIntent[] => {
     const service = known.get(row.agreementId);
-    if (!service || (row.status === "active" ? move.arrived(row) : move.handedOver(row))) return [];
+    if (!service || (row.status !== "active" && handedOver(row))) return [];
     const home = `${row.unit.label}, ${service.community}`;
     const hadCard = subscriptions.some((sub) => sub.enrollmentId === row.id);
     // Once visits are scheduled, a home matters to the provider when it saves a card.
@@ -127,7 +110,7 @@ async function signupNotices(scope: NoticeScope, since: Date): Promise<Notificat
             ? `Billing for ${service.name} at ${home} has stopped, and visits that have not started are cancelled. If visits were completed since your last bill, you get one more bill for those visits only.`
             : `You are signed out of ${service.name} at ${home}. You had no card saved for it, so there is nothing to pay.`,
         }),
-        ...(providerKnows ? [to(service.provider, { key: `home-left:${row.id}`, emailPolicy: "required", linkPath: PROVIDER_PAGE, title: `A home left ${service.name}`, body: `${home} left ${service.name}. Please do not visit it any more, unless you had already started today's visit. You are paid for every visit you completed.` })] : []),
+        ...(providerKnows ? [to(service.provider, { key: `home-left:${row.id}`, emailPolicy: "required", linkPath: PROVIDER_PAGE, title: `A home left ${service.name}`, body: `${home} left ${service.name}. Please do not visit it any more, unless you had already started today's visit. You are paid for completed visits when the resident pays.` })] : []),
       ];
     }
     const unit = PRICE_UNIT_SHORT_LABELS[service.template.priceUnit];
@@ -136,7 +119,7 @@ async function signupNotices(scope: NoticeScope, since: Date): Promise<Notificat
     return [
       to(row.payer, {
         key: `joined:${row.id}`, linkPath: RESIDENT_PAGE, title: `You joined ${service.name}`,
-        body: `You joined ${service.name} at ${home}. Joining costs nothing: you pay only for completed visits. Your price ${unit}, including Bundleen’s fee, depends on how many homes sign up. ${tiers}. ${next} You can leave any time.`,
+        body: `You joined ${service.name} at ${home}, sold by ${row.sellerName ?? service.providerName}. Bundleen charges your card for them. Joining costs nothing: you pay only for completed visits. Your price ${unit}, including Bundleen’s fee, depends on how many homes sign up. ${tiers}. ${next} You can leave any time.`,
       }),
       ...(service.plan ? [] : [to(service.provider, { key: `home-joined:${row.id}`, linkPath: PROVIDER_PAGE, title: `A home joined ${service.name}`, body: `${home} joined ${service.name}. Set the first service day when you are ready to start.` })]),
     ];
@@ -189,11 +172,12 @@ async function scheduleNotices(scope: NoticeScope, since: Date): Promise<Notific
 
 /** In the app only: Stripe emails its own receipt for each payment. */
 async function receiptNotices(since: Date): Promise<NotificationIntent[]> {
-  const charges = await db.recurringCharge.findMany({ where: { stripeMode: stripeMode(), paidAt: { gte: since } }, orderBy: { paidAt: "asc" }, take: LIMIT, select: { id: true, planId: true, payerUserId: true, localMonth: true, amountCents: true, platformFeeCents: true, cashAmountCents: true } });
+  const charges = await db.recurringCharge.findMany({ where: { stripeMode: stripeMode(), paidAt: { gte: since } }, orderBy: { paidAt: "asc" }, take: LIMIT, select: { id: true, planId: true, payerUserId: true, localMonth: true, amountCents: true, platformFeeCents: true, cashAmountCents: true, subscriptionId: true, providerUserId: true } });
+  const sellers = await chargeSellers(db, charges);
   return charges.map((charge) => ({
     userId: charge.payerUserId, email: null, kind: "account", linkPath: `/app/recurring-plans/${encodeURIComponent(charge.planId)}`, dedupeKey: `service:receipt:${charge.id}:${charge.payerUserId}`,
     title: `Your ${monthName(charge.localMonth)} payment went through`,
-    body: `You paid ${money(charge.cashAmountCents ?? charge.amountCents)} for completed visits in ${monthName(charge.localMonth)}, including Bundleen’s fee of ${money(charge.platformFeeCents)}. Open the service to see the receipt.`,
+    body: `You paid ${money(charge.cashAmountCents ?? charge.amountCents)} to ${sellers.get(charge.id)}, through Bundleen, for completed visits in ${monthName(charge.localMonth)}, including Bundleen’s fee of ${money(charge.platformFeeCents)}. Open the service to see the receipt.`,
   }));
 }
 

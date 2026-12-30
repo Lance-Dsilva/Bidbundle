@@ -17,7 +17,7 @@ const quote = (homeCount: number, providerCents: number) => {
   };
 };
 const view = (over: Partial<ServiceEnrollmentClientView> = {}): ServiceEnrollmentClientView => ({
-  requestId: "r1", questions, homesJoined: 3, joined: false, joinedByYou: false, joinedAt: null, answers: null,
+  requestId: "r1", seller: { name: "Sparkle Pools", license: "license 123 (CA)" }, termsVersion: "v1", questions, homesJoined: 3, joined: false, joinedByYou: false, joinedAt: null, answers: null,
   quote: quote(4, 17_000), quotedAnswers: { pool_size: "standard", spa: "no" }, tiers: [], savedHomeDetails: {}, answerPrices: {}, baseAnswers: { pool_size: "standard", spa: "no" }, ...over,
 });
 const ok = (enrollment: ServiceEnrollmentClientView) => new Response(JSON.stringify({ enrollment }), { status: 200 });
@@ -58,10 +58,13 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
     expect(breakdown.textContent).toContain("Bundleen fee+ $19.50");
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ action: "quote", answers: { pool_size: "large", spa: "no" } });
     expect(JSON.parse(fetchMock.mock.calls[2][1].body)).toEqual({ action: "quote", answers: large });
+    expect(screen.getByText(/^Sold by Sparkle Pools/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Join at $214.50" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("checkbox", { name: /I accept the service contract with Sparkle Pools/ }));
     fireEvent.click(screen.getByRole("button", { name: "Join at $214.50" }));
     expect(await screen.findByText("You joined. Nothing is charged now.")).toBeTruthy();
     expect(fetchMock.mock.calls[3][0]).toBe("/api/hoa/requests/r1/service-enrollment");
-    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({ action: "join", answers: large, expectedTotalCents: 21_450 });
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body)).toEqual({ action: "join", answers: large, expectedTotalCents: 21_450, acceptedTermsVersion: "v1", acceptedSeller: "Sparkle Pools" });
     expect(screen.getByRole("button", { name: "Leave this service" })).toBeTruthy();
   });
 
@@ -154,7 +157,9 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
       .mockResolvedValueOnce(ok(view({ homesJoined: 6, quote: { ...quote(7, 18_000), tierKey: "6_9" as const, tierLabel: "6–9 homes" }, quotedAnswers: large })));
     render(<ServiceEnrollmentCard requestId="r1" />);
     await answerLarge();
-    fireEvent.click(await screen.findByRole("button", { name: "Join at $214.50" }));
+    const joinButton = await screen.findByRole("button", { name: "Join at $214.50" });
+    fireEvent.click(screen.getByRole("checkbox", { name: /I accept the service contract with Sparkle Pools/ }));
+    fireEvent.click(joinButton);
     expect(await screen.findByRole("alert")).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Join at $198.00" })).toBeTruthy();
   });

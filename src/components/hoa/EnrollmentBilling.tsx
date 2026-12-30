@@ -38,7 +38,7 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 /** Monthly billing for a home that joined: this month's price, next month's, and saving a card. */
-export function EnrollmentBilling({ path, unit, billing, onSaved }: { path: string; unit: string; billing: EnrollmentBillingClientView; onSaved: () => Promise<void> }) {
+export function EnrollmentBilling({ path, unit, seller, billing, onSaved }: { path: string; unit: string; seller: string; billing: EnrollmentBillingClientView; onSaved: () => Promise<void> }) {
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -74,7 +74,7 @@ export function EnrollmentBilling({ path, unit, billing, onSaved }: { path: stri
           {billing.state === "card_needed" ? "You have an unpaid bill for this service. " : "A bill is unpaid, so your visits are paused. "}<a className="font-semibold underline" href={`/app/recurring-plans/${encodeURIComponent(billing.paymentPlanId)}`}>Pay the bill</a>{billing.state === "card_needed" ? " first, then save a card here." : " and they start again on the next route day at least 2 days away."}
         </p>
       ) : null}
-      {billing.state === "ending" && billing.replacement ? <p className="mt-1">{billing.replacement.provider} takes over this service on {day(billing.replacement.startDate)}. If your home was moved, you will see it as a separate service here. Leaving this one before then also leaves the new one.</p>
+      {billing.state === "ending" && billing.replacement ? <p className="mt-1">Your provider stops this service on {day(billing.replacement.startDate)}, and {billing.replacement.provider} can take over that day. To continue, join {billing.replacement.provider}’s service on this page and accept its contract. If you don’t, your service ends then.</p>
         : billing.state === "ending" ? <p className="mt-1">Your provider is ending this service{billing.endDate ? `. The last day is before ${day(billing.endDate)}` : ""}.</p> : null}
       <ul role="list" aria-label="Price by month" className="mt-1 space-y-0.5">
         {billing.prices.map((price) => (
@@ -85,14 +85,14 @@ export function EnrollmentBilling({ path, unit, billing, onSaved }: { path: stri
         ))}
       </ul>
       <p className="mt-1 text-[var(--muted)]">
-        {billing.homesReady} {billing.homesReady === 1 ? "home has" : "homes have"} a card saved. That number, counted 7 days before each month, sets the month’s price. It then stays the same all month.
+        {billing.homesReady} {billing.homesReady === 1 ? "home has" : "homes have"} a card saved. That number, counted 7 days before each month, sets the month’s price. The price can drop when homes join. It does not go up if homes leave.
       </p>
       {offer && !setup ? (
         <>
-          <p className="mt-2">You are charged once a month, after the month ends, for completed visits only. Your visits can start {billing.startDate ? day(billing.startDate) : "soon"}.</p>
+          <p className="mt-2">{seller} sells this service. Bundleen charges your card for them, so your card statement shows Bundleen. You are charged once a month, after the month ends, for completed visits only. Your visits can start {billing.startDate ? day(billing.startDate) : "soon"}.</p>
           <label className="mt-2 flex gap-3">
             <input type="checkbox" className="h-5 w-5 shrink-0" checked={accepted} disabled={busy} onChange={(event) => setAccepted(event.target.checked)} />
-            <span>I authorize Bundleen to save my {copy.card} and charge it once a month for completed visits, up to {money(offer.monthlyMaximumCents)} a month including Bundleen’s fee ({offer.feeBps / 100}%, at least {money(offer.feeMinCents)}). I can cancel any time and then pay only for completed visits.</span>
+            <span>I authorize Bundleen, as payment agent for {seller}, to save my {copy.card} and charge it once a month for completed visits, up to {money(offer.monthlyMaximumCents)} a month including Bundleen’s fee ({offer.feeBps / 100}%, at least {money(offer.feeMinCents)}). I can cancel any time and then pay only for completed visits.</span>
           </label>
           <button type="button" className={`mt-2 ${primary}`} disabled={!accepted || busy || !stripePromise} onClick={() => void start()}>{busy ? "Preparing…" : "Save a card"}</button>
           {!stripePromise ? <p role="status" className="mt-1">{copy.cardUnavailable}</p> : null}

@@ -1,4 +1,5 @@
 import "server-only";
+import { chargeSellers } from "@/lib/server/provider-seller";
 import { isStripeSecretKeyForMode, stripeLivemode, stripeMode } from "@/lib/server/stripe-mode";
 import { accountField, customerField, payoutField, requireStripeRecordMode } from "@/lib/server/stripe-provenance";
 import { recurringMoneyEnabled } from "@/lib/server/recurring-mode";
@@ -96,10 +97,11 @@ export async function getRecurringPaymentHistory(actor: string, planId: string) 
   if (!plan || (plan.providerUserId!==actor && !await db.recurringSubscription.findFirst({where:{planId,payerUserId:actor}}))) throw new HoaWorkflowError("Plan not found.",404);
   const provider=user.role==="provider"&&plan.providerUserId===actor;
   const charges=await db.recurringCharge.findMany({where:{planId,stripeMode:stripeMode(),...(provider?{providerUserId:actor}:{payerUserId:actor})},orderBy:{createdAt:"desc"},take:100});
+  const sellers=await chargeSellers(db,charges);
   return Promise.all(charges.map(async c=>{
     const lines=await db.recurringChargeLine.findMany({where:{chargeId:c.id},orderBy:{localDate:"asc"}});
     const providerNetCents=provider?lines.reduce((sum,l)=>sum+recurringLineRefundBalance(l,l.refundedCents).providerRemainingCents,0):null;
-    return {id:c.id,planId:c.planId,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,status:c.status,amountCents:c.amountCents,feeCents:c.platformFeeCents,cashAmountCents:paymentCashCents(c),referralCreditCents:c.referralCreditCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,providerAdvanced:provider&&!!c.providerAdvancedAt&&!!c.stripeTransferId&&!c.paidAt,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&recurringMoneyEnabled()&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
+    return {id:c.id,planId:c.planId,sellerName:sellers.get(c.id)!,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,status:c.status,amountCents:c.amountCents,feeCents:c.platformFeeCents,cashAmountCents:paymentCashCents(c),referralCreditCents:c.referralCreditCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,providerAdvanced:provider&&!!c.providerAdvancedAt&&!!c.stripeTransferId&&!c.paidAt,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&recurringMoneyEnabled()&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
   }));
 }
 
@@ -165,7 +167,9 @@ export async function chargeRecurringSource(source:{monthlyBillId:string}|{visit
       return c.createAttemptedAt?c:tx.recurringCharge.update({where:{id:c.id},data:{createAttemptedAt:new Date()}});
     });
     if(!charge.stripePaymentIntentId){
-      const intent=await earlierIntent(stripe,charge)??await stripe.paymentIntents.create({amount:paymentCashCents(charge),currency:charge.currency,customer:charge.customerId,payment_method:charge.paymentMethodId,receipt_email:charge.receiptEmail,allowed_payment_method_types:["card"],transfer_group:`recurring_${charge.id}`,metadata:{bundleenRecurringChargeId:charge.id}},{idempotencyKey:`recurring_create_${charge.id}`});
+      // Stripe prints the description on the receipt it emails, which must name the seller (#146).
+      const seller=(await chargeSellers(db,[charge])).get(charge.id)!;
+      const intent=await earlierIntent(stripe,charge)??await stripe.paymentIntents.create({description:`Sold by ${seller}. Home service for ${charge.localMonth}, completed visits only. Bundleen collects this payment for ${seller}.`,amount:paymentCashCents(charge),currency:charge.currency,customer:charge.customerId,payment_method:charge.paymentMethodId,receipt_email:charge.receiptEmail,allowed_payment_method_types:["card"],transfer_group:`recurring_${charge.id}`,metadata:{bundleenRecurringChargeId:charge.id}},{idempotencyKey:`recurring_create_${charge.id}`});
       recurringIntentMatches(intent,charge);
       if(intent.status!=="requires_confirmation")throw new HoaWorkflowError("Unexpected unconfirmed recurring intent.",409);
       await db.recurringCharge.updateMany({where:{id:charge.id,stripePaymentIntentId:null},data:{stripePaymentIntentId:intent.id}});

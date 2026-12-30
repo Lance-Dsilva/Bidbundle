@@ -5,7 +5,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 const m = vi.hoisted(() => ({ findUnique: vi.fn(), users: vi.fn(), user: vi.fn(), recovery: vi.fn(), enqueue: vi.fn() }));
 vi.mock("@/lib/server/db", () => ({ db: {
   recurringCharge: { findUnique: m.findUnique }, user: { findUnique: m.user, findMany: m.users },
-  recurringChargeRecovery: { findFirst: m.recovery },
+  recurringChargeRecovery: { findFirst: m.recovery }, recurringSubscription: { findUnique: async () => ({ unitId: "u" }) },
+  communityUnit: { findUnique: async () => ({ label: "Unit 4", community: { name: "Oak HOA" } }) },
 } }));
 vi.mock("@/lib/server/notifications", () => ({ enqueueNotifications: m.enqueue }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
@@ -76,8 +77,10 @@ describe("recurring wording by mode", () => {
   });
   it("words a failed-payment notice by mode and sends none while payments are off", async () => {
     const { notifyRecurringPaymentProblem } = await import("@/lib/server/recurring-payment-notifications");
-    m.findUnique.mockResolvedValue({ id: "c", planId: "p", payerUserId: "payer", status: "failed" });
+    m.findUnique.mockResolvedValue({ id: "c", planId: "p", payerUserId: "payer", providerUserId: "pro", localMonth: "2027-03", status: "failed" });
     await notifyRecurringPaymentProblem("c");
+    // The provider hears which home, and that it is paid when the resident pays (provider agreement 4.5).
+    expect(m.enqueue.mock.calls[0][0].find((row: { dedupeKey: string }) => row.dedupeKey === "recurring-payment-provider:c").body).toContain("Unit 4, Oak HOA for 2027-03 did not go through");
     expect(m.enqueue.mock.calls[0][0][0]).toMatchObject({ emailLinkOrigin: "stripe_test", title: "Recurring sandbox payment needs attention" });
     live(); vi.stubEnv("RECURRING_TEST_PAYMENTS", "0"); m.enqueue.mockClear(); await notifyRecurringPaymentProblem("c");
     expect(m.enqueue.mock.calls[0][0][0].title).toBe("Recurring payment needs attention");

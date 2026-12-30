@@ -117,8 +117,18 @@ export type EnrollmentBillingView = {
 
 type EnrollmentRow = { id: string; payerUserId: string; membershipId: string; unitId: string; answers: unknown; feeBps: number | null; feeMinCents: number | null };
 
-function offerTerms(plan: RecurringPlan, terms: RateCardTerms, enrollment: EnrollmentRow) {
-  const earliest = addDaysToDateKey(zonedDateKey(new Date(), plan.timezone), JOIN_LEAD_DAYS);
+/** A home still served by the provider this one replaces starts on the day of the change, never before (#141). */
+async function changeDate(client: Pick<Tx, "serviceReplacement" | "serviceTemplateEnrollment">, agreementId: string, unitId: string) {
+  const changes = await client.serviceReplacement.findMany({ where: { toAgreementId: agreementId }, orderBy: { startDate: "desc" } });
+  for (const change of changes) {
+    if (await client.serviceTemplateEnrollment.findFirst({ where: { agreementId: change.fromAgreementId, unitId, status: "active" }, select: { id: true } })) return change.startDate;
+  }
+  return "";
+}
+
+function offerTerms(plan: RecurringPlan, terms: RateCardTerms, enrollment: EnrollmentRow, notBefore: string) {
+  const soonest = addDaysToDateKey(zonedDateKey(new Date(), plan.timezone), JOIN_LEAD_DAYS);
+  const earliest = notBefore > soonest ? notBefore : soonest;
   const startDate = nextRouteDay(plan.anchorDate, earliest);
   const monthlyCapCents = homeMonthlyCapCents(terms, enrollment.answers as Record<string, string>);
   const identity = { enrollmentId: enrollment.id, payerUserId: enrollment.payerUserId, membershipId: enrollment.membershipId, unitId: enrollment.unitId, startDate, monthlyCapCents };
@@ -138,14 +148,23 @@ export async function pricedHomes(client: Pick<Tx, "recurringPlan" | "recurringS
   // The month of this home's next bill. Without a card, that is the month a card saved today starts in.
   const today = zonedDateKey(new Date(), plan.timezone);
   const from = mine ? (mine.startDate > today ? mine.startDate : today) : nextRouteDay(plan.anchorDate, addDaysToDateKey(today, JOIN_LEAD_DAYS));
-  const counted = await client.recurringPlanMonth.findMany({ where: { planId: plan.id, month: { in: [from.slice(0, 7)] } } });
-  if (counted[0]) return counted[0].pricedHomes;
-  return Math.max(1, (await client.recurringSubscription.count({ where: { planId: plan.id, ...SERVED_HOMES } })) + (mine && !mine.paymentPausedAt && !mine.residentPausedAt ? 0 : 1));
+  const held = await heldHomes(client, plan.id, from.slice(0, 7));
+  if (held.final) return held.homes;
+  return Math.max(1, held.homes, (await client.recurringSubscription.count({ where: { planId: plan.id, ...SERVED_HOMES } })) + (mine && !mine.paymentPausedAt && !mine.residentPausedAt ? 0 : 1));
+}
+
+/** The group size already set for this month, or the last month's, which this month's price cannot go above. */
+async function heldHomes(client: Pick<Tx, "recurringPlanMonth">, planId: string, month: string) {
+  const [year, number] = month.split("-").map(Number);
+  const before = new Date(Date.UTC(year, number - 2, 1)).toISOString().slice(0, 7);
+  const rows = await client.recurringPlanMonth.findMany({ where: { planId, month: { in: [before, month] } } });
+  const mine = rows.find((row) => row.month === month);
+  return { homes: mine?.pricedHomes ?? rows.find((row) => row.month === before)?.pricedHomes ?? 0, final: Boolean(mine) };
 }
 
 /** Billing part of the resident's service card. Null while billing is off or the home has not joined. */
 export async function enrollmentBilling(
-  client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge" | "serviceVisit" | "serviceReplacement" | "serviceAgreement">,
+  client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge" | "serviceVisit" | "serviceReplacement" | "serviceAgreement" | "serviceTemplateEnrollment">,
   agreementId: string, template: ServiceTemplate, rateCard: RateCard, enrollment: EnrollmentRow | null, viewerId: string,
 ): Promise<EnrollmentBillingView | null> {
   if (!rateCardBillingEnabled() || !enrollment) return null;
@@ -160,9 +179,10 @@ export async function enrollmentBilling(
   const current = (plan.anchorDate > today ? plan.anchorDate : today).slice(0, 7);
   const next = recurringMonthBounds(current, plan.timezone).next.slice(0, 7);
   const counted = await client.recurringPlanMonth.findMany({ where: { planId: plan.id, month: { in: [current, next] } } });
+  const last = await heldHomes(client, plan.id, current);
   const prices = [current, next].filter((month) => !plan.endEffectiveDate || `${month}-01` < plan.endEffectiveDate).map((month) => {
     const row = counted.find((entry) => entry.month === month);
-    const homes = row?.pricedHomes ?? Math.max(1, homesReady + (mine && !mine.paymentPausedAt && !mine.residentPausedAt ? 0 : 1));
+    const homes = row?.pricedHomes ?? Math.max(1, last.homes, homesReady + (mine && !mine.paymentPausedAt && !mine.residentPausedAt ? 0 : 1));
     return { month, homes, totalCents: residentQuote(template, rateCard, homes, answers, fees).totalCents, final: Boolean(row) };
   });
   const planned = mine ? await client.serviceVisit.findMany({
@@ -175,7 +195,7 @@ export async function enrollmentBilling(
   const canAccept = plan.status === "active" && !mine && enrollment.payerUserId === viewerId;
   // Joined, but with a bill for this service that failed and is still unpaid: it is paid before a card is saved.
   const owes = canAccept && Boolean(await unpaidBill(client, plan.id, viewerId));
-  const offer = canAccept && !owes ? offerTerms(plan, { template, rateCard }, enrollment) : null;
+  const offer = canAccept && !owes ? offerTerms(plan, { template, rateCard }, enrollment, await changeDate(client, agreementId, enrollment.unitId)) : null;
   return {
     state: plan.status === "ending" || plan.status === "ended" ? "ending" : mine ? "active" : "card_needed",
     firstServiceDate: plan.anchorDate, startDate: mine?.startDate ?? offer?.startDate ?? null, endDate: plan.endEffectiveDate, nextVisitDate, homesReady, prices,
@@ -206,9 +226,10 @@ export async function startEnrollmentBilling(userId: string, requestId: string, 
     if (membership.id !== enrollment.membershipId || membership.unitId !== enrollment.unitId) throw new HoaWorkflowError("Your home changed. Leave this service and join again.", 409);
     await assertBillsPaid(tx, plan.id, userId);
     await assertServiceTakesResidents(tx, plan.agreementId);
+    if (!enrollment.termsAcceptedAt) throw new HoaWorkflowError("The terms changed since you joined. Leave this service, then join again to accept them.", 409);
     const fees = chargeFeeConfig();
     if (enrollment.feeBps !== fees.feeBps || enrollment.feeMinCents !== fees.feeMinCents) throw new HoaWorkflowError("Bundleen’s fee changed since you joined. Leave this service and join again to see the new price.", 409);
-    const offer = offerTerms(plan, await rateCardTerms(tx, plan.agreementId), enrollment);
+    const offer = offerTerms(plan, await rateCardTerms(tx, plan.agreementId), enrollment, await changeDate(tx, plan.agreementId, enrollment.unitId));
     if (offer.termsToken !== input.termsToken) throw new HoaWorkflowError("The terms changed. Review them and try again.", 409);
     const open = await tx.recurringSubscription.findFirst({ where: { planId: plan.id, unitId: enrollment.unitId, status: { in: ["pending", "active"] } } });
     if (open?.status === "active") throw new HoaWorkflowError("Your home already has monthly billing.", 409);

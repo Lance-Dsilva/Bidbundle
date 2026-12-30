@@ -81,7 +81,7 @@ it("lists homes with unpaid bills for admins", () => {
 
 it("tells the resident visits are paused and links to the bill", () => {
   const billing = { state: "active" as const, firstServiceDate: "2026-02-05", startDate: "2026-02-05", endDate: null, homesReady: 4, prices: [], offer: null };
-  const props = { path: "/x", unit: "per home, per month", onSaved: async () => {} };
+  const props = { path: "/x", unit: "per home, per month", seller: "Sparkle Pools", onSaved: async () => {} };
   const { rerender } = render(<EnrollmentBilling {...props} billing={{ ...billing, paymentPlanId: "plan-1" }} />);
   expect(screen.getByText(/your visits are paused/)).toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Pay the bill" })).toHaveAttribute("href", "/app/recurring-plans/plan-1");

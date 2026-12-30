@@ -1,23 +1,22 @@
 import "server-only";
 /**
- * A backup provider takes over a monthly service (#141, owner decision
- * December 30, 2026: homes move automatically, get a notice and can leave at once).
+ * A backup provider takes over a monthly service (#141). Each resident
+ * must accept the new provider's contract before it starts (#146), so no home is
+ * moved for them.
  *
  * The backup provider is awarded a request for the same service in the same
- * community, and sets its first service date, as usual. An admin then moves the
- * homes: each gets a sign-up and monthly billing under the backup provider's own
- * agreement, with the card it already saved. The old service ends on the day the
- * new one starts. The database repeats every rule (ServiceReplacement guard),
- * including that no home can cost more than before.
+ * community, and sets its first service date, as usual. An admin then sets the
+ * change: the old service ends on the day the new one starts, and residents are
+ * asked to join the new provider's service. The database repeats every rule
+ * (ServiceReplacement guard), including that no home can cost more than before.
  */
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@/generated/prisma/client";
-import { chargeFeeConfig } from "@/lib/server/charge-fee-config";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { rateCardBillingEnabled } from "@/lib/server/rate-card-billing";
-import { homeMonthlyCapCents, nextRouteDay, RATE_CARD_TERMS_VERSION, rateCardTerms } from "@/lib/server/rate-card-months";
-import { audit, cancelFuture, lockPlan, subscriptionConsentToken } from "@/lib/server/recurring-plans";
+import { nextRouteDay, rateCardTerms } from "@/lib/server/rate-card-months";
+import { audit, cancelFuture, lockPlan } from "@/lib/server/recurring-plans";
 import { sendServiceNotices } from "@/lib/server/service-notices";
 import { addDaysToDateKey, zonedDateKey } from "@/lib/server/timezone";
 import { snapshotDisplay } from "@/lib/service-templates/display";
@@ -86,7 +85,7 @@ export async function listReplaceableServices(): Promise<ReplaceableService[]> {
   return rows;
 }
 
-/** Moves the homes. `expectedStartDate` is the date the admin saw; if it moved on, they review it again. */
+/** Sets the change of provider and asks residents to accept it. `expectedStartDate` is the date the admin saw; if it moved on, they review it again. */
 export async function replaceProvider(adminId: string, input: { fromAgreementId: string; toAgreementId: string; expectedStartDate: string }) {
   if (!rateCardBillingEnabled()) throw new HoaWorkflowError("Recurring plans are unavailable.", 503);
   const { fromAgreementId, toAgreementId } = input;
@@ -98,7 +97,7 @@ export async function replaceProvider(adminId: string, input: { fromAgreementId:
     const old = await lockPlan(tx, ids[0]), next = await lockPlan(tx, ids[1]);
     const existing = await tx.serviceReplacement.findUnique({ where: { fromAgreementId } });
     if (existing) {
-      if (existing.toAgreementId === toAgreementId) return { startDate: existing.startDate, moved: 0, already: true };
+      if (existing.toAgreementId === toAgreementId) return { startDate: existing.startDate, homes: 0, already: true };
       throw new HoaWorkflowError("Another provider already takes over this service.", 409);
     }
     if (!["active", "ending"].includes(old.status) || next.status !== "active") throw new HoaWorkflowError("Both services must be running.", 409);
@@ -108,44 +107,14 @@ export async function replaceProvider(adminId: string, input: { fromAgreementId:
     if (startDate !== input.expectedStartDate) throw new HoaWorkflowError("The first possible date changed. Review it and try again.", 409);
 
     await tx.serviceReplacement.create({ data: { id: randomUUID(), fromAgreementId, toAgreementId, startDate, createdByUserId: adminId } });
-    const moved = await moveHomes(tx, { old, next, terms: nextTerms, startDate, toAgreementId });
+    const homes = await tx.serviceTemplateEnrollment.count({ where: { agreementId: fromAgreementId, status: "active" } });
     // The old service ends the day the new one starts. A provider that gave notice for an earlier day keeps that day.
     if (old.status === "active") await tx.recurringPlan.update({ where: { id: old.id }, data: { status: "ending", endRequestedAt: new Date(), endEffectiveDate: startDate } });
     else if (old.endEffectiveDate! > startDate) await tx.recurringPlan.update({ where: { id: old.id }, data: { endEffectiveDate: startDate } });
     for (const sub of await tx.recurringSubscription.findMany({ where: { planId: old.id, status: "active" }, select: { id: true } })) await cancelFuture(tx, sub.id, startDate);
-    await audit(tx, adminId, old.communityId, old.id, "recurring_provider_replaced", { toAgreementId, startDate, homes: moved });
-    return { startDate, moved, already: false };
+    await audit(tx, adminId, old.communityId, old.id, "recurring_provider_replaced", { toAgreementId, startDate, homes });
+    return { startDate, homes, already: false };
   }, { timeout: 30_000 });
   await sendServiceNotices({ agreementId: fromAgreementId });
   return result;
-}
-
-type Plan = Awaited<ReturnType<typeof lockPlan>>;
-
-/** Homes that moved out, or whose bill is unpaid, are left behind: their service ends with the old provider. */
-async function moveHomes(tx: Tx, { old, next, terms, startDate, toAgreementId }: { old: Plan; next: Plan; terms: Awaited<ReturnType<typeof rateCardTerms>>; startDate: string; toAgreementId: string }) {
-  const agreement = await tx.serviceAgreement.findUniqueOrThrow({ where: { id: toAgreementId }, include: { rateCard: true } });
-  const enrollments = await tx.serviceTemplateEnrollment.findMany({ where: { agreementId: old.agreementId, status: "active" }, include: { membership: true, payer: true }, orderBy: { id: "asc" } });
-  const subscriptions = await tx.recurringSubscription.findMany({ where: { planId: old.id, status: "active" } });
-  const fees = chargeFeeConfig();
-  let moved = 0;
-  for (const home of enrollments) {
-    const sub = subscriptions.find((row) => row.enrollmentId === home.id);
-    if (home.membership.status !== "active" || home.membership.unitId !== home.unitId || !home.payer.isVerified || home.payer.role !== "homeowner" || sub?.paymentPausedAt) continue;
-    if (home.feeBps !== fees.feeBps || home.feeMinCents !== fees.feeMinCents) throw new HoaWorkflowError("Bundleen’s fee changed since a home joined, so its price would change. Homes can’t be moved.", 409);
-    // A home that already joined the new service by itself stays as it is.
-    if (await tx.serviceTemplateEnrollment.findFirst({ where: { agreementId: toAgreementId, unitId: home.unitId, status: "active" }, select: { id: true } })) continue;
-    const enrollment = await tx.serviceTemplateEnrollment.create({ data: {
-      id: randomUUID(), agreementId: toAgreementId, requestId: agreement.requestId, communityId: agreement.communityId, unitId: home.unitId, membershipId: home.membershipId, payerUserId: home.payerUserId,
-      answers: home.answers as Prisma.InputJsonValue, templateHash: agreement.rateCard!.templateHash, feeBps: home.feeBps, feeMinCents: home.feeMinCents,
-    } });
-    moved += 1;
-    if (!sub) continue;
-    const identity = { enrollmentId: enrollment.id, payerUserId: sub.payerUserId, membershipId: sub.membershipId, unitId: sub.unitId, startDate, monthlyCapCents: homeMonthlyCapCents(terms, home.answers as Record<string, string>) };
-    const id = randomUUID();
-    await tx.recurringSubscription.create({ data: { ...identity, id, planId: next.id, movedFromId: sub.id, currency: next.currency, termsVersion: RATE_CARD_TERMS_VERSION, termsToken: subscriptionConsentToken(next.termsToken, identity), receiptEmail: home.payer.email.trim().toLowerCase() } });
-    await tx.recurringSubscription.update({ where: { id }, data: { status: "active", customerId: sub.customerId, paymentMethodId: sub.paymentMethodId, setupIntentId: sub.setupIntentId, cardVerifiedAt: new Date() } });
-    if (sub.residentPausedAt) await tx.recurringSubscription.update({ where: { id }, data: { residentPausedAt: new Date() } });
-  }
-  return moved;
 }

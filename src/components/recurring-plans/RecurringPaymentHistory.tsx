@@ -1,6 +1,8 @@
 import {RecurringPaymentRecovery} from './RecurringPaymentRecovery';
 export type RecurringPaymentSummary = {
   id: string;
+  /** The provider, which sells the service (#146). */
+  sellerName?: string;
   sourceKind: 'monthly' | 'per_visit';
   localMonth: string;
   status: string;
@@ -44,6 +46,7 @@ export function RecurringPaymentHistory({payments}: {payments: RecurringPaymentS
     {payments.map(payment => <article key={payment.id} className="rounded-xl border p-4 space-y-3">
       <h3 className="font-semibold">{payment.sourceKind === 'monthly' ? 'Monthly service' : 'Service visit'} · {payment.localMonth}</h3>
       <p>{payment.holdReason ? 'Billing review needed' : labels[payment.status] ?? 'Payment status unavailable'}</p>
+      {payment.sellerName && payment.providerNetCents === null && <p className="text-sm">Sold by {payment.sellerName}. Bundleen collects this payment for them.</p>}
       <dl className="grid grid-cols-2 gap-2">
         <dt>Total charged</dt><dd>{money(payment.amountCents, payment.currency)}</dd>
         <dt>Service</dt><dd>{money(payment.amountCents - payment.feeCents, payment.currency)}</dd>

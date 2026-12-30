@@ -13,9 +13,10 @@ import { db } from "@/lib/server/db";
 import { HoaWorkflowError, requireActiveResident } from "@/lib/server/hoa";
 import { FeeConfigError, readFeeConfig } from "@/lib/server/fee-config";
 import { recordInviteJoin } from "@/lib/server/neighbor-invite-joins";
+import { RESIDENT_TERMS_VERSION } from "@/content/legal/resident-terms";
+import { providerSeller, type Seller } from "@/lib/server/provider-seller";
 import { assertServiceTakesResidents } from "@/lib/server/provider-coverage-lapse";
 import { requireHomeResidency } from "@/lib/server/home-residency";
-import { leaveReplacement } from "@/lib/server/rate-card-months";
 import { requestTemplate } from "@/lib/server/service-template-requests";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 import { answerPrices, baselineAnswers, residentQuote, residentTierQuotes, type AnswerPrice, type ResidentQuote, type TierQuote } from "@/lib/service-templates/resident-quote";
@@ -25,6 +26,9 @@ import { assertPlanTakesHomes, enrollmentBilling, pricedHomes, rateCardBillingEn
 import type { RateCard, ServiceTemplate } from "@/lib/service-templates/schema";
 
 export type ServiceEnrollmentView = {
+  /** The provider sells the service; Bundleen is its payment agent (#146). */
+  seller: Seller;
+  termsVersion: string;
   requestId: string;
   /** home_detail questions are saved to the home and reused by other services (#118). */
   questions: Array<{ key: string; label: string; kind: "home_detail" | "service_detail"; answers: Array<{ key: string; label: string }> }>;
@@ -99,7 +103,7 @@ async function load(client: Client, userId: string, requestId: string) {
   const membership = await authorize(client, userId, requestId);
   const request = await client.hoaServiceRequest.findUnique({
     where: { id: requestId },
-    include: { agreement: { include: { rateCard: true } } },
+    include: { agreement: { include: { rateCard: true, provider: { select: { fullName: true, providerProfile: { select: { companyName: true, licenseNumber: true, licenseState: true } } } } } } },
   });
   if (!request || !request.serviceTemplateKey || request.communityId !== membership.communityId) throw new HoaWorkflowError("Service not found.", 404);
   const template = requestTemplate(request)!;
@@ -116,6 +120,12 @@ async function load(client: Client, userId: string, requestId: string) {
   const homeDetails = await client.communityUnitHomeDetail.findMany({ where: { unitId: membership.unitId }, select: { detailKey: true, answerKey: true } });
   const cardHomes = await pricedHomes(client, agreement.id, mine?.id ?? null);
   return { request, membership: { ...membership, unitId: membership.unitId }, template, agreement, rateCard, homesJoined, cardHomes, mine, homeDetails, userId };
+}
+
+/** Who sells this service: as recorded for a home that joined, else the provider today. */
+function sellerOf({ agreement, mine }: Awaited<ReturnType<typeof load>>): Seller {
+  const today = providerSeller(agreement.provider);
+  return mine?.sellerName ? { ...today, name: mine.sellerName } : today;
 }
 
 /** Saved home details this template asks, keeping only answers the template offers. */
@@ -145,6 +155,8 @@ function view(loaded: Awaited<ReturnType<typeof load>>, answersInput?: unknown, 
   const homeCount = loaded.cardHomes ?? (mine ? homesJoined : homesJoined + 1);
   return {
     requestId: loaded.request.id,
+    seller: sellerOf(loaded),
+    termsVersion: RESIDENT_TERMS_VERSION,
     questions: template.priceQuestions.map((question) => ({ key: question.key, label: question.label, kind: question.kind, answers: question.answers.map(({ key, label }) => ({ key, label })) })),
     homesJoined,
     countsSavedCards: loaded.cardHomes !== null,
@@ -175,7 +187,7 @@ export async function getServiceEnrollment(userId: string, requestId: string, an
  * homes joined or left in the meantime and the group moved to another size band,
  * `expectedTotalCents` no longer matches and the resident reviews the new price.
  */
-export async function joinServiceEnrollment(userId: string, requestId: string, input: { answers: unknown; expectedTotalCents: number }, inviteCode?: string) {
+export async function joinServiceEnrollment(userId: string, requestId: string, input: { answers: unknown; expectedTotalCents: number; acceptedTermsVersion: string; acceptedSeller: string }, inviteCode?: string) {
   await authorize(db, userId, requestId);
   const result = await db.$transaction(async (tx) => {
     // Serialise joins for this service so the group size is exact.
@@ -192,11 +204,17 @@ export async function joinServiceEnrollment(userId: string, requestId: string, i
       throw new HoaWorkflowError("The price changed while you were deciding. Review the new price and join again.", 409);
     }
     const answers = parseAnswers(loaded.template, input.answers);
+    // The resident accepts this seller's contract and Bundleen's terms (#146), as shown.
+    const seller = sellerOf(loaded).name;
+    if (input.acceptedTermsVersion !== RESIDENT_TERMS_VERSION || input.acceptedSeller !== seller) {
+      throw new HoaWorkflowError("The terms changed. Refresh, review them and join again.", 409);
+    }
     await tx.serviceTemplateEnrollment.create({
       data: {
         id: randomUUID(), agreementId: loaded.agreement.id, requestId, communityId: loaded.request.communityId,
         unitId: loaded.membership.unitId, membershipId: loaded.membership.id, payerUserId: userId,
         answers, templateHash: loaded.agreement.rateCard!.templateHash, feeBps: fees.feeBps, feeMinCents: fees.feeMinCents,
+        sellerName: seller, termsVersion: RESIDENT_TERMS_VERSION, termsAcceptedAt: new Date(),
       },
     });
     await recordInviteJoin(tx, { code: inviteCode, userId, requestId, unitId: loaded.membership.unitId });
@@ -229,7 +247,6 @@ export async function cancelServiceEnrollment(userId: string, requestId: string)
     if (!loaded.mine) throw new HoaWorkflowError("Your home has not joined this service.", 409);
     if (loaded.mine.payerUserId !== userId) throw new HoaWorkflowError("Only the resident who joined can cancel.", 403);
     await tx.serviceTemplateEnrollment.update({ where: { id: loaded.mine.id }, data: { status: "cancelled", cancelledAt: new Date() } });
-    await leaveReplacement(tx, { agreementId: loaded.agreement.id, unitId: loaded.mine.unitId, payerUserId: userId });
     return withBilling(tx, await load(tx, userId, requestId));
   });
   await sendServiceNotices({ payerUserId: userId });

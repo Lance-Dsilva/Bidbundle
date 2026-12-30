@@ -15,7 +15,7 @@ import { OPEN_PROBLEM_STATES } from "@/lib/validation/service-quality";
 import { requireStripeRefundOwner } from "@/lib/server/stripe-test-refunds";
 import { parseDateKey, zonedDateKey } from "@/lib/server/timezone";
 import { recurringMonthBounds, recurringMonthSchedule, recurringNoticeDate } from "@/lib/server/recurring-calendar";
-import { countedMonth, homeMonthVisits, leaveReplacement, rateCardTerms, RATE_CARD_TERMS_VERSION, type MonthPriceNotice, SERVED_HOMES} from "@/lib/server/rate-card-months";
+import { countedMonth, homeMonthVisits, rateCardTerms, RATE_CARD_TERMS_VERSION, type MonthPriceNotice, SERVED_HOMES} from "@/lib/server/rate-card-months";
 type Tx=Prisma.TransactionClient;
 export const RECURRING_TERMS_VERSION="recurring-monthly-cap-v1";
 const subscriptionView=(s:{id:string;unitId:string;status:string;startDate:string;stopKind:string|null;stopEffectiveDate:string|null;monthlyCapCents:number},own=true)=>({id:s.id,unitId:s.unitId,status:s.status,startDate:s.startDate,stopKind:s.stopKind,stopEffectiveDate:s.stopEffectiveDate,monthlyCapCents:s.monthlyCapCents,canStop:own&&s.status==="active"&&!s.stopKind,canAbandon:own&&s.status==="pending"});
@@ -137,7 +137,6 @@ export async function requestRecurringStop(payerId:string,subscriptionId:string,
    if(sub.status==="cancelled")return subscriptionView(sub);
    // Leaving the service stops billing and visits at once, in the database.
    await tx.serviceTemplateEnrollment.update({where:{id:sub.enrollmentId!},data:{status:"cancelled",cancelledAt:new Date()}});
-   await leaveReplacement(tx,{agreementId:plan.agreementId,unitId:sub.unitId,payerUserId:payerId});
    await audit(tx,payerId,plan.communityId,plan.id,"recurring_cancelled_at_once",{subscriptionId});
    return subscriptionView(await tx.recurringSubscription.findUniqueOrThrow({where:{id:subscriptionId}}));
   }
@@ -180,7 +179,7 @@ async function notifyPriceChanges(planId:string,notices:MonthPriceNotice[]){
  const usd=(cents:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(cents/100);
  await enqueueNotifications(notices.flatMap(n=>{const payer=payers.find(p=>p.id===n.payerUserId);if(!payer)return[];
   const month=new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(`${n.month}-01T00:00:00Z`));
-  const up=n.afterCents>n.beforeCents;return[{userId:payer.id,email:payer.email,kind:"account" as const,emailPolicy:up?"required" as const:"respect_preference" as const,title:up?`Your price for ${month}`:`Your price drops in ${month}`,body:`${up?"Fewer":"More"} homes are signed up, so your price ${up?"changes":"drops"} from ${usd(n.beforeCents)} to ${usd(n.afterCents)} ${n.unit} for ${month}, including Bundleen’s fee. You can leave the service any time.`,linkPath:"/app/homeowner/community",dedupeKey:`rate-card-price:${planId}:${n.month}:${payer.id}`}];}));
+  const up=n.afterCents>n.beforeCents;return[{userId:payer.id,email:payer.email,kind:"account" as const,emailPolicy:"required" as const,title:up?`Your price for ${month}`:`Your price drops in ${month}`,body:`${up?"Fewer":"More"} homes are signed up, so your price ${up?"changes":"drops"} from ${usd(n.beforeCents)} to ${usd(n.afterCents)} ${n.unit} for ${month}, including Bundleen’s fee. To cancel, open the service in Bundleen and choose “Leave this service”. It takes effect at once and costs nothing.`,linkPath:"/app/homeowner/community",dedupeKey:`rate-card-price:${planId}:${n.month}:${payer.id}`}];}));
 }
 export async function sealRecurringMonth(planId:string,subscriptionId:string,month:string){enabled();return db.$transaction(async tx=>{const plan=await lockPlan(tx,planId);if(plan.billingMode!=="monthly")throw new HoaWorkflowError("This plan uses per-visit billing.",409);const bounds=recurringMonthBounds(month,plan.timezone);if(bounds.endInstant>new Date())throw new HoaWorkflowError("The HOA local service month has not ended.",409);const sub=await tx.recurringSubscription.findUnique({where:{id:subscriptionId}});if(!sub||sub.planId!==planId)throw new HoaWorkflowError("Subscription not found.",404);
  const id=`recurring_${hash([planId,subscriptionId,sub.unitId,month])}`;const old=await tx.recurringMonthlyBill.findUnique({where:{id}});if(old)return old;

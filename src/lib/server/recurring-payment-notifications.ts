@@ -12,8 +12,12 @@ export async function notifyRecurringPaymentProblem(id:string){
  const live=stripeMode()==="live",copy=paymentCopy(stripeMode()),origin=live?{}:{emailLinkOrigin:"stripe_test" as const};
  const title=live?"Recurring payment needs attention":"Recurring sandbox payment needs attention";
  const version=attempt?.sequence??0;
+ // The provider agreement (4.5) says we tell the provider when a resident's payment fails. Once per bill, without the reason.
+ const sub=c.status==="failed"?await db.recurringSubscription.findUnique({where:{id:c.subscriptionId},select:{unitId:true}}):null;
+ const [provider,unit]=sub?await Promise.all([db.user.findUnique({where:{id:c.providerUserId},select:{id:true,email:true}}),db.communityUnit.findUnique({where:{id:sub.unitId},select:{label:true,community:{select:{name:true}}}})]):[null,null];
  await enqueueNotifications([
   ...(payer?[{userId:payer.id,email:payer.email,kind:"account" as const,...origin,emailPolicy:"required" as const,title,body:c.status==="requires_action"?`Your bank needs you to verify this ${copy.paymentNoun}. Sign in to continue.`:`Your recurring ${copy.paymentNoun} did not complete. Sign in to review the original amount and choose another ${copy.card}. We try the same card again 3 and 7 days after it first failed. If the bill is still unpaid then, your visits pause until you pay.`,linkPath:`/app/recurring-plans/${encodeURIComponent(c.planId)}`,dedupeKey:`recurring-payment:${id}:${version}:${c.status}:${payer.id}`}]:[]),
+  ...(provider&&unit?[{userId:provider.id,email:provider.email,kind:"account" as const,...origin,emailPolicy:"required" as const,title:"A resident’s payment did not go through",body:`The payment for ${unit.label}, ${unit.community.name} for ${c.localMonth} did not go through. We are trying to collect it. You are paid for completed visits when the resident pays. We will tell you if you should stop visiting.`,linkPath:"/app/provider/dashboard",dedupeKey:`recurring-payment-provider:${id}`}]:[]),
   ...admins.map(a=>({userId:a.id,email:a.email,kind:"account" as const,...origin,emailPolicy:"required" as const,title,body:`A recurring ${copy.paymentNoun} requires follow-up. This notice does not authorize a provider transfer.`,linkPath:"/app/admin",dedupeKey:`recurring-payment:${id}:${version}:${c.status}:${a.id}`}))
  ]);
 }
@@ -46,7 +50,7 @@ export async function notifyPaymentPause(subscriptionId:string,outcome:"paused"|
  const text=(id:string)=>id===sub.payerUserId
   ?outcome==="paused"?["Your visits are paused","A bill for this service is still unpaid, so your visits are paused. Pay the bill to start them again.",`/app/recurring-plans/${encodeURIComponent(plan.id)}`]:["Your visits start again",`Thank you. Your bill is paid and your visits start again${from||" on the next route day"}.`,`/app/recurring-plans/${encodeURIComponent(plan.id)}`]
   :id===plan.providerUserId
-  ?outcome==="paused"?["Do not visit this home for now",`Visits to ${home} are paused. Please do not visit until we tell you they start again. You are paid for every visit you completed.`,"/app/provider/dashboard"]:["Visits to a home start again",`Visits to ${home} start again${from||" on the next route day"}. Please add the home back to your day plan.`,"/app/provider/dashboard"]
+  ?outcome==="paused"?["Do not visit this home for now",`Visits to ${home} are paused. Please do not visit until we tell you they start again. You are paid for completed visits when the resident pays.`,"/app/provider/dashboard"]:["Visits to a home start again",`Visits to ${home} start again${from||" on the next route day"}. Please add the home back to your day plan.`,"/app/provider/dashboard"]
   :["A home's visits are paused",`${home} has a bill unpaid for 7 days, so its visits are paused.`,"/app/admin/failed-payments"];
  await enqueueNotifications([...people,...admins].map(person=>{const [title,body,linkPath]=text(person.id);return{userId:person.id,email:person.email,kind:"account" as const,...origin,emailPolicy:"required" as const,title,body,linkPath,dedupeKey:`payment-${outcome}:${subscriptionId}:${since.getTime()}:${person.id}`};}));
 }
