@@ -31,9 +31,27 @@ describe("recurring billing gates (#56)", () => {
       vi.stubEnv(name, "0"); expect(recurringMoneyEnabled()).toBe(false); vi.stubEnv(name, "1");
     }
   });
-  it("stays off in a fully configured live deployment", () => {
+  it("opens in a fully configured live deployment, and either switch closes it", () => {
     live(); vi.stubEnv("RECURRING_TEST_PAYMENTS", "0"); vi.stubEnv("STRIPE_TEST_PAYMENTS", "0");
-    expect(recurringMoneyEnabled()).toBe(false); expect(recurringCardsEnabled()).toBe(false);
+    expect(recurringMoneyEnabled()).toBe(true); expect(recurringCardsEnabled()).toBe(true);
+    for (const name of ["RECURRING_PLANS", "STRIPE_PAYMENTS_ENABLED"]) {
+      vi.stubEnv(name, "0"); expect(recurringMoneyEnabled()).toBe(false); expect(recurringCardsEnabled()).toBe(false); vi.stubEnv(name, "1");
+    }
+    for (const name of ["STRIPE_SECRET_KEY", "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_CONNECT_WEBHOOK_SECRET"]) {
+      live(); vi.stubEnv(name, ""); expect(recurringMoneyEnabled()).toBe(false); expect(recurringCardsEnabled()).toBe(false);
+    }
+  });
+  it("never moves live money while a sandbox-only program is on", () => {
+    for (const name of ["RECURRING_TEST_PAYMENTS", "HOA_REVENUE_SHARE", "REFERRAL_CREDITS", "STRIPE_TEST_CHECKOUT_TRIAL"]) {
+      live(); vi.stubEnv("RECURRING_TEST_PAYMENTS", "0"); vi.stubEnv(name, "1");
+      expect(recurringMoneyEnabled()).toBe(false); vi.stubEnv(name, "0");
+    }
+  });
+  it("lets a provider set a first service date only once residents can save a card", async () => {
+    const { listServicesToSchedule, setFirstServiceDate } = await import("@/lib/server/rate-card-billing");
+    live(); vi.stubEnv("RECURRING_TEST_PAYMENTS", "0"); vi.stubEnv("STRIPE_PAYMENTS_ENABLED", "0");
+    expect(await listServicesToSchedule("provider")).toEqual([]);
+    await expect(setFirstServiceDate("provider", "agreement", "2027-02-01")).rejects.toMatchObject({ status: 503, message: "Payments are being set up. Please try again later." });
   });
   it("never lets the sandbox switches open live mode", () => {
     vi.stubEnv("STRIPE_MODE", "live");
@@ -56,12 +74,14 @@ describe("recurring wording by mode", () => {
     render(<RecurringPlanPanel initial={plan} />);
     expect(screen.getByText("Sandbox testing: use a Stripe test card.")).toBeTruthy();
   });
-  it("sends no failed-payment notice while recurring payments are off", async () => {
+  it("words a failed-payment notice by mode and sends none while payments are off", async () => {
     const { notifyRecurringPaymentProblem } = await import("@/lib/server/recurring-payment-notifications");
     m.findUnique.mockResolvedValue({ id: "c", planId: "p", payerUserId: "payer", status: "failed" });
     await notifyRecurringPaymentProblem("c");
     expect(m.enqueue.mock.calls[0][0][0]).toMatchObject({ emailLinkOrigin: "stripe_test", title: "Recurring sandbox payment needs attention" });
-    live(); m.enqueue.mockClear(); await notifyRecurringPaymentProblem("c");
+    live(); vi.stubEnv("RECURRING_TEST_PAYMENTS", "0"); m.enqueue.mockClear(); await notifyRecurringPaymentProblem("c");
+    expect(m.enqueue.mock.calls[0][0][0].title).toBe("Recurring payment needs attention");
+    vi.stubEnv("STRIPE_PAYMENTS_ENABLED", "0"); m.enqueue.mockClear(); await notifyRecurringPaymentProblem("c");
     expect(m.enqueue).not.toHaveBeenCalled();
   });
 });

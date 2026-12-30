@@ -15,7 +15,7 @@ Production endpoints are `https://bundleen.com/api/stripe/webhook` (platform) an
 
 Adding credentials does not enable payments on its own. Keep `STRIPE_PAYMENTS_ENABLED=0` until the exact release has passed mode-isolation, migration and webhook acceptance. Enabling it requires a fresh production build, matching client/server mode and credentials, and completed payment provenance review.
 
-Keep `STRIPE_TEST_CHECKOUT_TRIAL`, other `STRIPE_TEST_*` feature switches, `RECURRING_PLANS`, `RECURRING_TEST_PAYMENTS`, `HOA_REVENUE_SHARE`, and `REFERRAL_CREDITS` disabled in live mode. `STRIPE_TEST_APP_URL` is a legacy origin setting, not an enable switch. Set `APP_URL=https://bundleen.com` for live onboarding redirects.
+Keep `STRIPE_TEST_CHECKOUT_TRIAL`, other `STRIPE_TEST_*` feature switches, `RECURRING_TEST_PAYMENTS`, `HOA_REVENUE_SHARE`, and `REFERRAL_CREDITS` disabled in live mode. `RECURRING_PLANS` may be on in live mode; see `ISSUE_56_LIVE_MODE.md`. `STRIPE_TEST_APP_URL` is a legacy origin setting, not an enable switch. Set `APP_URL=https://bundleen.com` for live onboarding redirects.
 
 The old sandbox release verifier is disabled for live configuration. Independent database verification still runs before migrations and after the build; it checks migration checksums, approved schema catalogs, and financial invariants. Never bypass a failing verification to activate payments.
 

@@ -10,9 +10,10 @@ export function verifyStripeMode(env = process.env) {
   if (mode === 'live') {
     if (!['0', '1'].includes(env.STRIPE_PAYMENTS_ENABLED)) throw new Error('Set STRIPE_PAYMENTS_ENABLED explicitly to 0 or 1 for live mode.');
     for (const name of Object.keys(env)) {
-      if ((name.startsWith('STRIPE_TEST_') || ['RECURRING_PLANS', 'RECURRING_TEST_PAYMENTS', 'HOA_REVENUE_SHARE', 'REFERRAL_CREDITS', 'VERIFY_STRIPE_BETA_RELEASE'].includes(name)) && env[name] === '1') throw new Error(`${name} must be disabled in live mode.`);
+      if ((name.startsWith('STRIPE_TEST_') || ['RECURRING_TEST_PAYMENTS', 'HOA_REVENUE_SHARE', 'REFERRAL_CREDITS', 'VERIFY_STRIPE_BETA_RELEASE'].includes(name)) && env[name] === '1') throw new Error(`${name} must be disabled in live mode.`);
     }
-    // A disabled live deployment is a setup screen, never a payment processor.
+    // A disabled live deployment is a setup screen, never a payment processor. RECURRING_PLANS may stay
+    // on here, so setting STRIPE_PAYMENTS_ENABLED=0 is always enough to stop every charge.
     if (env.STRIPE_PAYMENTS_ENABLED === '0') return;
   }
   const active = mode === 'live' || ['STRIPE_TEST_CONNECT', 'STRIPE_TEST_CARD_SETUP', 'STRIPE_TEST_PAYMENTS', 'STRIPE_TEST_TRANSFERS', 'STRIPE_TEST_REFUNDS', 'STRIPE_TEST_WEBHOOK_INTAKE', 'STRIPE_TEST_CHECKOUT_TRIAL', 'RECURRING_TEST_PAYMENTS'].some(name => env[name] === '1');
@@ -30,7 +31,7 @@ export function verifyStripeMode(env = process.env) {
     for (const name of ['STRIPE_WEBHOOK_SECRET', 'STRIPE_CONNECT_WEBHOOK_SECRET']) {
       if (!/^whsec_[A-Za-z0-9]+$/.test(env[name] || '')) throw new Error(`${name} is required for live mode.`);
     }
-    for (const name of ['RECURRING_PLANS', 'RECURRING_TEST_PAYMENTS', 'HOA_REVENUE_SHARE', 'REFERRAL_CREDITS', 'STRIPE_TEST_CHECKOUT_TRIAL', 'VERIFY_STRIPE_BETA_RELEASE']) {
+    for (const name of ['RECURRING_TEST_PAYMENTS', 'HOA_REVENUE_SHARE', 'REFERRAL_CREDITS', 'STRIPE_TEST_CHECKOUT_TRIAL', 'VERIFY_STRIPE_BETA_RELEASE']) {
       if (env[name] === '1') throw new Error(`${name} must be disabled before live activation.`);
     }
   }

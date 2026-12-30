@@ -7,6 +7,7 @@ import "server-only";
  * recurring billing already built for #56 generates visits, seals each month
  * and charges for completed visits. Off unless RECURRING_PLANS is on.
  */
+import { assertStripePaymentsReady, stripePaymentsReady } from "@/lib/server/stripe-payment-readiness";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Prisma, RecurringPlan } from "@/generated/prisma/client";
@@ -33,7 +34,7 @@ function requireEnabled() {
 
 /** Awarded standard services of this provider that still need a first service date. */
 export async function listServicesToSchedule(providerId: string) {
-  if (!rateCardBillingEnabled()) return [];
+  if (!rateCardBillingEnabled() || !stripePaymentsReady()) return [];
   const agreements = await db.serviceAgreement.findMany({
     where: { providerUserId: providerId, status: "active", pricingBasis: "rate_card" },
     select: { id: true, request: { select: { title: true } }, community: { select: { name: true, hoaProfile: { select: { timezone: true } } } }, _count: { select: { templateEnrollments: { where: { status: "active" } } } } },
@@ -52,6 +53,8 @@ export async function listServicesToSchedule(providerId: string) {
  */
 export async function setFirstServiceDate(providerId: string, agreementId: string, date: string) {
   requireEnabled();
+  // The date starts the residents' time to save a card, so it waits until they can.
+  assertStripePaymentsReady();
   if (!parseDateKey(date)) throw new HoaWorkflowError("Choose the first service date.", 400);
   const plan = await db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "ServiceAgreement" WHERE "id"=${agreementId} FOR UPDATE`;
