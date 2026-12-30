@@ -62,7 +62,8 @@ import { confirmEnrollmentBilling, listServicesToSchedule, setFirstServiceDate, 
 import { applyPaymentPause, listFailedPayments, resumeAfterPayment } from "@/lib/server/recurring-payment-pause";
 import { getRecurringRecovery } from "@/lib/server/recurring-payment-recovery";
 import { runRecurringFinancialWorker } from "@/lib/server/recurring-financial-worker";
-import { reportServiceQuality } from "@/lib/server/service-quality";
+import { reportServiceQuality, requestQualityResolution, visitProblems } from "@/lib/server/service-quality";
+import { reconcileQualityResolution, reconcileQualityResolutions, scheduleProviderFix } from "@/lib/server/service-quality-resolution";
 import { chargeRecurringSource, getRecurringPaymentHistory, prepareRecurringCharge } from "@/lib/server/recurring-payments";
 import { endRecurringPlan, generateRecurringMonth, proposeRecurringPlan, requestRecurringStop, runRecurringPlanLifecycle, sealRecurringMonth } from "@/lib/server/recurring-plans";
 import { cancelServiceEnrollment, getServiceEnrollment, joinServiceEnrollment } from "@/lib/server/service-template-enrollment";
@@ -443,12 +444,87 @@ it("pays the provider from day 40 when the resident has not paid, and never twic
   expect(f.transfers()).toHaveLength(1);
 });
 
-it("does not pay ahead while a problem report is open", async () => {
-  const f = await declinedBill((fixture, visitId) => reportServiceQuality(fixture.residents[0], visitId, { reason: "incomplete", description: "Synthetic pool visit was incomplete." }));
-  money.balance = 100_000;
-  await travel(addDaysToDateKey(f.monthEnd, 41));
-  await work();
-  expect(f.transfers()).toHaveLength(0);
+const report = (f: Fixture, visitId: string, complaint = "Dirty pool") => reportServiceQuality(f.residents[0], visitId, { complaint, description: "Synthetic pool visit left leaves on the floor." });
+
+it("holds the bill while a problem is open, and charges only for visits done right or fixed in 48 hours (#132)", async () => {
+  const f = await award(1, "pool_care", POOL, "pool_care");
+  const month = monthKey(2);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
+  await join(f, 0);
+  const sub = await saveCard(f, 0);
+  await travel(addDaysToDateKey(`${month}-05`, -7));
+  await generateRecurringMonth(planId, month);
+  const [fixed, unfixed, late, ...rest] = await visits(sub, month);
+  const claimOf = (visitId: string) => db.serviceQualityClaim.findUniqueOrThrow({ where: { visitId } });
+
+  // Fixed in time: the provider books the return visit and does it the next day.
+  await complete(f, fixed);
+  await expect(report(f, fixed.id, "Broken pump")).rejects.toThrow("Choose what went wrong from the list");
+  const first = await report(f, fixed.id);
+  expect((await visitProblems(f.residents[0], [fixed.id])).get(fixed.id)).toMatchObject({ report: { complaint: "Dirty pool", state: "reported", open: true }, notChargedIfUnfixed: true });
+  const nextDay = addDaysToDateKey(fixed.date, 1);
+  await expect(scheduleProviderFix(f.residents[0], first.id, nextDay)).rejects.toMatchObject({ status: 404 });
+  await expect(scheduleProviderFix(f.provider, first.id, addDaysToDateKey(fixed.date, 3))).rejects.toMatchObject({ status: 409 });
+  const { redoVisitId } = await scheduleProviderFix(f.provider, first.id, nextDay);
+  expect(await scheduleProviderFix(f.provider, first.id, nextDay)).toMatchObject({ redoVisitId });
+  await travel(nextDay);
+  await finish(f, redoVisitId!);
+  await reconcileQualityResolutions();
+  expect((await claimOf(fixed.id)).resolution).toBe("redo_complete");
+
+  // Nobody comes back: still open at 47 hours, not charged after 48.
+  await complete(f, unfixed);
+  const second = await report(f, unfixed.id, "Cloudy water");
+  await travel(addDaysToDateKey(unfixed.date, 1));
+  await reconcileQualityResolutions();
+  expect((await claimOf(unfixed.id)).resolution).toBe("reported");
+  await expect(db.serviceQualityClaim.update({ where: { id: second.id }, data: { resolution: "not_charged", resolvedAt: new Date(), resolutionRequestedAt: new Date(), resolutionRequestedBy: "system" } })).rejects.toThrow("still has time");
+  await travel(addDaysToDateKey(unfixed.date, 3));
+  await reconcileQualityResolutions();
+  expect((await claimOf(unfixed.id)).resolution).toBe("not_charged");
+  await expect(scheduleProviderFix(f.provider, second.id, addDaysToDateKey(unfixed.date, 3))).rejects.toMatchObject({ status: 409 });
+
+  // Booked but never done: the return visit closes and the visit is free.
+  await complete(f, late);
+  const third = await report(f, late.id);
+  const booked = await scheduleProviderFix(f.provider, third.id, addDaysToDateKey(late.date, 1));
+  await travel(addDaysToDateKey(late.date, 3));
+  await reconcileQualityResolutions();
+  expect((await claimOf(late.id)).resolution).toBe("not_charged");
+  expect(await db.serviceVisit.findUniqueOrThrow({ where: { id: booked.redoVisitId! } })).toMatchObject({ status: "cancelled", allocatedVisitCents: 0 });
+
+  // The last visit has an open report, so the month's bill waits. Support then decides it is not covered.
+  for (const visit of rest) await complete(f, visit);
+  const last = rest.at(-1)!;
+  const fourth = await report(f, last.id);
+  if (last.date.slice(0, 7) === month) await travel(`${monthOf(month, 1)}-01`);
+  await expect(sealRecurringMonth(planId, sub, month)).rejects.toThrow("still open");
+  await requestQualityResolution(f.admin, fourth.id, { action: "decline", note: "Leaves fell in after a storm." });
+  const bill = await sealRecurringMonth(planId, sub, month);
+  const paidFor = [fixed, ...rest];
+  expect(bill.amountCents).toBe(paidFor.reduce((sum, visit) => sum + visit.cents!, 0));
+  const lines = await db.recurringBillLine.findMany({ where: { billId: bill.id } });
+  expect(lines.filter((line) => line.amountCents === 0).map((line) => line.visitId).sort()).toEqual([unfixed.id, late.id].sort());
+
+  const notes = await db.notification.findMany({ where: { userId: f.residents[0], dedupeKey: { startsWith: "quality:" } }, select: { title: true } });
+  expect(notes.map((note) => note.title).sort()).toEqual([...Array(4).fill("Visit problem reported"), ...Array(2).fill("The provider is coming back to fix your visit"), ...Array(2).fill("You are not charged for the visit you reported"), "Service quality resolution completed", "We reviewed your visit problem"].sort());
+  expect(await db.outboxEvent.count({ where: { dedupeKey: { in: [first.id, second.id, third.id, fourth.id].map((id) => `email:quality:${id}:provider`) } } })).toBe(4);
+});
+
+it("leaves a visit off the bill when support chooses no charge (#132)", async () => {
+  const f = await award(1, "pool_care", POOL, "pool_care");
+  const month = monthKey(2);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
+  await join(f, 0);
+  const sub = await saveCard(f, 0);
+  await travel(addDaysToDateKey(`${month}-05`, -7));
+  await generateRecurringMonth(planId, month);
+  const [visit] = await visits(sub, month);
+  await complete(f, visit);
+  const { id } = await report(f, visit.id);
+  await requestQualityResolution(f.admin, id, { action: "request_refund", note: "The provider agreed not to return." });
+  expect(await reconcileQualityResolution(id)).toEqual({ resolution: "not_charged", executed: true });
+  expect((await visitProblems(f.residents[0], [visit.id])).get(visit.id)).toMatchObject({ report: { state: "not_charged", open: false } });
 });
 
 it("bills the replacement card from then on, only when the resident agreed", async () => {

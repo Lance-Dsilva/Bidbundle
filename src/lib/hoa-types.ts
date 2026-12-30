@@ -305,8 +305,20 @@ export type VisitSummary = {
   skippedByResident?: boolean;
   /** The provider did not complete it on its service day (#141). */
   missed?: boolean;
+  /** Set on the resident's own completed visits when a problem can be, or was, reported (#132). */
+  problem?: VisitProblem;
   /** Water readings of a completed pool visit (#122). */
   readings?: import("@/lib/pool-readings").PoolReadings;
+};
+
+export type VisitProblem = {
+  report: { /** Null when someone else in the home reported it. */ id: string | null; complaint: string | null; state: string; open: boolean; fixBy: string | null; fixDay: string | null } | null;
+  /** Last moment to report, in the community's time zone. Null once reported. */
+  reportUntil: string | null;
+  notChargedIfUnfixed: boolean;
+  /** Empty when the service has no standard template. */
+  complaints: string[];
+  notCounted: string[];
 };
 
 export type OccurrenceSummary = {

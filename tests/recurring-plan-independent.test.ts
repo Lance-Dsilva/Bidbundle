@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => {
  const table=()=>({findUnique:vi.fn(),findUniqueOrThrow:vi.fn(),findFirst:vi.fn(),findMany:vi.fn(),create:vi.fn(),update:vi.fn(),updateMany:vi.fn()});
- const tx:any={$queryRaw:vi.fn(),recurringPlan:table(),recurringSubscription:table(),user:table(),communityMembership:table(),community:table(),serviceVisit:table(),adminAuditLog:table(),recurringMonthlyBill:table(),recurringBillLine:table()};
+ const tx:any={$queryRaw:vi.fn(),recurringPlan:table(),recurringSubscription:table(),user:table(),communityMembership:table(),community:table(),serviceVisit:table(),adminAuditLog:table(),recurringMonthlyBill:table(),recurringBillLine:table(),serviceQualityClaim:{findMany:vi.fn(async()=>[])}};
  return {tx,db:{$transaction:vi.fn(),recurringSubscription:tx.recurringSubscription},retrieve:vi.fn()};
 });
 vi.mock('server-only',()=>({}));

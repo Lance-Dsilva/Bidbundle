@@ -51,6 +51,11 @@
       "Readings out of range",
       "Missed visit"
     ],
+    "notComplaints": [
+      "Leaves or debris that fell in after the visit, such as after wind or a storm",
+      "Water that turned after heavy use or a party",
+      "Broken pool equipment"
+    ],
     "providerRequirements": [
       "Business license",
       "General liability insurance"
@@ -191,6 +196,11 @@
       "Beds not weeded",
       "Green waste left behind"
     ],
+    "notComplaints": [
+      "Leaves or branches that fell after the visit",
+      "New growth since the visit",
+      "Plants damaged by weather, pests or broken irrigation"
+    ],
     "providerRequirements": [
       "Business license",
       "General liability insurance"
@@ -282,6 +292,11 @@
       "Missed visit",
       "Covered household pests came back and no return visit was made",
       "No treatment notice left"
+    ],
+    "notComplaints": [
+      "Dead or dying insects in the first days after a treatment",
+      "Pests this service does not cover",
+      "Pests that come in through open doors, windows or gaps"
     ],
     "providerRequirements": [
       "California Structural Pest Control Board company registration (Branch 2, General Pest)",

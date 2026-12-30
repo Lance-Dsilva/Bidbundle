@@ -3,12 +3,13 @@ import { QualityEvidence } from "@/components/hoa/QualityEvidence";
 import { requireRole } from "@/lib/server/auth";
 import { QualityResolutionForm } from "@/components/hoa/QualityResolutionForm";
 import { serviceQualityMetrics } from "@/lib/server/service-quality-metrics";
+import { formatZonedDateTime } from "@/lib/server/timezone";
 import { db } from "@/lib/server/db";
 export const dynamic = "force-dynamic";
 export default async function QualityPage() {
   const user = await requireRole(["admin"], "/app/admin/quality");
   const metrics = await serviceQualityMetrics(user.id);
-  const claims = await db.serviceQualityClaim.findMany({ orderBy: { createdAt: "desc" }, take: 100, select: { id: true, reason: true, resolution: true, providerResponse: true, ticketId: true, refundOperationId: true, recurringRefundOperationId: true, redoVisitId: true } });
+  const claims = await db.serviceQualityClaim.findMany({ orderBy: { createdAt: "desc" }, take: 100, select: { id: true, reason: true, complaint: true, fixDueAt: true, resolution: true, providerResponse: true, ticketId: true, refundOperationId: true, recurringRefundOperationId: true, redoVisitId: true } });
   const grant = await db.adminAccessGrant.findUnique({ where: { userId: user.id }, select: { level: true, status: true, isStaffAccount: true } });
   const canExecute = grant?.level === "owner" && grant.status === "active" && !grant.isStaffAccount;
   const [refunds, recurringRefunds] = await Promise.all([
@@ -22,7 +23,8 @@ export default async function QualityPage() {
       const operationId = claim.refundOperationId ?? claim.recurringRefundOperationId;
       const refund = claim.refundOperationId ? refunds.find(row => row.id === claim.refundOperationId) : recurringRefunds.find(row => row.id === claim.recurringRefundOperationId);
       const ambiguousRefund = Boolean(claim.refundOperationId && claim.recurringRefundOperationId);
-      return <section key={claim.id} className="bb-card bb-card-pad space-y-3"><h2 className="bb-card-title">{claim.reason.replaceAll("_", " ")}</h2><p>Status: {claim.resolution.replaceAll("_", " ")}</p>
+      return <section key={claim.id} className="bb-card bb-card-pad space-y-3"><h2 className="bb-card-title">{claim.complaint ?? claim.reason.replaceAll("_", " ")}</h2><p>Status: {claim.resolution.replaceAll("_", " ")}</p>
+    {claim.fixDueAt && ["reported", "redo_pending"].includes(claim.resolution) && <p>Provider has until {formatZonedDateTime(claim.fixDueAt, "America/Los_Angeles")} (Pacific) to fix it.</p>}
     <a className="underline" href={`/app/admin/support/${claim.ticketId}`}>Open support ticket</a>
     {claim.providerResponse && <p>Provider response: {claim.providerResponse}</p>}
     {claim.resolution === "reported" && <QualityResolutionForm claimId={claim.id} />}

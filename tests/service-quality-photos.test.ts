@@ -12,7 +12,9 @@ vi.mock("@/lib/server/db", () => {
 vi.mock("@vercel/blob", () => ({ put: mocks.put, get: mocks.get, del: mocks.del }));
 vi.mock("@/lib/server/visit-photo-storage-auth", () => ({ visitPhotoStorageAuth: mocks.auth }));
 vi.mock("@/lib/server/media", () => ({ normalizeUpload: mocks.normalize }));
-import { listQualityPhotos, readQualityPhoto, storeQualityPhoto } from "@/lib/server/service-quality-photos";
+const reports = vi.hoisted(() => ({ check: vi.fn(), save: vi.fn() }));
+vi.mock("@/lib/server/service-quality", () => ({ reportableVisit: reports.check, reportServiceQuality: reports.save }));
+import { listQualityPhotos, readQualityPhoto, reportWithPhoto, storeQualityPhoto } from "@/lib/server/service-quality-photos";
 const claimId = "00000000-0000-4000-a000-000000000001", photoId = "00000000-0000-4000-a000-000000000002";
 const claim = { id: claimId, requesterUserId: "resident", providerUserId: "provider", resolution: "reported", ticketId: "ticket", visit: { completedAt: new Date(), unitId: "unit", homeownerUserId: null, occurrence: { agreement: { communityId: "community" } } } };
 beforeEach(() => {
@@ -68,5 +70,26 @@ describe("private quality evidence", () => {
     mocks.membership.mockResolvedValue({ status: "active", unitId: "unit" });
     mocks.find.mockResolvedValue({ claimId, storagePath: "provider-documents/secret.pdf" }); mocks.get.mockClear();
     await expect(readQualityPhoto("resident", photoId)).resolves.toBeNull(); expect(mocks.get).not.toHaveBeenCalled();
+  });
+});
+
+describe("a report always has a photo (#132)", () => {
+  const input = { complaint: "Dirty pool", description: "Leaves are still on the floor." };
+  beforeEach(() => { reports.check.mockResolvedValue({ visit: {} }); reports.save.mockImplementation(async (_user, _visit, _input, evidence) => ({ id: evidence.claimId })); });
+  it("refuses a report without one, and uploads nothing when the visit cannot be reported", async () => {
+    await expect(reportWithPhoto("resident", "visit", input, null)).rejects.toMatchObject({ status: 400 });
+    reports.check.mockRejectedValue(Object.assign(new Error("late"), { status: 409 }));
+    await expect(reportWithPhoto("resident", "visit", input, new Blob(["fixture"]))).rejects.toMatchObject({ status: 409 });
+    expect(mocks.put).not.toHaveBeenCalled(); expect(reports.save).not.toHaveBeenCalled();
+  });
+  it("saves both together, and deletes the photo when the report is not saved or already existed", async () => {
+    const saved = await reportWithPhoto("resident", "visit", input, new Blob(["fixture"]));
+    expect(mocks.put.mock.calls[0][0]).toContain(`quality-photos/${saved.id}/`); expect(mocks.del).not.toHaveBeenCalled();
+    reports.save.mockResolvedValueOnce({ id: "earlier" });
+    await expect(reportWithPhoto("resident", "visit", input, new Blob(["fixture"]))).resolves.toEqual({ id: "earlier" });
+    expect(mocks.del).toHaveBeenCalledTimes(1);
+    reports.save.mockRejectedValueOnce(new Error("lost"));
+    await expect(reportWithPhoto("resident", "visit", input, new Blob(["fixture"]))).rejects.toThrow("lost");
+    expect(mocks.del).toHaveBeenCalledTimes(2);
   });
 });

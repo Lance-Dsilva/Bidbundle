@@ -11,6 +11,7 @@ import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
+import { OPEN_PROBLEM_STATES } from "@/lib/validation/service-quality";
 import { requireStripeRefundOwner } from "@/lib/server/stripe-test-refunds";
 import { parseDateKey, zonedDateKey } from "@/lib/server/timezone";
 import { recurringMonthBounds, recurringMonthSchedule, recurringNoticeDate } from "@/lib/server/recurring-calendar";
@@ -185,9 +186,13 @@ export async function sealRecurringMonth(planId:string,subscriptionId:string,mon
  const id=`recurring_${hash([planId,subscriptionId,sub.unitId,month])}`;const old=await tx.recurringMonthlyBill.findUnique({where:{id}});if(old)return old;
  const visits=await tx.serviceVisit.findMany({where:{recurringSubscriptionId:subscriptionId,recurringMonth:month,redoOfVisitId:null},orderBy:{id:"asc"}});
  if(visits.some(v=>!["completed","skipped","cancelled","blocked"].includes(v.status)))throw new HoaWorkflowError("Resolve every service visit before monthly billing.",409);
- const amountCents=visits.reduce((sum,v)=>sum+(v.status==="completed"?v.allocatedVisitCents??0:0),0);if(amountCents>sub.monthlyCapCents)throw new HoaWorkflowError("Monthly charges exceed accepted maximum.",409);
+ const claims=await tx.serviceQualityClaim.findMany({where:{visitId:{in:visits.map(v=>v.id)}},select:{visitId:true,resolution:true}});
+ if(claims.some(c=>OPEN_PROBLEM_STATES.includes(c.resolution)))throw new HoaWorkflowError("A reported problem is still open for this month.",409);
+ // Nobody fixed these in time, so the resident does not pay for them (#132).
+ const free=new Set(claims.filter(c=>c.resolution==="not_charged").map(c=>c.visitId));const cents=(v:typeof visits[number])=>v.status==="completed"&&!free.has(v.id)?v.allocatedVisitCents??0:0;
+ const amountCents=visits.reduce((sum,v)=>sum+cents(v),0);if(amountCents>sub.monthlyCapCents)throw new HoaWorkflowError("Monthly charges exceed accepted maximum.",409);
  const bill=await tx.recurringMonthlyBill.create({data:{id,planId,subscriptionId,unitId:sub.unitId,payerUserId:sub.payerUserId,month,timezone:plan.timezone,currency:plan.currency,amountCents}});
- for(const visit of visits)await tx.recurringBillLine.create({data:{id:`${id}:${visit.id}`,billId:id,visitId:visit.id,allocatedCents:visit.allocatedVisitCents??0,amountCents:visit.status==="completed"?visit.allocatedVisitCents??0:0,statusAtSeal:visit.status,completedAt:visit.completedAt}});
+ for(const visit of visits)await tx.recurringBillLine.create({data:{id:`${id}:${visit.id}`,billId:id,visitId:visit.id,allocatedCents:visit.allocatedVisitCents??0,amountCents:cents(visit),statusAtSeal:visit.status,completedAt:visit.completedAt}});
  return bill;});}
 export async function abandonRecurringEnrollment(payerId:string,subscriptionId:string){enabled();return db.$transaction(async tx=>{const sub=await tx.recurringSubscription.findUnique({where:{id:subscriptionId}});if(!sub||sub.payerUserId!==payerId)throw new HoaWorkflowError("Enrollment not found.",404);await lockPlan(tx,sub.planId);if(sub.status==="cancelled")return subscriptionView(sub);if(sub.status!=="pending")throw new HoaWorkflowError("Active service requires notice.",409);return subscriptionView(await tx.recurringSubscription.update({where:{id:subscriptionId},data:{status:"cancelled",stoppedAt:new Date()}}));});}
 export async function getRecurringPlanView(actor:string,planId:string){enabled();return db.$transaction(async tx=>{const plan=await lockPlan(tx,planId);const user=await tx.user.findUnique({where:{id:actor}});if(!user?.isVerified)throw new HoaWorkflowError("Verified account required.",403);

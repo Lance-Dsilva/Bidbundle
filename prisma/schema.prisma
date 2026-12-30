@@ -3234,6 +3234,10 @@ model ServiceQualityClaim {
   requesterUserId String
   providerUserId String
   reason String
+  /// The service template's own words for the problem (#132). Null for other services.
+  complaint String?
+  /// When the provider's 48 hours to fix the visit end. Null for reports made before #132.
+  fixDueAt DateTime?
   photos ServiceQualityPhoto[]
   resolution String @default("reported")
   resolutionNote String?
