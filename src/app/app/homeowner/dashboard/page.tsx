@@ -217,9 +217,9 @@ export default function HomeownerDashboard() {
               {openRequests.length > 0
                 ? `${openRequests.length} open · group bidding to lower prices`
                 : nbRequestsLoading
-                  ? "Checking nearby neighbourhood groups…"
+                  ? "Checking nearby neighborhood groups…"
                   : neighbourhoodOpportunities.length > 0
-                    ? `${neighbourhoodOpportunities.length} active in your neighbourhood — join a group`
+                    ? `${neighbourhoodOpportunities.length} active in your neighborhood — join a group`
                     : "Track your requests and incoming group bids."}
             </p>
           </div>

@@ -303,7 +303,7 @@ export function VerifyAreaStep({
           <span className="text-[13px] font-medium" style={{ color: locationStatus === "detected" ? "#087b50" : "var(--ink-600)" }}>
             {locationStatus === "detected" ? role === "provider"
               ? "Base location detected — nearby jobs will be prioritised automatically"
-              : "Location detected — neighbourhood matched automatically" :
+              : "Location detected — neighborhood matched automatically" :
              locationStatus === "manual" ? "Choose an address suggestion so its coordinates can be saved" :
              locationStatus === "denied" ? role === "provider"
               ? "Location access denied — search for your business base instead"
@@ -346,14 +346,6 @@ export function VerifyAreaStep({
               <p className="mt-1 pl-7 text-xs text-[var(--sage-600)]">
                 We&apos;ll group you with neighbors inside your 4 mi radius.
               </p>
-            </div>
-
-            <div className="flex items-start gap-3 rounded-xl border bg-[#fafbfc] px-4 py-4" style={{ borderColor: "#e1e5e9" }}>
-              <span className="mt-0.5 flex h-5 w-5 items-center justify-center rounded-full border border-[#536176] text-[12px] font-bold text-[#536176]">i</span>
-              <span>
-                <p className="text-sm font-medium text-[var(--ink-900)]">Residency requirement</p>
-                <p className="mt-0.5 text-xs text-[var(--ink-500)]">Must have lived 6+ months to join group bids</p>
-              </span>
             </div>
           </>
         )}

@@ -63,7 +63,7 @@ export function CentreAddressFields({
         Centre address
       </legend>
       <p className="text-[11px] text-slate-500">
-        The street this neighbourhood is centred on. Bundleen resolves the map location from it.
+        The street this neighborhood is centred on. Bundleen resolves the map location from it.
       </p>
 
       <div className="grid gap-3 md:grid-cols-2">

@@ -39,6 +39,17 @@ const NEXT_STATUSES: Record<string, string[]> = {
   in_progress: ["completed", "skipped", "blocked"],
 };
 
+const homesLabel = (homes: number) => `${homes} home${homes === 1 ? "" : "s"}`;
+
+/** The address when the stop's name doesn't already say it, the time window, and where the visit stands. */
+function visitLine(visit: VisitSummary): string {
+  return [
+    visit.addressLine1 ? (visit.stopLabel.startsWith(visit.addressLine1) ? null : visit.addressLine1) : "Address available on the day",
+    visit.windowStart && visit.windowEnd ? `${visit.windowStart}–${visit.windowEnd}` : null,
+    visit.status === "unscheduled" ? "not published yet" : visit.status.replace("_", " "),
+  ].filter(Boolean).join(" · ");
+}
+
 export default function ProviderSchedulePage() {
   const { workspace, loading, error, refresh } = useProviderMarketplace();
   const [busy, setBusy] = useState(false);
@@ -139,9 +150,7 @@ export default function ProviderSchedulePage() {
                 {agreementsById.get(agreementId)?.requestTitle ?? "Awarded work"}
               </h2>
               <p className="mt-1 text-xs" style={{ color: "var(--ink-400)" }}>
-                {agreementsById.get(agreementId)?.communityName ?? ""} ·{" "}
-                {agreementsById.get(agreementId)?.lockedHomeCount ?? occurrences[0]?.visits.length}{" "}
-                homes
+                {agreementsById.get(agreementId)?.communityName ?? ""} · {homesLabel(agreementsById.get(agreementId)?.lockedHomeCount || (occurrences[0]?.visits.length ?? 0))}
               </p>
               {occurrences.map((occurrence) => (
                 <OccurrenceBlock
@@ -307,11 +316,7 @@ function OccurrenceBlock({
                   {index + 1}. {visit.stopLabel}
                 </p>
                 <p className="text-xs" style={{ color: "var(--ink-400)" }}>
-                  {visit.addressLine1 ?? "Address available on the day"}
-                  {visit.windowStart && visit.windowEnd
-                    ? ` · ${visit.windowStart}–${visit.windowEnd}`
-                    : ""}{" "}
-                  · {visit.status.replace("_", " ")}
+                  {visitLine(visit)}
                 </p>
                 {visit.missed && ["unscheduled", "scheduled", "en_route", "in_progress"].includes(visit.status) ? (
                   <p className="text-xs font-semibold" style={{ color: "#b91c1c" }}>
@@ -365,7 +370,7 @@ function OccurrenceBlock({
                 ))}
               </div>
             </div>
-            {canUploadPhotos && visit.status === "unscheduled" && <p className="mt-3 text-xs text-amber-800">Publish the day plan before uploading visit photos.</p>}
+            {canUploadPhotos && visit.status === "unscheduled" && <p className="mt-3 text-xs text-amber-800">Publish this day first. Residents then see their visit, and you can add photos.</p>}
             <VisitPhotoPanel visitId={visit.id} photos={visit.photos ?? []} requiresAfterPhoto={visit.requiresAfterPhoto} canUpload={canUploadPhotos && ["scheduled", "en_route", "in_progress"].includes(visit.status)} disabled={busy} onUpdated={onPhotosUpdated} onBusyChange={onPhotoBusyChange} />
           </li>
         ))}

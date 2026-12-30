@@ -54,7 +54,10 @@ it.each([
 });
 it("reads totals across all owned payments with a parameterized provider identity", async () => {
   const result = await getProviderTestPaymentTotals("provider-owned");
-  expect(m.totals.mock.calls[0].slice(1)).toEqual(["provider-owned", "test"]);
+  expect(m.totals.mock.calls[0].slice(1)).toEqual(["provider-owned", "test", "provider-owned", "test"]);
+  // Monthly bills are the provider's earnings too (#146).
+  const sql = m.totals.mock.calls[0][0].join("?");
+  expect(sql).toContain('FROM "StripeTestPayment"'); expect(sql).toContain('FROM "RecurringCharge"');
   expect(result).toEqual(Object.fromEntries([...Object.entries(totals).map(([key, value]) => [key, Number(value)]), ["currency", "usd"]]));
 });
 it("fails closed on unsafe integer totals", async () => {

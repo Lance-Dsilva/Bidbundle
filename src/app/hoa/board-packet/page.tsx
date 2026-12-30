@@ -10,9 +10,9 @@ import {
 } from "@/content/marketing/board-packet";
 
 export const metadata: Metadata = {
-  title: "Board packet for the Bundleen pilot",
+  title: "Board packet for HOA boards | Bundleen",
   description:
-    "A board packet for HOA boards and managers: what Bundleen is, the terms of the 90-day pilot, a sample resident announcement and a sample insurance certificate.",
+    "A board packet for HOA boards and managers: what Bundleen is, the main terms of the agreement, a sample resident announcement and a sample insurance certificate.",
 };
 
 function Block({ block }: { block: BoardPacketBlock }) {

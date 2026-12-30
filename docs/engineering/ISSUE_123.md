@@ -2,6 +2,8 @@
 
 Stage: in review as a draft PR from branch `rafayelmirijanyan1997/issue-123-board-packet` (based on `origin/main` 5defdd8). The legal text stays a placeholder until counsel reviews it, so the issue stays open after this PR merges.
 
+> Update (#146): the packet now lives at `/hoa/board-packet`, and `/hoa/pilot` redirects there. The agreement is called the "Bundleen Community Service Agreement" with an initial 90-day term, and the text is final. `tests/public-wording.test.ts` keeps the earlier wording off public pages.
+
 ## What ships
 
 - `/hoa/pilot`: a public, statically rendered page with the board packet. The sections are a one-page overview, the pilot agreement, a sample resident announcement, a sample insurance certificate and the reserve share note.

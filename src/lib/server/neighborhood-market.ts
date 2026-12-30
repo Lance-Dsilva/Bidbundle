@@ -237,7 +237,7 @@ async function recordNeighborhoodResponse(
         userId: notifyUserId,
         email: recipient?.email ?? null,
         kind: "request",
-        title: `A neighbour ${response === "joined" ? "joined" : "declined"} a request`,
+        title: `A neighbor ${response === "joined" ? "joined" : "declined"} a request`,
         body: `${joinedCount} ${joinedCount === 1 ? "home is" : "homes are"} now taking part.`,
         linkPath: "/app/homeowner/neighbourhood",
         // Keyed on the answer so a change of mind is a new event and a repeat

@@ -415,7 +415,7 @@ export default function ProviderProfilePage() {
                   </div>
                   <div style={{ fontSize: 13, color: "var(--ink-500)", marginTop: 4 }}>
                     {[
-                      provider.isLicenseVerified ? "Licensed" : null,
+                      provider.isLicenseVerified ? "Business license checked" : null,
                       provider.isInsuranceVerified ? "Insured" : null,
                       `${profile.communityRadiusMi} mi community radius`,
                     ]
@@ -478,7 +478,7 @@ export default function ProviderProfilePage() {
               </p>
             </div>
 
-            <ProviderCredentialsPanel key={profile.id} onUpdated={reload} />
+            <ProviderCredentialsPanel key={profile.id} onUpdated={reload} claims={{ license: Boolean(provider.licenseNumber), insurance: Boolean(provider.insuranceProvider) }} />
 
             {/* The canonical long-term home for coverage management. The HOA
                 workspace links here rather than duplicating the editor. */}
@@ -581,7 +581,7 @@ export default function ProviderProfilePage() {
               <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 12 }}>
                 {[
                   {
-                    label: "Business license",
+                    label: "Business license or registration",
                     verified: provider.isLicenseVerified,
                     detail: provider.isLicenseVerified
                       ? `Verified${provider.licenseNumber ? ` · ${provider.licenseNumber}` : ""}`
@@ -654,7 +654,7 @@ export default function ProviderProfilePage() {
         </div>
       </div>
 
-      <StripeTestPayoutSetup />
+      <div id="payout-setup" className="scroll-mt-6"><StripeTestPayoutSetup /></div>
       {editing && profile && provider ? (
         <ProviderBusinessDetailsDialog
           profile={profile}

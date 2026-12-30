@@ -151,7 +151,7 @@ export async function homeownerTargets(
     const user = byId.get(userId);
     const address = user?.address?.trim() ?? "";
     if (!hasRouteableHomeAddress(user)) {
-      missing.push({ userId, displayName: user?.fullName ?? "A neighbour" });
+      missing.push({ userId, displayName: user?.fullName ?? "A neighbor" });
       continue;
     }
     const parts = splitProfileAddress(address);

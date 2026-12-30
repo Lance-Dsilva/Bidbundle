@@ -55,7 +55,7 @@ export function Footer() {
               </span>
             </div>
             <p className="mt-4 max-w-[200px] text-[13px] leading-relaxed text-white/38">
-              Community-powered home services. Your neighbourhood. Your power. Your price.
+              Community-powered home services. Your neighborhood. Your power. Your price.
             </p>
 
             {/* Badges */}

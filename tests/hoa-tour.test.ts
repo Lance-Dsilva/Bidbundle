@@ -104,10 +104,9 @@ describe("HOA tour (/test)", () => {
     expect(button.getAttribute("aria-pressed")).toBe("false");
   });
 
-  it("shows join any time, cancel any time and the 72-hour report, labelled as the planned pilot", () => {
+  it("shows join any time, cancel any time and the 72-hour report", () => {
     const { byId, text } = openTour();
     const terms = text("terms");
-    expect(terms).toMatch(/planned (for the first )?pilot/i);
     expect(terms).toMatch(/join any time/i);
     expect(terms).toMatch(/cancel any time/i);
     expect(terms).toMatch(/72 hours/);

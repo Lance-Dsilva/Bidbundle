@@ -229,7 +229,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
               </p>
             ) : null}
             {current.homeCount < MIN_GROUP_HOMES ? (
-              <p className="text-xs text-[var(--muted)]">Service starts now at the {current.tierLabel} price.</p>
+              <p className="text-xs text-[var(--muted)]">Smaller groups pay the {current.tierLabel} price too, so you don’t have to wait for more homes.</p>
             ) : null}
             <p className="mt-2 text-xs font-semibold text-[var(--ink-900)]">Your price at each group size</p>
             <ol role="list" aria-label="Your price at each group size" className="text-xs text-[var(--muted)]">

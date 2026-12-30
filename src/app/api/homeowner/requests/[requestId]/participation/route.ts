@@ -43,6 +43,6 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     );
     return NextResponse.json(result);
   } catch (error) {
-    return hoaErrorResponse("neighbourhood participation", error);
+    return hoaErrorResponse("neighborhood participation", error);
   }
 }

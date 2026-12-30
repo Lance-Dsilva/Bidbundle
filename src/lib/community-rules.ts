@@ -142,7 +142,7 @@ export function assertCanAssignStaffRole(input: {
     throw new CommunityRuleError(
       "not_a_homeowner",
       role === "neighborhood_manager"
-        ? "Only homeowner accounts can manage a neighbourhood."
+        ? "Only homeowner accounts can manage a neighborhood."
         : "HOA roles require a separate HOA staff account.",
     );
   }

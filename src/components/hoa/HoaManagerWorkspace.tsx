@@ -136,6 +136,15 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
   const [useTemplate, setUseTemplate] = useState(false);
   const templateForCategory = serviceTemplates.find((template) => template.category === requestCategory) ?? null;
   const templateChosen = useTemplate && requestKind === "optional_group" && templateForCategory !== null;
+  // Where Bundleen has a standard service, start there: residents choose whether to join (#146).
+  // The manager can still switch to another request type.
+  const chooseCategory = (category: string) => {
+    const standard = serviceTemplates.some((template) => template.category === category);
+    setRequestCategory(category);
+    setUseTemplate(standard);
+    if (standard) setRequestKind("optional_group");
+    if (standard || category !== "pool_care") setPoolEnabled(false);
+  };
   const requestPending = useRef(false);
 
   const residentInvitations = community.invitations.filter((item) => item.role === "homeowner");
@@ -346,8 +355,8 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
             HOA manager dashboard
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-[#64748b]">
-            Maintain the home roster, invite residents to specific units, run procurements, award
-            one bid, and track the provider&apos;s schedule through completion.
+            Keep the home list up to date, invite residents, open services for your community, and
+            follow the visits. Residents choose whether to join each service.
           </p>
         </div>
         <a href="/app/board" className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-2.5 text-sm font-semibold text-teal-900">Board review & approvals</a>
@@ -496,7 +505,7 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
             <Field name="title" label="Request title" placeholder="Biweekly gardening" />
             <label>
               <span className="mb-1 block text-xs font-semibold text-[#334e68]">Service category</span>
-              <select className={inputClass} name="category" value={requestCategory} onChange={(event) => { setRequestCategory(event.target.value); setUseTemplate(false); if (event.target.value !== "pool_care") setPoolEnabled(false); }} required>
+              <select className={inputClass} name="category" value={requestCategory} onChange={(event) => { chooseCategory(event.target.value); }} required>
                 <option value="" disabled>Choose a service category</option>
                 {SERVICE_CATEGORIES.map((category) => (
                   <option key={category} value={category}>{CATEGORY_LABELS[category]}</option>
@@ -835,7 +844,7 @@ function RequestCard({
             Close bidding
           </StatusButton>
         ) : null}
-        {["awarded", "scheduled", "in_progress"].includes(request.status) ? (
+        {["awarded", "scheduled", "in_progress"].includes(request.status) && !request.serviceTemplate ? (
           <StatusButton disabled={busy} onClick={() => void onTransition(request.id, "complete", "Request completed.")}>
             Mark completed
           </StatusButton>
@@ -956,7 +965,7 @@ function OccurrenceList({
                     {visit.windowStart ? ` · ${visit.windowStart}–${visit.windowEnd ?? ""}` : ""}
                   </span>
                   <Badge tone={visit.status === "completed" ? "green" : ["skipped", "blocked"].includes(visit.status) ? "amber" : "gray"}>
-                    {visit.status.replace("_", " ")}
+                    {visit.status === "unscheduled" ? "planned" : visit.status.replace("_", " ")}
                   </Badge>
                 </li>
               ))}

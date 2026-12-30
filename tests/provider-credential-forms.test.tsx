@@ -91,6 +91,13 @@ describe("HOA provider insurance policy form", () => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("provider document upload form", () => {
+  it("explains what to save first instead of failing an upload", async () => {
+    render(<ProviderCredentialsPanel onUpdated={vi.fn()} claims={{ license: false, insurance: true }} />);
+    expect(await screen.findByText(/First add the license number under Edit business details/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Upload license document")).toBeDisabled();
+    expect(screen.getByLabelText("Upload insurance document")).toBeEnabled();
+  });
+
   it("enforces the 4 MiB hosted-request limit before any upload", async () => {
     render(<ProviderCredentialsPanel onUpdated={vi.fn()} />);
     const input = screen.getByLabelText("Upload license document");
@@ -121,7 +128,7 @@ describe("provider document upload form", () => {
     expect(sent.get("kind")).toBe("license"); expect(sent.get("file")).toBeInstanceOf(File);
     expect(input).toBeDisabled();
     await act(async () => { finish(Response.json({}, { status: 201 })); });
-    expect(await screen.findByRole("status")).toHaveTextContent("License document uploaded for review");
+    expect(await screen.findByRole("status")).toHaveTextContent("Business license or registration document uploaded for review");
     expect(onUpdated).toHaveBeenCalledOnce();
     expect(fetchMock.mock.calls.filter(([, options]) => !options?.method)).toHaveLength(2);
   });

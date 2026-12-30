@@ -123,7 +123,7 @@ describe("provider selected location safety", () => {
   it("permits an unchanged legacy address when editing credentials without geocoding", async () => {
     const fetcher = vi.fn(); vi.stubGlobal("fetch", fetcher);
     const { onSave } = renderEditor();
-    fireEvent.change(screen.getByLabelText("Licence number"), { target: { value: "LIC-2" } });
+    fireEvent.change(screen.getByLabelText("Business license or registration number"), { target: { value: "LIC-2" } });
     fireEvent.click(screen.getByRole("button", { name: "Save business details" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(fetcher).not.toHaveBeenCalled();
@@ -196,13 +196,13 @@ describe("provider address recovery and pending save", () => {
     vi.stubGlobal("fetch", fetcher);
     renderEditor();
     fireEvent.change(screen.getByLabelText("Company name"), { target: { value: "Preserved draft" } });
-    fireEvent.change(screen.getByLabelText("Licence number"), { target: { value: "LIC-DRAFT" } });
+    fireEvent.change(screen.getByLabelText("Business license or registration number"), { target: { value: "LIC-DRAFT" } });
     fireEvent.change(screen.getByLabelText("Business address"), { target: { value: "123 Sunset" } });
     await screen.findByText(/couldn.t search for that address/i);
     fireEvent.click(screen.getByRole("button", { name: /retry address search/i }));
     expect(await screen.findByRole("option", { name: LA.formatted })).toBeInTheDocument();
     expect(screen.getByLabelText("Company name")).toHaveValue("Preserved draft");
-    expect(screen.getByLabelText("Licence number")).toHaveValue("LIC-DRAFT");
+    expect(screen.getByLabelText("Business license or registration number")).toHaveValue("LIC-DRAFT");
   });
   it("times out and aborts a stalled lookup with a recoverable local message", async () => {
     vi.useFakeTimers();

@@ -1,6 +1,7 @@
 import { AnonymousObservation } from "@/components/analytics/AnonymousObservation";
 import { sharedPreviewMetadata } from "@/lib/shared-preview-metadata";
 import { ServiceGuarantee } from "@/components/sharing/ServiceGuarantee";
+import { AddressRequestForm } from "@/components/marketing/AddressRequestForm";
 import { StartSharedEnrollment } from "@/components/sharing/StartSharedEnrollment";
 import { PricedServiceCard } from "@/components/marketing/PricedServiceCard";
 import type { Metadata } from "next";
@@ -31,6 +32,7 @@ export default async function RequestSharePage({ params, searchParams }: Props) 
       // A full page load: this address remembers whose link it was, then opens the resident's services.
       ? <a href={`/api/neighbor-invite/${referralCode}`} className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-teal-700 px-5 font-semibold text-white">Sign in to join</a>
       : <Link href="/app/homeowner/community" className="mt-4 inline-flex min-h-11 items-center rounded-lg bg-teal-700 px-5 font-semibold text-white">Sign in to join</Link>)}<Link href="/app/homeowner/community" className="mt-4 block text-sm font-semibold text-teal-700 underline">Already joined? View your community services</Link></section>
+    {request.enrollmentAvailability === "join_in_account" && <section className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-6" aria-labelledby="ask-to-join"><h2 id="ask-to-join" className="text-lg font-semibold">New to Bundleen?</h2><p className="mb-4 mt-2">Tell us your address and email. Bundleen checks that your home is in this community, then emails you an invitation to create your account and join. We use these details only for your invitation and your home’s services.</p><AddressRequestForm communityToken={communitySlug} /></section>}
     <AnonymousObservation context={{kind:"request",communityToken:communitySlug,requestToken}} />
     <ServiceGuarantee />
     <p className="mt-6 text-sm text-slate-600">This page shows totals only. It does not list residents, home addresses or private service instructions.</p>

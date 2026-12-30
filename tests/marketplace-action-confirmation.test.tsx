@@ -191,8 +191,8 @@ it.each([true, false])("lets a request owner compare without granting manager aw
   render(<NeighbourhoodWorkspace />);
   expect(await screen.findByText("Euro Clean")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Award this provider" })).not.toBeInTheDocument();
-  if (named) expect(screen.getByText(/Taylor, your neighbourhood manager, chooses the provider/)).toBeVisible();
-  else expect(screen.getByText(/No neighbourhood manager is assigned yet\. Bundleen must assign a manager before a provider can be chosen/)).toBeVisible();
+  if (named) expect(screen.getByText(/Taylor, your neighborhood manager, chooses the provider/)).toBeVisible();
+  else expect(screen.getByText(/No neighborhood manager is assigned yet\. Bundleen must assign a manager before a provider can be chosen/)).toBeVisible();
   expect(state.mutation).not.toHaveBeenCalled();
 });
 

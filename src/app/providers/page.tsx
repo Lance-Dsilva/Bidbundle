@@ -29,7 +29,7 @@ export default function ProvidersPage() {
           "Show communities the services you offer and where you work. Bundleen reviews license and insurance details where applicable; each community’s requirements still apply.",
           "Compete on a clearly described group request. Bundleen compares the bids and presents a provider to residents, and each resident decides whether to join.",
         ],
-        plannedTerms: "Pilot terms are planned with no lead fees and nothing taken out of your price: residents pay Bundleen’s fee on top, so the fee is never deducted from your quoted price. Final payment and cancellation terms will be shared before you accept paid pilot jobs.",
+        plannedTerms: "There are no lead fees, and nothing is taken out of your price: residents pay Bundleen’s fee on top, so the fee is never deducted from your quoted price. Final payment and cancellation terms will be shared before you accept paid jobs.",
       }}
       steps={[
         { title: "Create your profile.", body: "Apply as a provider and tell communities about your business and services." },

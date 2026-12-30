@@ -80,7 +80,7 @@ describe("recurring wording by mode", () => {
     m.findUnique.mockResolvedValue({ id: "c", planId: "p", payerUserId: "payer", providerUserId: "pro", localMonth: "2027-03", status: "failed" });
     await notifyRecurringPaymentProblem("c");
     // The provider hears which home, and that it is paid when the resident pays (provider agreement 4.5).
-    expect(m.enqueue.mock.calls[0][0].find((row: { dedupeKey: string }) => row.dedupeKey === "recurring-payment-provider:c").body).toContain("Unit 4, Oak HOA for 2027-03 did not go through");
+    expect(m.enqueue.mock.calls[0][0].find((row: { dedupeKey: string }) => row.dedupeKey === "recurring-payment-provider:c").body).toContain("Unit 4, Oak HOA for March 2027 did not go through");
     expect(m.enqueue.mock.calls[0][0][0]).toMatchObject({ emailLinkOrigin: "stripe_test", title: "Recurring sandbox payment needs attention" });
     live(); vi.stubEnv("RECURRING_TEST_PAYMENTS", "0"); m.enqueue.mockClear(); await notifyRecurringPaymentProblem("c");
     expect(m.enqueue.mock.calls[0][0][0].title).toBe("Recurring payment needs attention");

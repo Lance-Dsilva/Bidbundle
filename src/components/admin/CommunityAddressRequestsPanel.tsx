@@ -8,7 +8,8 @@ import { MAX_BOUNDARY_BYTES, parseBoundary, type CommunityAddressOverview } from
 
 /**
  * Boundary import and the "request to be added" queue (#143). Approving a
- * request adds the home to this community's address list.
+ * request adds the home to this community's address list and, when an HOA
+ * resident left an email, sends their invitation.
  */
 export function CommunityAddressRequestsPanel({ communityId }: { communityId: string }) {
   const [overview, setOverview] = useState<CommunityAddressOverview | null>(null);
@@ -99,7 +100,7 @@ export function CommunityAddressRequestsPanel({ communityId }: { communityId: st
 
       <div className="space-y-2">
         <h3 className="text-[13px] font-bold text-slate-900">Requests to be added ({pending.length} waiting)</h3>
-        {overview && pending.length === 0 ? <AdminEmptyState title="No requests waiting" body="Homes inside the boundary that are missing from the list will appear here." /> : null}
+        {overview && pending.length === 0 ? <AdminEmptyState title="No requests waiting" body="Residents who ask to join from the community’s sign-up page, and homes missing from the list, appear here." /> : null}
         <ul className="space-y-2">
           {pending.map((request) => (
             <li key={request.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-3 py-2">
@@ -108,8 +109,8 @@ export function CommunityAddressRequestsPanel({ communityId }: { communityId: st
                 <p className="text-slate-500">Asked {formatDate(request.createdAt)}{request.email ? ` · ${request.email}` : ""}</p>
               </div>
               <div className="flex gap-2">
-                <button type="button" className="h-8 rounded-lg bg-emerald-700 px-3 text-[12px] font-semibold text-white disabled:opacity-50" disabled={busy !== null} onClick={() => void run(request.id, async () => { await apiFetch(`${base}/address-requests/${request.id}`, { method: "POST", body: JSON.stringify({ decision: "approve" }) }); return "Added to the address list."; })}>
-                  Approve
+                <button type="button" className="h-8 rounded-lg bg-emerald-700 px-3 text-[12px] font-semibold text-white disabled:opacity-50" disabled={busy !== null} onClick={() => void run(request.id, async () => { const { invitedEmail } = await apiFetch<{ invitedEmail: string | null }>(`${base}/address-requests/${request.id}`, { method: "POST", body: JSON.stringify({ decision: "approve" }) }); return invitedEmail ? `Approved. An invitation was emailed to ${invitedEmail}.` : "Added to the address list."; })}>
+                  {request.email ? "Approve and invite" : "Approve"}
                 </button>
                 <button type="button" className="h-8 rounded-lg border border-slate-300 px-3 text-[12px] font-semibold disabled:opacity-50" disabled={busy !== null} onClick={() => void run(request.id, async () => { await apiFetch(`${base}/address-requests/${request.id}`, { method: "POST", body: JSON.stringify({ decision: "decline" }) }); return "Request declined."; })}>
                   Decline

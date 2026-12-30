@@ -161,7 +161,7 @@ describe("provider proof completion gate", () => {
     state.workspace = provider([visit({ status: "scheduled", requiresAfterPhoto: false })]); const { rerender } = render(<ProviderSchedulePage />);
     expect(screen.getByRole("button", { name: "completed" })).toBeEnabled();
     state.workspace = provider([visit({ status: "unscheduled", requiresAfterPhoto: true })]); rerender(<ProviderSchedulePage />);
-    expect(screen.queryByRole("button", { name: /Upload after photo/ })).not.toBeInTheDocument(); expect(screen.getByText("Publish the day plan before uploading visit photos.")).toBeInTheDocument(); expect(state.api).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Upload after photo/ })).not.toBeInTheDocument(); expect(screen.getByText("Publish this day first. Residents then see their visit, and you can add photos.")).toBeInTheDocument(); expect(state.api).not.toHaveBeenCalled();
   });
 });
 

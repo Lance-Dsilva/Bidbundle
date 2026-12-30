@@ -40,7 +40,7 @@ const card: CSSProperties = {
 
 const STATUS_LABELS: Record<string, string> = {
   draft: "Draft",
-  collecting_interest: "Collecting neighbours",
+  collecting_interest: "Collecting neighbors",
   open_for_bids: "Open for bids",
   bidding_closed: "Comparing bids",
   awarded: "Provider selected",
@@ -101,7 +101,7 @@ export function NeighbourhoodWorkspace() {
   if (loading) {
     return (
       <p className="text-sm" style={{ color: "var(--ink-400)" }}>
-        Loading your neighbourhood…
+        Loading your neighborhood…
       </p>
     );
   }
@@ -110,10 +110,10 @@ export function NeighbourhoodWorkspace() {
     return (
       <div className="p-5" style={card}>
         <h2 className="text-base font-semibold" style={{ color: "var(--ink-900)" }}>
-          You are not in a neighbourhood yet
+          You are not in a neighborhood yet
         </h2>
         <p className="mt-2 text-sm" style={{ color: "var(--ink-700)" }}>
-          Bundleen places you automatically once your home address is on file and a neighbourhood
+          Bundleen places you automatically once your home address is on file and a neighborhood
           covers it. Add or check your address to get started.
         </p>
         <a className="mt-3 inline-block" href="/app/homeowner/profile">
@@ -132,10 +132,10 @@ export function NeighbourhoodWorkspace() {
         <p className="mt-1 text-sm" style={{ color: "var(--ink-700)" }}>
           {hub.activeNeighbourCount} {hub.activeNeighbourCount === 1 ? "home" : "homes"} ·{" "}
           {hub.isManager
-            ? "You are this neighbourhood's manager."
+            ? "You are this neighborhood's manager."
             : hub.managerName
               ? `Managed by ${hub.managerName}.`
-              : "No neighbourhood manager assigned yet."}
+              : "No neighborhood manager assigned yet."}
         </p>
         {!hub.addressReady ? (
           <p className="mt-2 text-sm" style={{ color: "#b45309" }} role="status">
@@ -176,7 +176,7 @@ export function NeighbourhoodWorkspace() {
       {hub.requests.length === 0 ? (
         <div className="p-5" style={card}>
           <p className="text-sm" style={{ color: "var(--ink-700)" }}>
-            No requests in your neighbourhood yet. Open one and your neighbours can join it.
+            No requests in your neighborhood yet. Open one and your neighbors can join it.
           </p>
           <a className="mt-3 inline-block" href="/app/homeowner/request">
             <Button variant="warm">Open a request</Button>
@@ -396,7 +396,7 @@ function RequestCard({
       {request.permissions.canManage ? (
         <div className="mt-4 rounded-xl p-3" style={{ background: "var(--cream-100)" }}>
           <p className="text-[11px] font-bold uppercase tracking-wide" style={{ color: "var(--ink-400)" }}>
-            Neighbourhood manager
+            Neighborhood manager
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             {request.status === "collecting_interest" ? (
@@ -482,8 +482,8 @@ function RequestCard({
       {request.isOwner && !request.permissions.canManage && ["collecting_interest", "open_for_bids", "bidding_closed"].includes(request.status) ? (
         <p className="mt-4 text-sm leading-6" style={{ color: "var(--ink-700)" }}>
           {managerName
-            ? `${managerName}, your neighbourhood manager, chooses the provider. You can compare the quotes, but only the manager can award the work.`
-            : "No neighbourhood manager is assigned yet. Bundleen must assign a manager before a provider can be chosen. You can still compare any available quotes."}
+            ? `${managerName}, your neighborhood manager, chooses the provider. You can compare the quotes, but only the manager can award the work.`
+            : "No neighborhood manager is assigned yet. Bundleen must assign a manager before a provider can be chosen. You can still compare any available quotes."}
         </p>
       ) : null}
 
@@ -557,7 +557,7 @@ function RequestCard({
             <p>{confirmation.status === "open_for_bids" ? "Awarding now ends bidding immediately. No more quotes can be submitted." : "Bidding is already closed."} This choice cannot be undone here.</p>
             <p>This accepts this quote, rejects other submitted quotes, and creates the agreement and service visits. The provider, affected residents and other bidders may be notified according to their preferences.</p>
           </> : confirmation.action === "complete" ? <p>Mark “{confirmation.title}” and its agreement complete? All service cycles must already be closed. You may receive a prompt to review the provider.</p>
-            : confirmation.action === "owner_cancel" ? <p>Cancel “{confirmation.title}” for {confirmation.joinedCount} {confirmation.joinedCount === 1 ? "joined home" : "joined homes"}? This ends sign-ups and cannot be undone. Affected residents and the neighbourhood manager may be notified according to their preferences.</p>
+            : confirmation.action === "owner_cancel" ? <p>Cancel “{confirmation.title}” for {confirmation.joinedCount} {confirmation.joinedCount === 1 ? "joined home" : "joined homes"}? This ends sign-ups and cannot be undone. Affected residents and the neighborhood manager may be notified according to their preferences.</p>
             : <p>Cancel “{confirmation.title}”? This ends the request and bidding, and expires submitted quotes. Affected residents and quoting providers may be notified according to their preferences.</p>}
         />
       ) : null}
@@ -656,7 +656,7 @@ function OwnerRequestEditor({ request, valid, busy, error, onDiscard, onSave }: 
   return (
     <form aria-labelledby={`${id}-heading`} className="mt-4 space-y-3 rounded-xl border p-4" style={{ borderColor: "var(--border-warm)" }} onSubmit={(event) => void submit(event)} noValidate>
       <h3 id={`${id}-heading`} className="font-semibold" style={{ color: "var(--ink-900)" }}>Edit your request</h3>
-      <p className="text-xs" style={{ color: "var(--ink-700)" }}>Changes apply to the request your neighbours have joined. You can edit only before bidding starts.</p>
+      <p className="text-xs" style={{ color: "var(--ink-700)" }}>Changes apply to the request your neighbors have joined. You can edit only before bidding starts.</p>
       {!editable ? <p role="alert" className="text-sm" style={{ color: "#92400e" }}>This request has changed or is no longer editable. Discard these edits and review the latest details.</p> : null}
       <fieldset disabled={busy || !editable} className="space-y-3">
         <label className="block space-y-1 text-sm">

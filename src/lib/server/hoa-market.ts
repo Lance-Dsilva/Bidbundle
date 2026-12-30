@@ -1878,7 +1878,7 @@ async function submitBidCore(providerUserId: string, requestId: string, input: B
     throw new HoaWorkflowError(
       request.community.type === "hoa"
         ? "This HOA is outside your service area."
-        : "This neighbourhood is outside your service area.",
+        : "This neighborhood is outside your service area.",
       403,
     );
   }
@@ -2159,7 +2159,7 @@ export class MissingParticipantAddressError extends HoaWorkflowError {
 
   constructor(missing: Array<{ userId: string; displayName: string }>) {
     super(
-      `${missing.length} participating ${missing.length === 1 ? "home has" : "homes have"} no verified address yet, so the provider could not be routed to ${missing.length === 1 ? "it" : "them"}. Ask ${missing.length === 1 ? "that neighbour" : "those neighbours"} to complete their profile address, then award again.`,
+      `${missing.length} participating ${missing.length === 1 ? "home has" : "homes have"} no verified address yet, so the provider could not be routed to ${missing.length === 1 ? "it" : "them"}. Ask ${missing.length === 1 ? "that neighbor" : "those neighbors"} to complete their profile address, then award again.`,
       409,
     );
     this.name = "MissingParticipantAddressError";

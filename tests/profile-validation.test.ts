@@ -185,7 +185,7 @@ describe("providerProfileUpdateSchema", () => {
     });
     expect(parsed.success).toBe(false);
     if (parsed.success) return;
-    expect(fieldErrors(parsed.error).licenseState).toMatch(/licence number/i);
+    expect(fieldErrors(parsed.error).licenseState).toMatch(/license number/i);
   });
 
   it("rejects a policy number with no insurer to attach it to", () => {

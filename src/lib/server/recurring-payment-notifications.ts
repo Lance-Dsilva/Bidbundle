@@ -4,6 +4,7 @@ import { recurringMoneyEnabled } from "@/lib/server/recurring-mode";
 import { paymentCopy } from "@/lib/payment-mode-copy";
 import { db } from "@/lib/server/db";
 import { enqueueNotifications } from "@/lib/server/notifications";
+const monthName=(month:string)=>new Intl.DateTimeFormat("en-US",{month:"long",year:"numeric",timeZone:"UTC"}).format(new Date(`${month}-01T00:00:00Z`));
 export async function notifyRecurringPaymentProblem(id:string){
  if(!recurringMoneyEnabled())return;
  const c=await db.recurringCharge.findUnique({where:{id}});
@@ -17,7 +18,7 @@ export async function notifyRecurringPaymentProblem(id:string){
  const [provider,unit]=sub?await Promise.all([db.user.findUnique({where:{id:c.providerUserId},select:{id:true,email:true}}),db.communityUnit.findUnique({where:{id:sub.unitId},select:{label:true,community:{select:{name:true}}}})]):[null,null];
  await enqueueNotifications([
   ...(payer?[{userId:payer.id,email:payer.email,kind:"account" as const,...origin,emailPolicy:"required" as const,title,body:c.status==="requires_action"?`Your bank needs you to verify this ${copy.paymentNoun}. Sign in to continue.`:`Your recurring ${copy.paymentNoun} did not complete. Sign in to review the original amount and choose another ${copy.card}. We try the same card again 3 and 7 days after it first failed. If the bill is still unpaid then, your visits pause until you pay.`,linkPath:`/app/recurring-plans/${encodeURIComponent(c.planId)}`,dedupeKey:`recurring-payment:${id}:${version}:${c.status}:${payer.id}`}]:[]),
-  ...(provider&&unit?[{userId:provider.id,email:provider.email,kind:"account" as const,...origin,emailPolicy:"required" as const,title:"A resident’s payment did not go through",body:`The payment for ${unit.label}, ${unit.community.name} for ${c.localMonth} did not go through. We are trying to collect it. You are paid for completed visits when the resident pays. We will tell you if you should stop visiting.`,linkPath:"/app/provider/dashboard",dedupeKey:`recurring-payment-provider:${id}`}]:[]),
+  ...(provider&&unit?[{userId:provider.id,email:provider.email,kind:"account" as const,...origin,emailPolicy:"required" as const,title:"A resident’s payment did not go through",body:`The payment for ${unit.label}, ${unit.community.name} for ${monthName(c.localMonth)} did not go through. We are trying to collect it. You are paid for completed visits when the resident pays. We will tell you if you should stop visiting.`,linkPath:"/app/provider/dashboard",dedupeKey:`recurring-payment-provider:${id}`}]:[]),
   ...admins.map(a=>({userId:a.id,email:a.email,kind:"account" as const,...origin,emailPolicy:"required" as const,title,body:`A recurring ${copy.paymentNoun} requires follow-up. This notice does not authorize a provider transfer.`,linkPath:"/app/admin",dedupeKey:`recurring-payment:${id}:${version}:${c.status}:${a.id}`}))
  ]);
 }
@@ -30,8 +31,8 @@ export async function notifyProviderAdvance(id:string,outcome:"paid"|"needs_fund
  const origin=stripeMode()==="live"?{}:{emailLinkOrigin:"stripe_test" as const};
  const usd=(cents:number)=>new Intl.NumberFormat("en-US",{style:"currency",currency:c.currency}).format(cents/100);
  const [title,body]=outcome==="paid"
-  ?["Bundleen paid a provider for an unpaid bill",`Bundleen sent ${usd(c.transferAmountCents??0)} to the provider for ${c.localMonth}. The resident still owes ${usd(c.amountCents)}.`]
-  :["Add funds to pay a provider",`A resident has not paid for ${c.localMonth}, so Bundleen owes the provider up to ${usd(c.providerAmountCents)}. The Stripe balance is too low. The payment is tried again every day.`];
+  ?["Bundleen paid a provider for an unpaid bill",`Bundleen sent ${usd(c.transferAmountCents??0)} to the provider for ${monthName(c.localMonth)}. The resident still owes ${usd(c.amountCents)}.`]
+  :["Add funds to pay a provider",`A resident has not paid for ${monthName(c.localMonth)}, so Bundleen owes the provider up to ${usd(c.providerAmountCents)}. The Stripe balance is too low. The payment is tried again every day.`];
  await enqueueNotifications(admins.map(a=>({userId:a.id,email:a.email,kind:"account" as const,...origin,emailPolicy:"required" as const,title,body,linkPath:"/app/admin",dedupeKey:`provider-advance:${id}:${outcome}:${a.id}`})));
  return true;
 }

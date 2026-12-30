@@ -138,6 +138,14 @@ export const addressRequestSchema = z.object({
 
 export type AddressRequestInput = z.infer<typeof addressRequestSchema>;
 
+/** The same form on a community's own sign-up page: the invitation goes to this email, so it is required (#146). */
+export const joinRequestSchema = addressRequestSchema.extend({
+  email: z.string().trim().toLowerCase().pipe(z.string().min(1, "Enter your email.").max(254).email("Enter a valid email address.")),
+  communityToken: z.string().regex(/^[A-Za-z0-9_-]{32}$/),
+}).strict();
+
+export type JoinRequestInput = z.infer<typeof joinRequestSchema>;
+
 /** `on_file`: already on the list. `outside`: in no community's boundary. */
 export type AddressRequestOutcome = { status: "requested" | "on_file" | "outside" };
 

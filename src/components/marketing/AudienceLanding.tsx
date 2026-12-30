@@ -137,7 +137,7 @@ export function AudienceLanding(props: AudienceLandingProps) {
             <p className="eyebrow">The community advantage</p>
             <h2 id="shared-title">{props.story.title}</h2>
             {props.story.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-            <div className="pilot-terms"><h3>Planned pilot terms</h3><p>{props.story.plannedTerms}</p></div>
+            <div className="program-terms"><h3>Program terms</h3><p>{props.story.plannedTerms}</p></div>
           </div>
         </section>
 

@@ -16,6 +16,12 @@ const state = vi.hoisted(() => ({
   created: [] as Array<Record<string, unknown>>,
   communityUpdates: [] as Array<Record<string, unknown>>,
   community: { id: "c1", status: "active" } as Record<string, unknown> | null,
+  invited: [] as Array<Record<string, unknown>>,
+  inviteError: null as Error | null,
+  notices: [] as Array<Record<string, unknown>>,
+  sharing: true,
+  waiting: false,
+  share: null as Record<string, unknown> | null,
 }));
 
 vi.mock("@/lib/server/address-verification", () => {
@@ -28,11 +34,17 @@ vi.mock("@/lib/server/address-verification", () => {
     },
   };
 });
+vi.mock("@/lib/server/hoa", () => ({
+  HoaWorkflowError: class extends Error { constructor(message: string, public status = 409) { super(message); } },
+  inviteRequestedResident: async (input: Record<string, unknown>) => { if (state.inviteError) throw state.inviteError; state.invited.push(input); },
+}));
+vi.mock("@/lib/server/notifications", () => ({ enqueueNotifications: async (items: Array<Record<string, unknown>>) => { state.notices.push(...items); } }));
+vi.mock("@/lib/server/public-request-sharing", () => ({ publicSharingEnabled: () => state.sharing }));
 vi.mock("@/lib/server/hoa-units", () => ({ unitLabelSuffix: (unit: string) => `Unit ${unit}` }));
 vi.mock("@/lib/server/db", () => {
   const tx = {
     communityAddressRequest: {
-      findFirst: async () => state.request,
+      findFirst: async () => state.request && { community: { type: "neighborhood" }, ...state.request },
       updateMany: async (args: Record<string, unknown>) => { state.updates.push(args); return { count: 1 }; },
       update: async (args: Record<string, unknown>) => { state.updates.push(args); return {}; },
     },
@@ -44,6 +56,8 @@ vi.mock("@/lib/server/db", () => {
   return {
     db: {
       ...tx,
+      communityPublicShare: { findUnique: async () => state.share },
+      user: { findMany: async () => [{ id: "admin-1", email: "admin@bundleen.test" }] },
       community: {
         findMany: async () => state.communities,
         findUnique: async () => state.community,
@@ -51,14 +65,17 @@ vi.mock("@/lib/server/db", () => {
       },
       communityAddressRequest: {
         ...tx.communityAddressRequest,
-        upsert: async (args: Record<string, unknown>) => { state.upserts.push(args); return {}; },
+        upsert: async (args: Record<string, unknown>) => { state.upserts.push(args); return { id: "r1" }; },
+        createMany: async (args: Record<string, unknown>) => { state.upserts.push(args); return { count: 1 }; },
+        updateMany: async (args: Record<string, unknown>) => { state.updates.push(args); return { count: state.waiting ? 0 : 1 }; },
+        findUniqueOrThrow: async () => ({ id: "r1" }),
       },
       $transaction: async (fn: (client: typeof tx) => unknown) => fn(tx),
     },
   };
 });
 
-import { decideAddressRequest, setCommunityBoundary, submitAddressRequest } from "@/lib/server/community-address-requests";
+import { decideAddressRequest, setCommunityBoundary, submitAddressRequest, submitJoinRequest } from "@/lib/server/community-address-requests";
 
 const input = { addressLine1: "12 oak street", unit: "4", locality: "Irvine", region: "CA", postalCode: "92618", email: null };
 
@@ -72,6 +89,8 @@ beforeEach(() => {
     communities: [{ id: "outside", boundary: { type: "Polygon", coordinates: [[[-100, 40], [-99, 40], [-99, 41], [-100, 40]]] } }, { id: "c1", boundary }],
     units: [], request: null, upserts: [], updates: [], created: [], communityUpdates: [],
     community: { id: "c1", status: "active" },
+    invited: [], inviteError: null, notices: [], sharing: true, waiting: false,
+    share: { community: { id: "c1", name: "Vista Grove HOA", type: "hoa", status: "active", boundary: null, hoaProfile: { postalCode: "92618-1234" } } },
   });
 });
 
@@ -112,7 +131,7 @@ describe("decideAddressRequest", () => {
 
   it("approving adds the home to the address list", async () => {
     state.request = pending;
-    expect(await decideAddressRequest("admin-1", "c1", "r1", "approve")).toEqual({ status: "approved", unitId: "new-unit" });
+    expect(await decideAddressRequest({ id: "admin-1", email: "admin@bundleen.test" }, "c1", "r1", "approve", "https://bundleen.test/x")).toEqual({ status: "approved", unitId: "new-unit", invitedEmail: null });
     expect(state.created[0]!.data).toMatchObject({ communityId: "c1", label: "12 Oak St, Unit 4", addressLine1: "12 Oak St", addressVerificationStatus: "verified" });
     expect(state.updates[0]).toMatchObject({ where: { id: "r1", communityId: "c1", status: "pending" }, data: { status: "approved", reviewedByUserId: "admin-1" } });
     expect(state.updates[1]).toMatchObject({ data: { unitId: "new-unit" } });
@@ -120,15 +139,15 @@ describe("decideAddressRequest", () => {
 
   it("declining records the decision only", async () => {
     state.request = pending;
-    expect(await decideAddressRequest("admin-1", "c1", "r1", "decline")).toEqual({ status: "declined", unitId: null });
+    expect(await decideAddressRequest({ id: "admin-1", email: "admin@bundleen.test" }, "c1", "r1", "decline", "https://bundleen.test/x")).toEqual({ status: "declined", unitId: null, invitedEmail: null });
     expect(state.created).toHaveLength(0);
   });
 
   it("refuses a request that was already decided or belongs elsewhere", async () => {
     state.request = { ...pending, status: "approved" };
-    await expect(decideAddressRequest("admin-1", "c1", "r1", "approve")).rejects.toMatchObject({ status: 409 });
+    await expect(decideAddressRequest({ id: "admin-1", email: "admin@bundleen.test" }, "c1", "r1", "approve", "https://bundleen.test/x")).rejects.toMatchObject({ status: 409 });
     state.request = null;
-    await expect(decideAddressRequest("admin-1", "c2", "r1", "approve")).rejects.toMatchObject({ status: 404 });
+    await expect(decideAddressRequest({ id: "admin-1", email: "admin@bundleen.test" }, "c2", "r1", "approve", "https://bundleen.test/x")).rejects.toMatchObject({ status: 404 });
     expect(state.created).toHaveLength(0);
   });
 });
@@ -178,22 +197,91 @@ describe("approval address-list safety", () => {
   const inherited = {id:"u4",label:"Unit 4",addressLine1:null,postalCode:null,community:{type:"hoa",hoaProfile:{addressLine1:"12 Oak Street",postalCode:"92618"}}};
   it("reuses an inherited apartment added after the request", async () => {
     state.request=pending; state.units=[inherited];
-    expect(await decideAddressRequest("admin","c1","r1","approve")).toEqual({status:"approved",unitId:"u4"});
+    expect(await decideAddressRequest({ id: "admin", email: "admin@bundleen.test" }, "c1", "r1", "approve", "https://bundleen.test/x")).toEqual({ status: "approved", unitId: "u4", invitedEmail: null });
     expect(state.created).toHaveLength(0);
   });
   it("does not choose between duplicate effective addresses", async () => {
     state.request=pending; state.units=[inherited,{...inherited,id:"duplicate"}];
-    await expect(decideAddressRequest("admin","c1","r1","approve")).rejects.toMatchObject({status:409});
+    await expect(decideAddressRequest({ id: "admin", email: "admin@bundleen.test" }, "c1", "r1", "approve", "https://bundleen.test/x")).rejects.toMatchObject({status:409});
     expect(state.created).toHaveLength(0);
   });
   it("does not create a home after a truncated scan", async () => {
     state.request=pending; state.units=Array.from({length:20001},(_,index)=>({...inherited,id:String(index),label:`Unit ${index+10}`}));
-    await expect(decideAddressRequest("admin","c1","r1","approve")).rejects.toMatchObject({status:409});
+    await expect(decideAddressRequest({ id: "admin", email: "admin@bundleen.test" }, "c1", "r1", "approve", "https://bundleen.test/x")).rejects.toMatchObject({status:409});
     expect(state.created).toHaveLength(0);
   });
   it("keeps same-community street matches when postal metadata is missing", async () => {
     state.request=pending;state.units=[{id:"u4",label:"Unit 4",addressLine1:"12 Oak St",postalCode:null}];
-    expect(await decideAddressRequest("admin","c1","r1","approve")).toEqual({status:"approved",unitId:"u4"});
+    expect(await decideAddressRequest({ id: "admin", email: "admin@bundleen.test" }, "c1", "r1", "approve", "https://bundleen.test/x")).toEqual({ status: "approved", unitId: "u4", invitedEmail: null });
     expect(state.created).toHaveLength(0);
+  });
+});
+
+describe("asking to join from a community's sign-up page (#146)", () => {
+  const join = { ...input, email: "r3@example.com", communityToken: "t".repeat(32) };
+  const share = (over: Record<string, unknown>) => { state.share = { community: { ...(state.share!.community as object), ...over } }; };
+
+  it("queues the request for that community and tells Bundleen staff, without the address", async () => {
+    expect(await submitJoinRequest(join)).toEqual({ status: "requested" });
+    expect(state.upserts[0]).toMatchObject({ data: [{ communityId: "c1", email: "r3@example.com", addressLine1: "12 Oak St", status: "pending" }], skipDuplicates: true });
+    expect(state.notices).toEqual([expect.objectContaining({ userId: "admin-1", linkPath: "/app/admin/communities/c1", title: "A resident asked to join Vista Grove HOA" })]);
+    expect(JSON.stringify(state.notices)).not.toMatch(/Oak/);
+  });
+
+  it("gives the same answer for a listed home, so it can't be used to find out who lives where", async () => {
+    state.units = [{ id: "u1", label: "12 Oak St, Unit 4", addressLine1: "12 Oak St" }];
+    expect(await submitJoinRequest(join)).toEqual({ status: "requested" });
+    expect(state.upserts).toHaveLength(1);
+  });
+
+  it("does not let someone else's email replace a request that is waiting", async () => {
+    state.waiting = true;
+    await expect(submitJoinRequest(join)).rejects.toMatchObject({ status: 409 });
+    expect(state.updates[0]).toMatchObject({ where: { communityId: "c1", OR: [{ status: { not: "pending" } }, { email: null }, { email: "r3@example.com" }] } });
+    expect(state.notices).toHaveLength(0);
+  });
+
+  it("turns away an address outside the community", async () => {
+    share({ hoaProfile: { postalCode: "90001" } });
+    expect(await submitJoinRequest(join)).toEqual({ status: "outside" });
+    share({ hoaProfile: { postalCode: "92618" }, boundary: { type: "Polygon", coordinates: [[[-100, 40], [-99, 40], [-99, 41], [-100, 40]]] } });
+    expect(await submitJoinRequest(join)).toEqual({ status: "outside" });
+    expect(state.upserts).toHaveLength(0);
+    expect(state.notices).toHaveLength(0);
+  });
+
+  it("is closed when sharing is off, the link is unknown or the community is paused", async () => {
+    state.sharing = false;
+    await expect(submitJoinRequest(join)).rejects.toMatchObject({ status: 404 });
+    state.sharing = true;
+    share({ status: "archived" });
+    await expect(submitJoinRequest(join)).rejects.toMatchObject({ status: 404 });
+    state.share = null;
+    await expect(submitJoinRequest(join)).rejects.toMatchObject({ status: 404 });
+    expect(state.upserts).toHaveLength(0);
+  });
+
+  const asked = { id: "r1", communityId: "c1", status: "pending", addressKey: "12 oak st#4", addressLine1: "12 Oak St", unit: "4", locality: "Irvine", region: "CA", postalCode: "92618", latitude: 33.685, longitude: -117.745, formattedAddress: "12 Oak St", email: "r3@example.com", community: { type: "hoa" } };
+  const decide = (decision: "approve" | "decline") => decideAddressRequest({ id: "admin-1", email: "admin@bundleen.test" }, "c1", "r1", decision, "https://bundleen.test/x");
+
+  it("approving emails an invitation for that one home", async () => {
+    state.request = asked;
+    expect(await decide("approve")).toEqual({ status: "approved", unitId: "new-unit", invitedEmail: "r3@example.com" });
+    expect(state.invited).toEqual([{ actorUserId: "admin-1", actorEmail: "admin@bundleen.test", communityId: "c1", email: "r3@example.com", unitId: "new-unit", requestUrl: "https://bundleen.test/x" }]);
+  });
+
+  it("invites nobody when declined, or when the request has no email", async () => {
+    state.request = asked;
+    await decide("decline");
+    state.request = { ...asked, email: null };
+    expect(await decide("approve")).toMatchObject({ status: "approved", invitedEmail: null });
+    expect(state.invited).toHaveLength(0);
+  });
+
+  it("keeps the request waiting when the invitation can't be sent", async () => {
+    state.request = asked;
+    state.inviteError = new Error("This unit already has an active homeowner.");
+    await expect(decide("approve")).rejects.toThrow("already has an active homeowner");
+    expect(state.updates.at(-1)).toMatchObject({ where: { id: "r1", status: "approved" }, data: { status: "pending" } });
   });
 });

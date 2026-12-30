@@ -124,6 +124,7 @@ export function HomeownerCoverageStep({
           className={`${panelClass(status === "unavailable")} space-y-3 rounded-xl border border-[#ead8b8] bg-[#fff9ef] p-4 text-sm leading-6 text-[#75502d]`}>
           <p>We cannot currently place this address in an existing Bundleen neighborhood.</p>
           <p>You can still create an account, but you cannot post service requests until you are placed in a neighborhood. A new neighborhood may form as nearby residents join.</p>
+          <p>Does your HOA use Bundleen? Open the link in your HOA’s announcement and ask to join with your address.</p>
           <p>Check your address, or choose to continue with this limitation.</p>
         </div>
         <p role={status === "error" ? "alert" : undefined} aria-hidden={status !== "error"}

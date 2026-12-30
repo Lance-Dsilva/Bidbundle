@@ -37,7 +37,7 @@ export async function GET(_request: Request, context: RouteContext): Promise<Nex
       request: await getNeighborhoodRequest(gate.user.id, requestId),
     });
   } catch (error) {
-    return hoaErrorResponse("neighbourhood request", error);
+    return hoaErrorResponse("neighborhood request", error);
   }
 }
 

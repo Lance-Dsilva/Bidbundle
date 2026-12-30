@@ -83,6 +83,9 @@ it("offers cancel at once, without pause or a 30-day notice, on a rate-card plan
   mocks.fetch.mockResolvedValueOnce(Response.json({ ...plan, subscriptions: [] }));
   render(<RecurringPlanPanel initial={plan} />);
   expect(screen.queryByText("Pause with notice")).toBeNull();
+  // The plan's figure is the provider's highest price, not this home's.
+  expect(screen.queryByText(/210/)).toBeNull();
+  expect(screen.getByRole("link", { name: /See your price/ }).getAttribute("href")).toBe("/app/homeowner/community");
   expect(screen.queryByText(/30 days’ notice/)).toBeNull();
   fireEvent.click(screen.getByText("Cancel now"));
   expect(screen.getByText(/You pay only for completed visits/)).toBeTruthy();

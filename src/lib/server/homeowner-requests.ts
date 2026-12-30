@@ -145,7 +145,7 @@ export async function getRequestEligibility(user: {
       canCreate: false,
       reason: "membership_pending",
       message:
-        "Your neighbourhood membership is still being reviewed. You will be able to open requests as soon as it is approved.",
+        "Your neighborhood membership is still being reviewed. You will be able to open requests as soon as it is approved.",
       actionLabel: "Check your community",
       actionPath: "/app/homeowner/community",
     };
@@ -179,7 +179,7 @@ export async function getRequestEligibility(user: {
         canCreate: false,
         reason: "no_community",
         message:
-          "Bundleen has not opened a neighbourhood covering your address yet. We will place you automatically as soon as one is live.",
+          "Bundleen has not opened a neighborhood covering your address yet. We will place you automatically as soon as one is live.",
         actionLabel: "Review your address",
         actionPath: "/app/homeowner/profile",
       }
@@ -187,7 +187,7 @@ export async function getRequestEligibility(user: {
         canCreate: false,
         reason: "no_profile_location",
         message:
-          "Add your home address to your profile so Bundleen can place you in a neighbourhood. Requests are matched to nearby neighbours and providers by location.",
+          "Add your home address to your profile so Bundleen can place you in a neighborhood. Requests are matched to nearby neighbors and providers by location.",
         actionLabel: "Add your address",
         actionPath: "/app/homeowner/profile",
       };
@@ -368,14 +368,14 @@ export async function createHomeownerRequest(
       select: { user: { select: { id: true, email: true } } },
     })
     .then((rows) =>
-      rows.map(({ user: neighbour }) => ({
-        userId: neighbour.id,
-        email: neighbour.email,
+      rows.map(({ user: neighbor }) => ({
+        userId: neighbor.id,
+        email: neighbor.email,
         kind: "request" as const,
-        title: `${eligibility.communityName}: a neighbour opened a service request`,
+        title: `${eligibility.communityName}: a neighbor opened a service request`,
         body: `“${input.title}” — join by the deadline to be included in the group quote.`,
         linkPath: "/app/homeowner/neighbourhood",
-        dedupeKey: `neighbourhood-request-open:${requestId}:${neighbour.id}`,
+        dedupeKey: `neighbourhood-request-open:${requestId}:${neighbor.id}`,
       })),
     );
 

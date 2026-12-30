@@ -17,7 +17,7 @@ const cardStyle: CSSProperties = {
 
 const STATUS_LABELS: Record<string, string> = {
   draft: "Draft",
-  collecting_interest: "Collecting neighbours",
+  collecting_interest: "Collecting neighbors",
   open_for_bids: "Open for bids",
   bidding_closed: "Comparing bids",
   awarded: "Provider selected",

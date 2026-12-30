@@ -770,8 +770,8 @@ export function ProviderBusinessDetailsDialog({
           hint="What you claim to hold. Bundleen checks these before any badge appears — filling a field in never verifies it."
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            {textField("licenseNumber", "Licence number")}
-            {textField("licenseState", "Licence state")}
+            {textField("licenseNumber", "Business license or registration number")}
+            {textField("licenseState", "License state")}
             {textField("insuranceProvider", "Insurance provider")}
             {textField("insurancePolicyNumber", "Insurance policy number")}
           </div>
@@ -780,7 +780,7 @@ export function ProviderBusinessDetailsDialog({
             <p style={{ margin: 0, fontSize: 12, color: "var(--ink-500)", lineHeight: 1.5 }}>
               Currently{" "}
               <strong style={{ color: "var(--ink-900)" }}>
-                {provider.isLicenseVerified ? "licence verified" : "licence not verified"}
+                {provider.isLicenseVerified ? "license verified" : "license not verified"}
               </strong>{" "}
               and{" "}
               <strong style={{ color: "var(--ink-900)" }}>
@@ -805,9 +805,9 @@ export function ProviderBusinessDetailsDialog({
               >
                 Saving will return your{" "}
                 {licenceClaimChanged && insuranceClaimChanged
-                  ? "licence and insurance"
+                  ? "license and insurance"
                   : licenceClaimChanged
-                    ? "licence"
+                    ? "license"
                     : "insurance"}{" "}
                 to pending review.
               </p>

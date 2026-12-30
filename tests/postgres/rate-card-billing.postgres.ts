@@ -64,6 +64,7 @@ import { getRecurringRecovery } from "@/lib/server/recurring-payment-recovery";
 import { runRecurringFinancialWorker } from "@/lib/server/recurring-financial-worker";
 import { reportServiceQuality, requestQualityResolution, visitProblems } from "@/lib/server/service-quality";
 import { reconcileQualityResolution, reconcileQualityResolutions, scheduleProviderFix } from "@/lib/server/service-quality-resolution";
+import { getProviderTestPaymentTotals } from "@/lib/server/stripe-test-payment-history";
 import { chargeRecurringSource, getRecurringPaymentHistory, prepareRecurringCharge } from "@/lib/server/recurring-payments";
 import { endRecurringPlan, generateRecurringMonth, proposeRecurringPlan, requestRecurringStop, runRecurringPlanLifecycle, sealRecurringMonth } from "@/lib/server/recurring-plans";
 import { cancelServiceEnrollment, getServiceEnrollment, joinServiceEnrollment } from "@/lib/server/service-template-enrollment";
@@ -477,6 +478,9 @@ it("pays the provider from day 40 when that promise is switched on, and never tw
   expect(await db.recurringCharge.findUniqueOrThrow({ where: { id: f.chargeId } })).toMatchObject({ status: "failed", paidAt: null, transferAmountCents: 4_250 });
   expect((await getRecurringPaymentHistory(f.provider, f.planId))[0]).toMatchObject({ providerAdvanced: true });
   expect((await getRecurringPaymentHistory(f.residents[0], f.planId))[0]).toMatchObject({ providerAdvanced: false, canRecover: true });
+
+  // Monthly bills count in the provider's earnings, and an advanced share is not still owed (#146).
+  expect(await getProviderTestPaymentTotals(f.provider)).toMatchObject({ transferredCents: 4_250, uncollectedCents: 0, chargedCents: 0, awaitingTransferCents: 0 });
 
   // The resident pays later with another card. The declined charge does not block it.
   const intent = money.intents.get(`pi_${f.chargeId}`)!;

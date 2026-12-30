@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { CategoryTile } from "@/components/ui/CategoryArt";
+import { ProviderSetupCard } from "@/components/provider/ProviderSetupCard";
 import { useCountUp } from "@/hooks/useCountUp";
 import { useProviderMarketplace } from "@/hooks/useProviderMarketplace";
 import { useProviderOverview } from "@/hooks/useProviderOverview";
@@ -410,6 +411,7 @@ export default function ProviderDashboardPage() {
       </div>
 
       <div className="px-4 pb-8 md:px-9 md:pb-9">
+        <ProviderSetupCard accountStatus={overview.accountStatus} setup={overview.setup} />
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.6fr_1fr] lg:gap-[22px]">
           <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
             <div style={{ ...cardStyle, padding: 0, overflow: "hidden", position: "relative" }}>
@@ -440,7 +442,7 @@ export default function ProviderDashboardPage() {
                   </div>
                     <div style={{ fontSize: 13, color: "var(--ink-500)", marginTop: 4 }}>
                       {topJob
-                        ? `${topJob.communityName}${formatDistance(topJob.approximateDistanceMi) ? ` · ${formatDistance(topJob.approximateDistanceMi)}` : ""} · ${topJob.homeCount} home${topJob.homeCount !== 1 ? "s" : ""} · ${topJob.context === "hoa" ? "HOA" : "Neighbourhood"}`
+                        ? `${topJob.communityName}${formatDistance(topJob.approximateDistanceMi) ? ` · ${formatDistance(topJob.approximateDistanceMi)}` : ""} · ${topJob.homeCount} home${topJob.homeCount !== 1 ? "s" : ""} · ${topJob.context === "hoa" ? "HOA" : "Neighborhood"}`
                         : `Complete your provider profile and Bundleen will keep pulling nearby requests into this dashboard.`}
                     </div>
                     {topJobExistingBid ? (

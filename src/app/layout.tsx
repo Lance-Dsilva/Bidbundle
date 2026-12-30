@@ -21,7 +21,7 @@ const inter = localFont({
 
 export const metadata: Metadata = {
   title: "Bundleen",
-  description: "Your neighbourhood. Your power. Your price.",
+  description: "Your neighborhood. Your power. Your price.",
   manifest: "/manifest.webmanifest",
   appleWebApp: {
     capable: true,

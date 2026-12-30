@@ -24,9 +24,9 @@ const roleContent: Record<PublicRole, {
     subtitle: "Book home services",
     body: "Join community bids and get group pricing on home services.",
     benefits: [
-      "Join neighbourhood group bids",
+      "Join neighborhood group bids",
       "Track bookings from start to finish",
-      "Chat with verified neighbours",
+      "Chat with verified neighbors",
     ],
   },
   provider: {

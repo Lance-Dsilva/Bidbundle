@@ -153,7 +153,7 @@ describe("HOA and neighbourhood authority do not cross", () => {
 
     state.community = { ...HOOD };
     await expect(requireCommunityManager("nobody", "hood-1")).rejects.toThrow(
-      /neighbourhood/i,
+      /neighborhood/i,
     );
   });
 

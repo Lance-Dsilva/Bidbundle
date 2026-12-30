@@ -35,11 +35,11 @@ export default function ResidentsPage() {
           "More work in one place lets local providers plan nearby visits together and compete for the group’s business.",
         ],
         plannedTerms: serviceGuaranteeEnabled()
-          ? "For the paid pilot, card-on-file payments after completed visits are planned. Full payment terms will be published before paid service begins."
-          : "For the paid pilot, card-on-file payments after completed visits and a redo-or-refund policy are planned. Full payment and guarantee terms will be published before paid service begins.",
+          ? "Your saved card is charged only after completed visits. You see the full payment terms before you join a paid service."
+          : "Your saved card is charged only after completed visits. You see the full payment and redo-or-refund terms before you join a paid service.",
       }}
       steps={[
-        { title: "Follow your HOA invitation.", body: "Open the invitation in your HOA’s email and sign in or create your account to join the right community." },
+        { title: "Open the link in your HOA’s announcement.", body: "Ask to join with your address and email. We check your home, then email you an invitation to create your account." },
         { title: "Choose an optional request.", body: "Review the service, participation window and details for the work you want." },
         { title: "Review the shared plan.", body: "Bundleen checks local providers and presents one for the service. You see its name, the work and the full price." },
         { title: "Follow your visits.", body: "See the agreed service schedule and keep up with the visits linked to your home." },

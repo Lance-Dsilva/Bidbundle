@@ -1,15 +1,15 @@
 /**
- * Board packet content for `/hoa/pilot` and its PDF (#123).
+ * Board packet content for `/hoa/board-packet` and its PDF (#123).
  *
  * This is the single source for both the public page and the downloadable
  * PDF, so a board reads the same words on screen and in its agenda packet.
- * The pilot agreement section summarizes the final HOA pilot agreement (#146).
+ * The agreement section summarizes the Bundleen Community Service Agreement (#146).
  * If that agreement changes, change this summary with it.
  * Do not add customer numbers, quotes, counts, rates or prices here.
  */
 
-export const BOARD_PACKET_PAGE_PATH = "/hoa/pilot";
-export const BOARD_PACKET_PDF_PATH = "/hoa/pilot/board-packet.pdf";
+export const BOARD_PACKET_PAGE_PATH = "/hoa/board-packet";
+export const BOARD_PACKET_PDF_PATH = "/hoa/board-packet/board-packet.pdf";
 export const BOARD_PACKET_PDF_FILENAME = "bundleen-board-packet.pdf";
 
 export type BoardPacketBlock =
@@ -21,18 +21,18 @@ export type BoardPacketBlock =
   | { kind: "quote"; lines: string[] };
 
 export type BoardPacketSection = {
-  id: "overview" | "pilot-agreement" | "resident-announcement" | "insurance-certificate";
+  id: "overview" | "service-agreement" | "resident-announcement" | "insurance-certificate";
   title: string;
   summary: string;
   blocks: BoardPacketBlock[];
 };
 
 export const boardPacketIntro = {
-  title: "Board packet for the Bundleen pilot",
+  title: "Bundleen board packet",
   description:
-    "What an HOA board or community manager needs for an agenda packet or an attorney’s review: what Bundleen is, the terms of the 90-day pilot, the announcement residents would receive and a sample insurance certificate.",
+    "What an HOA board or community manager needs for an agenda packet or an attorney’s review: what Bundleen is, the main terms of the agreement, the announcement residents would receive and a sample insurance certificate.",
   agreementNotice:
-    "This packet is a summary. The signed pilot agreement controls. Bundleen sends it to your association with your community’s name, dates and details filled in.",
+    "This packet is a summary. The signed Bundleen Community Service Agreement controls. Bundleen sends it to your association with your community’s name, dates and details filled in.",
 };
 
 export const boardPacketSections: BoardPacketSection[] = [
@@ -43,13 +43,13 @@ export const boardPacketSections: BoardPacketSection[] = [
     blocks: [
       { kind: "paragraph", text: "Bundleen groups neighbors who want the same recurring home service, such as pool care or a gardener, so one insured local provider can serve them on the same streets. When the group reaches the next size band, the price drops for every home in it." },
       { kind: "paragraph", text: "Residents choose whether to join. The provider sells the service, and Bundleen handles sign-ups, scheduling, card payments and questions. Bringing Bundleen to the community has no cost to the association." },
-      { kind: "list", heading: "What the HOA does", items: ["Approve the 90-day pilot at a board meeting and name a representative.", "Approve the announcement to residents. Bundleen prepares it; your representative reviews and approves the wording.", "Confirm the community’s access rules for contractors."] },
+      { kind: "list", heading: "What the HOA does", items: ["Approve the agreement, with its initial 90-day term, at a board meeting and name a representative.", "Approve the announcement to residents. Bundleen prepares it; your representative reviews and approves the wording.", "Confirm the community’s access rules for contractors."] },
       {
         kind: "list",
         heading: "What the HOA does not do",
         items: [
           "Choose or hire a provider. Each resident decides whether to join, and contracts with the provider for their own home.",
-          "Hand Bundleen a full resident roster. Residents sign up from the announcement. During the pilot, the manager can also invite individual residents by email so they can join.",
+          "Hand Bundleen a full resident roster. Residents sign up from the announcement. The manager can also invite individual residents by email so they can join.",
           "Handle billing. Residents pay for the services they choose; the association does not collect or pay for residents’ services.",
           "Handle complaints. Bundleen answers resident questions and service problems.",
         ],
@@ -57,18 +57,18 @@ export const boardPacketSections: BoardPacketSection[] = [
     ],
   },
   {
-    id: "pilot-agreement",
-    title: "Pilot agreement",
-    summary: "The main terms of the 90-day pilot between your association and BidBundle, Inc., doing business as Bundleen.",
+    id: "service-agreement",
+    title: "Bundleen Community Service Agreement",
+    summary: "The main terms of the agreement between your association and BidBundle, Inc., doing business as Bundleen.",
     blocks: [
       {
         kind: "list",
-        heading: "The pilot",
+        heading: "The initial term",
         items: [
-          "Term: 90 days from the start date in the agreement. It ends by itself unless both sides sign an extension.",
+          "Term: an initial 90 days from the start date in the agreement. It ends by itself unless both sides sign an extension.",
           "Cost: the association pays nothing. It promises no minimum number of homes, and it receives no share of revenue and no referral payment.",
           "Services: routine weekly pool care and routine gardening at individually owned homes. Repairs, construction, tree work, pesticides and common-area work are not part of it.",
-          "Ending early: either side can end the pilot with 15 days’ written notice. Unsafe work, or a lapsed license or insurance, stops at once.",
+          "Ending early: either side can end the agreement with 15 days’ written notice. Unsafe work, or a lapsed license or insurance, stops at once.",
         ],
       },
       {
@@ -90,7 +90,7 @@ export const boardPacketSections: BoardPacketSection[] = [
           "Insurance: each provider carries general liability, workers’ compensation as the law requires, employer’s liability, and commercial auto where vehicles are used. Its general liability policy names the association as an additional insured. The agreement lists the limits.",
         ],
       },
-      { kind: "paragraph", text: "The board approves the pilot at a meeting held as the law and your governing documents require, and names a representative. The agreement includes a sample board resolution." },
+      { kind: "paragraph", text: "The board approves the agreement at a meeting held as the law and your governing documents require, and names a representative. The agreement includes a sample board resolution." },
     ],
   },
   {

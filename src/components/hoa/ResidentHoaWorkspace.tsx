@@ -237,9 +237,9 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
             };
             return (
               <>
-                <ServiceGroup id={`active-${community.id}`} title="Active" note="Running now in your community." empty="No service is running here yet." requests={groups.active} render={renderRequest} />
+                <ServiceGroup id={`active-${community.id}`} title="Active" note="Open to join, or already running, in your community." empty="No service is running here yet." requests={groups.active} render={renderRequest} />
                 <ServiceGroup id={`gathering-${community.id}`} title="Gathering" note="Homes are signing up. A service starts once enough homes join and a provider is set." empty="Nothing is gathering homes right now." requests={groups.gathering} render={renderRequest} />
-                {/* Interest is saved per account, so the list shows once, under the first community. */}
+                {/* Interest is saved per account, so the list shows once, under the top community. */}
                 {communityIndex === 0 ? (
                   <section aria-labelledby={`coming-soon-${community.id}`}>
                     <h4 id={`coming-soon-${community.id}`} className="mt-5 text-xs font-bold uppercase tracking-wide text-[var(--muted)]">Coming soon</h4>
@@ -352,7 +352,7 @@ function BidList({ bids, winner }: { bids: BidSummary[]; winner: BidSummary | un
             </div>
             {bid.status === "accepted" ? (
               <span className="rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-bold uppercase text-green-700">
-                Winner
+                Selected
               </span>
             ) : bid.status === "rejected" && winner ? (
               <span className="rounded-full bg-[var(--canvas)] px-2 py-0.5 text-[10px] font-bold uppercase text-[var(--muted)]">
@@ -392,7 +392,7 @@ export function ResidentVisitCard({
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-semibold text-[var(--ink-900)]">{day ? serviceDayLabel(day) : "Not scheduled yet"}</p>
         <span className="rounded-full bg-[var(--teal-50)] px-2 py-1 text-[10px] font-bold uppercase text-[var(--teal-800)]">
-          {visit.status.replace("_", " ")}
+          {visit.status === "unscheduled" ? "planned" : visit.status.replace("_", " ")}
         </span>
       </div>
       <p className="mt-1 text-xs text-[var(--muted)]">

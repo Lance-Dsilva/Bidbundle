@@ -7,7 +7,7 @@ vi.mock("@/lib/server/address-verification", () => ({
   resolveForStorage: async () => geocoder.location,
 }));
 import { db } from "@/lib/server/db";
-import { submitAddressRequest, decideAddressRequest } from "@/lib/server/community-address-requests";
+import { submitAddressRequest, submitJoinRequest, decideAddressRequest } from "@/lib/server/community-address-requests";
 import { submitVisitorInterest } from "@/lib/server/service-interest";
 import { addressMatchKey } from "@/lib/address-match";
 
@@ -41,7 +41,7 @@ it("recognizes an inherited apartment at intake and reuses a home added after in
   const request = await db.communityAddressRequest.findUniqueOrThrow({where:{communityId_addressKey:{communityId:hoa.id,addressKey:addressMatchKey(street,"4")!}}});
   const unit = await db.communityUnit.create({data:{communityId:hoa.id,label:"Unit 4"}});
   expect(await submitAddressRequest(input(),null)).toEqual({status:"on_file"});
-  expect(await decideAddressRequest(actorId,hoa.id,request.id,"approve")).toEqual({status:"approved",unitId:unit.id});
+  expect(await decideAddressRequest({id:actorId,email:"reviewer@example.invalid"},hoa.id,request.id,"approve","https://bundleen.test/")).toEqual({status:"approved",unitId:unit.id,invitedEmail:null});
   expect(await db.communityUnit.count({where:{communityId:hoa.id}})).toBe(1);
 });
 it.each([["92618","92618-1234"],["92618-1234","92618"]])("matches inherited visitor ZIP stored %s input %s",async(stored,submitted)=>{
@@ -67,4 +67,22 @@ it("refuses overlap with no inventory match and duplicate effective inventory ma
   for(const hoa of [first,second]) await db.communityUnit.create({data:{communityId:hoa.id,label:"Unit 4"}});
   await expect(submitAddressRequest(input(),null)).rejects.toMatchObject({status:409});
   expect(await db.communityAddressRequest.count({where:{communityId:{in:[first.id,second.id]}}})).toBe(0);
+});
+
+it("keeps the first email on a waiting join request, and reopens it once decided (#146)",async()=>{
+  vi.stubEnv("PUBLIC_REQUEST_SHARING","1");
+  const hoa = await community();
+  const token = randomUUID().replaceAll("-","");
+  await db.communityPublicShare.create({data:{communityId:hoa.id,token}});
+  const ask = (email:string)=>submitJoinRequest({...input(),email,communityToken:token});
+  const saved = ()=>db.communityAddressRequest.findFirstOrThrow({where:{communityId:hoa.id}});
+  expect(await ask("first@example.invalid")).toEqual({status:"requested"});
+  expect(await ask("first@example.invalid")).toEqual({status:"requested"});
+  await expect(ask("other@example.invalid")).rejects.toMatchObject({status:409});
+  expect(await saved()).toMatchObject({email:"first@example.invalid",status:"pending"});
+  await decideAddressRequest({id:actorId,email:"reviewer@example.invalid"},hoa.id,(await saved()).id,"decline","https://bundleen.test/");
+  expect(await ask("other@example.invalid")).toEqual({status:"requested"});
+  expect(await saved()).toMatchObject({email:"other@example.invalid",status:"pending",reviewedByUserId:null});
+  expect(await db.communityAddressRequest.count({where:{communityId:hoa.id}})).toBe(1);
+  vi.unstubAllEnvs();
 });

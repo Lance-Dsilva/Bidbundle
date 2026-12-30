@@ -23,7 +23,7 @@ export function HoaHomePage({ services = CATALOG_SERVICES }: { services?: Catalo
           "A provider serving many homes on the same streets spends less time driving and can charge each home less. Bundleen groups neighbors who want the same recurring service so that saving reaches residents.",
           "Residents choose the services they want. Your HOA never has to run a vendor program, collect payments or field service calls.",
         ],
-        plannedTerms: "Planned for the first pilot: residents join or cancel a service any time, pay monthly after completed visits, and a problem reported within 72 hours of a visit is fixed or not charged. Your association signs a pilot agreement before any paid pilot begins.",
+        plannedTerms: "Residents join or cancel a service any time, pay monthly after completed visits, and a problem reported within 72 hours of a visit is fixed or not charged. Your association signs the Bundleen Community Service Agreement before any paid service begins.",
       }}
       steps={[
         { title: "Introduce your community.", body: "Tell us about your HOA through community onboarding, and approve the announcement we prepare for your residents." },
@@ -33,10 +33,10 @@ export function HoaHomePage({ services = CATALOG_SERVICES }: { services?: Catalo
       ]}
       questions={[
         { question: "Who is Bundleen for?", answer: "HOA boards and community managers bring Bundleen to the community. Residents then sign up for the recurring home services they want. We start with pool care and a gardener, and add pest control and more as residents ask for them." },
-        { question: "Does the association pay to get started?", answer: "Bringing Bundleen to your HOA has no cost to the association. Residents pay for the services they choose, with any paid pilot terms shared before they commit." },
+        { question: "Does the association pay to get started?", answer: "Bringing Bundleen to your HOA has no cost to the association. Residents pay for the services they choose, and see the full terms before they commit." },
         { question: "Who chooses the provider?", answer: "Each resident does. Bundleen collects quotes from insured local providers, checks them and presents one for each service. Residents see the provider’s name, the work and the full price, then decide whether to join. Your HOA does not choose or hire a provider." },
         { question: "What sets the residents’ price?", answer: "The provider quotes one price for each group size. Residents see one all-in monthly price, with no other fees. It drops when the group reaches the next size band." },
-        { question: "What do we bring to our board?", answer: "Our board packet has a one-page overview, the terms of the 90-day pilot, a sample resident announcement and a sample insurance certificate.", link: { href: "/hoa/pilot", label: "Read the board packet" } },
+        { question: "What do we bring to our board?", answer: "Our board packet has a one-page overview, the main terms of the agreement and its initial 90-day term, a sample resident announcement and a sample insurance certificate.", link: { href: "/hoa/board-packet", label: "Read the board packet" } },
       ]}
       start={{ title: <>Bring your<br />{" "}<em>community together.</em></>, body: "Start a conversation about your HOA’s residents and the services they need." }}
     />

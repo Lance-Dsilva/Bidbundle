@@ -47,7 +47,7 @@ describe("own recent service requests", () => {
     expect(screen.queryByLabelText("Title")).not.toBeInTheDocument();
     expect(first).toHaveTextContent("Gutters · Oakwood Heights");
     expect(within(first).getByText(recent.description)).toBeInTheDocument();
-    expect(first).toHaveTextContent("Collecting neighbours");
+    expect(first).toHaveTextContent("Collecting neighbors");
     expect(within(first).getByText("Bids").nextElementSibling).toHaveTextContent("2");
     expect(first).toHaveTextContent("$123.45");
     expect(first).toHaveTextContent("$300.50");

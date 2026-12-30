@@ -49,6 +49,6 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
       request: await getNeighborhoodRequest(gate.user.id, requestId),
     });
   } catch (error) {
-    return hoaErrorResponse("neighbourhood award", error);
+    return hoaErrorResponse("neighborhood award", error);
   }
 }

@@ -5,6 +5,8 @@ export type RecurringPaymentSummary = {
   sellerName?: string;
   sourceKind: 'monthly' | 'per_visit';
   localMonth: string;
+  /** Provider view only. */
+  homeLabel?: string;
   status: string;
   amountCents: number;
   /** Bundleen's fee, included in amountCents (#137). */
@@ -25,6 +27,12 @@ export type RecurringPaymentSummary = {
 const money = (cents: number, currency: string) =>
   new Intl.NumberFormat('en-US', {style: 'currency', currency}).format(cents / 100);
 
+const monthName = (month: string) =>
+  new Intl.DateTimeFormat('en-US', {month: 'long', year: 'numeric', timeZone: 'UTC'}).format(new Date(`${month}-01T00:00:00Z`));
+
+/** Nothing was collected yet, so the amount is owed, not charged. */
+const UNPAID = ['pending', 'failed', 'requires_action', 'requires_payment_method'];
+
 const labels: Record<string, string> = {
   pending: 'Payment pending',
   succeeded: 'Paid',
@@ -44,11 +52,11 @@ export function RecurringPaymentHistory({payments}: {payments: RecurringPaymentS
     <h2 className="text-xl font-semibold">Payment history</h2>
     {payments.length === 0 && <p>No recurring payments yet. Saving a card does not create a charge.</p>}
     {payments.map(payment => <article key={payment.id} className="rounded-xl border p-4 space-y-3">
-      <h3 className="font-semibold">{payment.sourceKind === 'monthly' ? 'Monthly service' : 'Service visit'} · {payment.localMonth}</h3>
+      <h3 className="font-semibold">{payment.sourceKind === 'monthly' ? 'Monthly service' : 'Service visit'} · {monthName(payment.localMonth)}{payment.homeLabel && ` · ${payment.homeLabel}`}</h3>
       <p>{payment.holdReason ? 'Billing review needed' : labels[payment.status] ?? 'Payment status unavailable'}</p>
       {payment.sellerName && payment.providerNetCents === null && <p className="text-sm">Sold by {payment.sellerName}. Bundleen collects this payment for them.</p>}
       <dl className="grid grid-cols-2 gap-2">
-        <dt>Total charged</dt><dd>{money(payment.amountCents, payment.currency)}</dd>
+        <dt>{payment.status === 'canceled' ? 'Total' : UNPAID.includes(payment.status) ? 'Total due' : 'Total charged'}</dt><dd>{money(payment.amountCents, payment.currency)}</dd>
         <dt>Service</dt><dd>{money(payment.amountCents - payment.feeCents, payment.currency)}</dd>
         <dt>Bundleen fee</dt><dd>{money(payment.feeCents, payment.currency)}</dd>
         {(payment.referralCreditCents??0)>0&&<><dt>Neighbor credit</dt><dd>{money(payment.referralCreditCents!,payment.currency)}</dd><dt>Card amount</dt><dd>{money(payment.cashAmountCents??payment.amountCents,payment.currency)}</dd></>}

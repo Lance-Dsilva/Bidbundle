@@ -43,7 +43,7 @@ export function AuthShowcase(_props: AuthShowcaseProps) {
           <h2 className="text-[clamp(36px,3.15vw,49px)] font-extrabold leading-[1.08] tracking-[-0.045em] text-[#0c192c]">
             One request.
             <br />
-            One neighbourhood.
+            One neighborhood.
             <br />
             <span className="text-[#13965f]">Better prices.</span>
           </h2>

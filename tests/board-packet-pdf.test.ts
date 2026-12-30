@@ -13,10 +13,10 @@ describe("board packet PDF", () => {
     expect(Buffer.from(bytes).subarray(0, 5).toString()).toBe("%PDF-");
     expect(bytes.byteLength).toBeGreaterThan(2000);
     const content = text.mock.calls.map((args) => args[0]).join("\n");
-    expect(boardPacketSections.map((section) => section.id)).toEqual(["overview", "pilot-agreement", "resident-announcement", "insurance-certificate"]);
+    expect(boardPacketSections.map((section) => section.id)).toEqual(["overview", "service-agreement", "resident-announcement", "insurance-certificate"]);
     for (const section of boardPacketSections) expect(content).toContain(section.title);
     expect(content).not.toMatch(/draft|legal review/i);
-    expect(content).toContain("The signed pilot agreement controls.");
+    expect(content).toContain("The signed Bundleen Community Service Agreement controls.");
     expect(content).toContain("SAMPLE");
   });
 

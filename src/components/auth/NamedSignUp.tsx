@@ -262,7 +262,7 @@ export function NamedSignUp({ alreadyVerified = false, initialRole = "homeowner"
   }
 
   if (stage === "session") {
-    const accountName = user?.fullName?.trim() || "this Clerk account";
+    const accountName = user?.fullName?.trim() || "this account";
     const accountEmail = user?.primaryEmailAddress?.emailAddress;
     const draft = getOnboardingDraft();
 
@@ -272,15 +272,15 @@ export function NamedSignUp({ alreadyVerified = false, initialRole = "homeowner"
           ✓
         </span>
         <p className="mt-5 text-[11px] font-bold uppercase tracking-[0.14em] text-[#0f8f83]">
-          Existing session detected
+          Welcome back
         </p>
         <h1 className="mt-2 text-2xl font-bold tracking-[-0.03em] text-[#1f2937]">
           You’re already signed in
         </h1>
         <p className="mx-auto mt-3 max-w-sm text-sm leading-6 text-[#667085]">
           Continue with <strong className="text-[#1f2937]">{accountName}</strong>
-          {accountEmail ? <> ({accountEmail})</> : null}. Clerk has already verified this account,
-          so you do not need another email code.
+          {accountEmail ? <> ({accountEmail})</> : null}. Your email is already verified, so you
+          don’t need another code.
         </p>
 
         <div className="mt-7 space-y-3">
@@ -332,10 +332,6 @@ export function NamedSignUp({ alreadyVerified = false, initialRole = "homeowner"
           </p>
         ) : null}
 
-        <p className="mt-5 text-xs leading-5 text-[#98a2b3]">
-          To test email verification, choose another account and use an email that is not already
-          registered in Clerk.
-        </p>
       </section>
     );
   }

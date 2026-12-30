@@ -30,11 +30,11 @@ for(const {name,Page} of pages){
 }
 it("keeps residents' future payment terms distinct from the enabled guarantee",()=>{
  gates("1","1");render(<ResidentsPage/>);
- expect(screen.getByText(/card-on-file payments after completed visits are planned/)).toBeTruthy();
- expect(screen.queryByText(/redo-or-refund policy are planned|guarantee terms will be published/)).toBeNull();
+ expect(screen.getByText(/saved card is charged only after completed visits\. You see the full payment terms/)).toBeTruthy();
+ expect(screen.queryByText(/redo-or-refund terms before you join/)).toBeNull();
 });
 it("retains residents' planned guarantee wording while release remains off",()=>{
- gates("0","1");render(<ResidentsPage/>);expect(screen.getByText(/redo-or-refund policy are planned/)).toBeTruthy();
+ gates("0","1");render(<ResidentsPage/>);expect(screen.getByText(/redo-or-refund terms before you join/)).toBeTruthy();
 });
 it("never leaks the resident guarantee onto provider marketing even with both flags enabled",()=>{
  gates("1","1");render(<ProvidersPage/>);expect(screen.queryByRole("region",{name:"Bundleen guarantee"})).toBeNull();expect(screen.queryByText(/report it within 72 hours/)).toBeNull();expect(screen.getByRole("heading",{level:1})).toBeTruthy();

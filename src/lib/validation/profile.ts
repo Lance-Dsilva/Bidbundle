@@ -253,7 +253,7 @@ export const providerProfileUpdateSchema = z
     (value) =>
       !("licenseState" in value && "licenseNumber" in value) ||
       !(value.licenseState && !value.licenseNumber),
-    { message: "Add the licence number this state belongs to.", path: ["licenseState"] },
+    { message: "Add the license number this state belongs to.", path: ["licenseState"] },
   )
   .refine(
     (value) =>

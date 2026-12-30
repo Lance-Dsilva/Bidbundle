@@ -9,7 +9,7 @@ it('allows only one concurrent decision against real PostgreSQL',async()=>{
  const actor=await db.user.create({data:{clerkUserId:crypto.randomUUID(),email:crypto.randomUUID()+'@example.invalid',fullName:'Owned reviewer'}});
  const community=await db.community.create({data:{name:'Owned race',type:'hoa'}});
  const request=await db.communityAddressRequest.create({data:{communityId:community.id,addressKey:'12 oak st',addressLine1:'12 Oak St',locality:'Irvine',region:'CA',postalCode:'99998',formattedAddress:'12 Oak St, Irvine CA',latitude:33,longitude:-117}});
- const results=await Promise.allSettled([decideAddressRequest(actor.id,community.id,request.id,'approve'),decideAddressRequest(actor.id,community.id,request.id,'decline')]);
+ const results=await Promise.allSettled([decideAddressRequest(actor,community.id,request.id,'approve','https://bundleen.test/'),decideAddressRequest(actor,community.id,request.id,'decline','https://bundleen.test/')]);
 
  expect(results.filter(r=>r.status==='fulfilled')).toHaveLength(1);
  const winner = results.find(r => r.status === 'fulfilled');

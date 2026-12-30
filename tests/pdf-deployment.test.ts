@@ -12,7 +12,7 @@ describe("PDF routes on the deployed server", () => {
   it("ships pdfkit's built-in fonts with every PDF route", async () => {
     const { default: nextConfig } = await import(resolve(import.meta.dirname, "../next.config.mjs"));
     const routes = Object.entries<string[]>(nextConfig.outputFileTracingIncludes);
-    expect(routes.map(([route]) => route)).toContain("/hoa/pilot/board-packet.pdf");
+    expect(routes.map(([route]) => route)).toContain("/hoa/board-packet/board-packet.pdf");
     for (const [, files] of routes) expect(files).toContain("./node_modules/pdfkit/js/standard-fonts/**/*.cjs");
   });
 });
