@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { EnrollmentBilling, type EnrollmentBillingClientView } from "@/components/hoa/EnrollmentBilling";
+import { ResidentTerms } from "@/components/hoa/ResidentTerms";
 import { InviteNeighbors } from "@/components/sharing/InviteNeighbors";
 import { PRICE_UNIT_LABELS, PRICE_UNIT_SHORT_LABELS } from "@/lib/service-templates/display";
 import { MIN_GROUP_HOMES } from "@/lib/service-templates/schema";
@@ -9,6 +10,8 @@ import type { AnswerPrice, ResidentQuote, TierQuote } from "@/lib/service-templa
 
 /** Mirrors ServiceEnrollmentView from the server module (dates arrive as strings). */
 export type ServiceEnrollmentClientView = {
+  seller: { name: string; license: string };
+  termsVersion: string;
   requestId: string;
   questions: Array<{ key: string; label: string; kind: "home_detail" | "service_detail"; answers: Array<{ key: string; label: string }> }>;
   homesJoined: number;
@@ -73,6 +76,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [confirmPause, setConfirmPause] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const quoteSeq = useRef(0);
 
   const load = useCallback(async () => {
@@ -164,7 +168,8 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
 
   return (
     <section aria-label="Join this service" className="mt-3 rounded-lg border p-3" style={{ borderColor: "var(--line)" }}>
-      <p className="text-xs text-[var(--muted)]">
+      <p className="text-xs text-[var(--ink-900)]"><span className="font-semibold">Sold by {view.seller.name}</span>, {view.seller.license}. Bundleen runs the sign-up and charges your card for them.</p>
+      <p className="mt-1 text-xs text-[var(--muted)]">
         {view.homesJoined === 1 ? "1 home has" : `${view.homesJoined} homes have`} joined so far.
       </p>
 
@@ -241,7 +246,7 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
                 {cheaper.minHomes - current.homeCount} more {cheaper.minHomes - current.homeCount === 1 ? "home" : "homes"} would bring your price down to {money(cheaper.totalCents)}.
               </p>
             ) : null}
-            <p className="text-xs text-[var(--muted)]">Your price changes if the group moves to another size band.</p>
+            <p className="text-xs text-[var(--muted)]">Your price drops when enough homes join. We tell you at least 7 days before the month it starts. It does not go up if homes leave.</p>
           </>
         ) : answered ? (
           <p className="text-xs text-[var(--muted)]">{error ? "Price unavailable." : "Updating your price…"}</p>
@@ -251,11 +256,25 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
       </div>
 
       <p className="mt-2 text-xs font-semibold text-[var(--teal-800)]">Nothing is charged now. You can leave any time.</p>
-      {view.billing ? <EnrollmentBilling path={path} unit={PRICE_UNIT_SHORT_LABELS[current.priceUnit]} billing={view.billing} onSaved={load} /> : null}
+      {view.billing ? <EnrollmentBilling path={path} unit={PRICE_UNIT_SHORT_LABELS[current.priceUnit]} billing={view.billing} seller={view.seller.name} onSaved={load} /> : null}
       {!view.joined && view.questions.some((question) => question.kind === "home_detail") ? (
         <p className="text-xs text-[var(--muted)]">Home details you join with are saved for your home, so other services can use them.</p>
       ) : null}
 
+      {!view.joined ? (
+        <div className="mt-3 text-xs text-[var(--ink-900)]">
+          <label className="flex gap-3">
+            <input type="checkbox" className="h-5 w-5 shrink-0" checked={accepted} disabled={busy} onChange={(event) => setAccepted(event.target.checked)} />
+            <span>I accept the service contract with {view.seller.name} and Bundleen’s platform terms. I own this home, or I have the owner’s permission where it is needed.</span>
+          </label>
+          <details className="mt-2">
+            <summary className="min-h-11 cursor-pointer py-3 font-semibold text-[var(--teal-800)]">Read the contract and terms</summary>
+            <div className="max-h-96 overflow-y-auto rounded-lg border p-3 leading-5" style={{ borderColor: "var(--line)" }} tabIndex={0} role="region" aria-label="Contract and terms">
+              <ResidentTerms seller={`${view.seller.name}, ${view.seller.license}`} />
+            </div>
+          </details>
+        </div>
+      ) : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {view.joined && !view.joinedByYou ? (
           <p className="text-xs text-[var(--muted)]">Another resident of your home joined. Only they can leave this service.</p>
@@ -290,8 +309,8 @@ export function ServiceEnrollmentCard({ requestId }: { requestId: string }) {
             </>
           )
         ) : (
-          <button type="button" className="min-h-11 rounded-xl bg-[var(--teal-800)] px-4 text-xs font-semibold text-white disabled:opacity-60" disabled={busy || !priced}
-            onClick={() => void act(() => call(path, "POST", { action: "join", answers, expectedTotalCents: current.totalCents }), "You joined. Nothing is charged now.")}>
+          <button type="button" className="min-h-11 rounded-xl bg-[var(--teal-800)] px-4 text-xs font-semibold text-white disabled:opacity-60" disabled={busy || !priced || !accepted}
+            onClick={() => void act(() => call(path, "POST", { action: "join", answers, expectedTotalCents: current.totalCents, acceptedTermsVersion: view.termsVersion, acceptedSeller: view.seller.name }), "You joined. Nothing is charged now.")}>
             {priced ? `Join at ${money(current.totalCents)}` : "Join"}
           </button>
         )}

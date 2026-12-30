@@ -91,7 +91,7 @@ beforeAll(async () => {
   await db.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION fixture_clock.clock_timestamp() RETURNS timestamptz LANGUAGE sql VOLATILE AS $$ SELECT pg_catalog.clock_timestamp()+coalesce((SELECT ahead FROM fixture_clock.travel LIMIT 1),interval '0') $$`);
   injection.db = db;
 });
-afterEach(async () => { await travel(null); });
+afterEach(async () => { vi.stubEnv("PROVIDER_PAY_GUARANTEE", ""); await travel(null); });
 afterAll(async () => { await db?.$disconnect(); });
 
 /** Moves both clocks to noon in Los Angeles on this date. */
@@ -148,8 +148,8 @@ type Fixture = Awaited<ReturnType<typeof award>>;
 
 async function join(f: Fixture, index: number, answers: Record<string, string> = plain, inviteCode?: string) {
   await setHomeResidency(f.residents[index], f.communityId, { residency: "own" });
-  const { quote } = await getServiceEnrollment(f.residents[index], f.requestId, answers);
-  return joinServiceEnrollment(f.residents[index], f.requestId, { answers, expectedTotalCents: quote.totalCents }, inviteCode);
+  const { quote, seller, termsVersion } = await getServiceEnrollment(f.residents[index], f.requestId, answers);
+  return joinServiceEnrollment(f.residents[index], f.requestId, { answers, expectedTotalCents: quote.totalCents, acceptedTermsVersion: termsVersion, acceptedSeller: seller.name }, inviteCode);
 }
 async function saveCard(f: Fixture, index: number) {
   const user = f.residents[index];
@@ -258,25 +258,27 @@ it("bills pool care by the month: counts homes with a card, holds the price, and
   expect(bill.amountCents).toBe(8_500);
   expect(await prepareRecurringCharge({ monthlyBillId: bill.id })).toMatchObject({ amountCents: 9_350, platformFeeCents: 850, providerAmountCents: 8_500 });
 
-  // Home 0 joins again: a group of six is counted for month three.
+  // Home 0 joins again: a group of six. Counted late, month three keeps its price; month four gets the lower one with 7 days' notice.
   await join(f, 0);
   subs[0] = await saveCard(f, 0);
-  await travel(addDaysToDateKey(`${m3}-01`, -7));
+  const drops = () => db.notification.findMany({ where: { userId: f.residents[1], title: { startsWith: "Your price drops in" } } });
+  await travel(addDaysToDateKey(`${m3}-01`, -3));
   await generateRecurringMonth(planId, m3);
-  expect((await visits(subs[1], m3)).reduce((sum, visit) => sum + visit.cents!, 0)).toBe(15_500);
-  expect((await db.notification.findMany({ where: { userId: f.residents[1], title: { startsWith: "Your price drops in" } } })).map((row) => row.body)).toEqual([expect.stringContaining("from $187.00 to $170.50")]);
-  // It leaves, using the plan page. Counted late, month four cannot rise; month five can, with notice.
-  expect(await requestRecurringStop(f.residents[0], subs[0], "cancel")).toMatchObject({ status: "cancelled" });
-  await travel(addDaysToDateKey(`${m4}-01`, -3));
+  expect(await db.recurringPlanMonth.findUniqueOrThrow({ where: { planId_month: { planId, month: m3 } } })).toMatchObject({ countedHomes: 6, pricedHomes: 5 });
+  expect((await visits(subs[1], m3)).reduce((sum, visit) => sum + visit.cents!, 0)).toBe(17_000);
+  expect(await drops()).toHaveLength(0);
+  await travel(addDaysToDateKey(`${m4}-01`, -7));
   await generateRecurringMonth(planId, m4);
-  expect(await db.recurringPlanMonth.findUniqueOrThrow({ where: { planId_month: { planId, month: m4 } } })).toMatchObject({ countedHomes: 5, pricedHomes: 6 });
-  const told = () => db.notification.findMany({ where: { userId: f.residents[1], title: { startsWith: "Your price for" } } });
-  expect(await told()).toHaveLength(0);
+  expect((await visits(subs[1], m4)).reduce((sum, visit) => sum + visit.cents!, 0)).toBe(15_500);
+  expect((await drops()).map((row) => row.body)).toEqual([expect.stringContaining("from $187.00 to $170.50")]);
+  // It leaves, using the plan page. The smaller group keeps the lower price: prices never rise in the pilot (#146).
+  expect(await requestRecurringStop(f.residents[0], subs[0], "cancel")).toMatchObject({ status: "cancelled" });
   const m5 = monthOf(m4, 1);
   await travel(addDaysToDateKey(`${m5}-01`, -7));
   await generateRecurringMonth(planId, m5);
-  expect((await told())[0].body).toContain("from $170.50 to $187.00");
-  expect(await told()).toHaveLength(1);
+  expect(await db.recurringPlanMonth.findUniqueOrThrow({ where: { planId_month: { planId, month: m5 } } })).toMatchObject({ countedHomes: 5, pricedHomes: 6 });
+  expect((await visits(subs[1], m5)).reduce((sum, visit) => sum + visit.cents!, 0)).toBe(15_500);
+  expect(await db.notification.count({ where: { userId: f.residents[1], title: { startsWith: "Your price for" } } })).toBe(0);
 });
 const monthOf = (month: string, add: number) => { const [year, number] = month.split("-").map(Number); return new Date(Date.UTC(year, number - 1 + add, 1)).toISOString().slice(0, 7); };
 
@@ -385,8 +387,8 @@ it("ends everything when the resident moves out, so the next occupant owes nothi
   const [leaving] = f.residents;
   const month = monthKey(2);
   const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
-  const { quote } = await getServiceEnrollment(leaving, f.requestId, plain);
-  await expect(joinServiceEnrollment(leaving, f.requestId, { answers: plain, expectedTotalCents: quote.totalCents })).rejects.toThrow("own or rent");
+  const { quote, seller, termsVersion } = await getServiceEnrollment(leaving, f.requestId, plain);
+  await expect(joinServiceEnrollment(leaving, f.requestId, { answers: plain, expectedTotalCents: quote.totalCents, acceptedTermsVersion: termsVersion, acceptedSeller: seller.name })).rejects.toThrow("own or rent");
   await expect(setHomeResidency(leaving, f.communityId, { residency: "rent", confirmation: "older wording" })).rejects.toMatchObject({ status: 409 });
   await setHomeResidency(leaving, f.communityId, { residency: "rent", confirmation: RENTER_CONFIRMATION });
   await join(f, 0); // answers again, as an owner
@@ -437,8 +439,19 @@ async function declinedBill(beforeCharge?: (f: Fixture, visitId: string) => Prom
 }
 const work = async () => { for (let run = 0; run < 3; run++) await runRecurringFinancialWorker(); };
 
-it("pays the provider from day 40 when the resident has not paid, and never twice", async () => {
+it("pays the provider only after the resident pays, and tells the provider the payment failed", async () => {
   const f = await declinedBill();
+  money.balance = 100_000;
+  await travel(addDaysToDateKey(f.monthEnd, 50));
+  await work();
+  expect(f.transfers()).toHaveLength(0);
+  expect(await db.recurringCharge.findUniqueOrThrow({ where: { id: f.chargeId } })).toMatchObject({ providerAdvancedAt: null });
+  expect(await db.notification.count({ where: { userId: f.provider, title: "A resident’s payment did not go through" } })).toBe(1);
+});
+
+it("pays the provider from day 40 when that promise is switched on, and never twice", async () => {
+  const f = await declinedBill();
+  vi.stubEnv("PROVIDER_PAY_GUARANTEE", "1");
   money.balance = 100_000;
   await travel(addDaysToDateKey(f.monthEnd, 39));
   await work();
@@ -835,6 +848,7 @@ it("tells a resident their payment went through, and a provider what it was sent
   expect(await db.outboxEvent.count({ where: { dedupeKey: { startsWith: `email:service:receipt:${f.chargeId}` } } })).toBe(0);
 
   const g = await declinedBill();
+  vi.stubEnv("PROVIDER_PAY_GUARANTEE", "1");
   money.balance = 100_000;
   const paidOn = addDaysToDateKey(g.monthEnd, 41);
   await travel(paidOn);
@@ -1242,7 +1256,7 @@ it("covers every service template in the first-charge test (#118)", () => {
   expect(SERVICE_TEMPLATES.map((template) => template.serviceKey).sort()).toEqual(["gardener", "pest_control", "pool_care"]);
 });
 
-it("moves the homes to a backup provider at the same price or less, and pays each provider for its own visits (#141)", async () => {
+it("changes to a backup provider only for the residents who accept it, and pays each provider for its own visits (#141, #146)", async () => {
   const f = await award(6, "pool_care", POOL, "pool_care");
   const admin = await db.user.findUniqueOrThrow({ where: { id: f.admin } });
   const [m1, m2] = [2, 3].map(monthKey), anchor = `${m1}-01`;
@@ -1274,45 +1288,38 @@ it("moves the homes to a backup provider at the same price or less, and pays eac
   await expect(record(costly.agreementId, f.admin)).rejects.toThrow("cannot cost any home more");
   await expect(record(backup.agreementId, f.manager)).rejects.toThrow("Only an active admin");
 
-  await setServicePause(f.residents[3], f.requestId, true);
-  expect(await move(backup.agreementId)).toMatchObject({ startDate: day, moved: 6 });
+  expect(await move(backup.agreementId)).toMatchObject({ startDate: day, homes: 6 });
   expect(await move(backup.agreementId)).toMatchObject({ already: true });
-  const moved = await db.recurringSubscription.findMany({ where: { planId: newPlan } });
-  expect(moved).toHaveLength(5);
-  const old = await db.recurringSubscription.findMany({ where: { planId: oldPlan } });
-  for (const sub of moved) expect(sub).toMatchObject({ status: "active", startDate: day, paymentMethodId: old.find((row) => row.id === sub.movedFromId)!.paymentMethodId, residentPausedAt: sub.payerUserId === f.residents[3] ? expect.any(Date) : null });
+  // Nobody is signed up or billed by the new provider until they accept its contract.
+  expect(await db.serviceTemplateEnrollment.count({ where: { agreementId: backup.agreementId } })).toBe(0);
+  expect(await db.recurringSubscription.count({ where: { planId: newPlan } })).toBe(0);
   expect(await db.recurringPlan.findUniqueOrThrow({ where: { id: oldPlan } })).toMatchObject({ status: "ending", endEffectiveDate: day });
   expect((await visits(subs[0], m1)).filter((visit) => visit.date >= day).every((visit) => visit.status === "cancelled")).toBe(true);
-
-  // One notice about the move, with the card and without, and none of the usual joining or ending ones.
-  const since = async (userId: string) => (await db.notification.findMany({ where: { userId, OR: [{ title: { contains: "takes over" } }, { title: { contains: "is ending" } }, { title: { contains: "You joined" } }, { title: { contains: "has ended" } }, { title: { contains: "another provider" } }, { title: { contains: "You take over" } }] }, orderBy: { createdAt: "asc" } })).map((row) => `${row.title}|${row.body}`);
-  const carded = (await since(f.residents[0])).slice(1), cardless = (await since(f.residents[5])).slice(1);
-  expect(carded).toEqual([expect.stringMatching(/takes over your .*saved card is used/)]);
-  expect(cardless).toEqual([expect.stringMatching(/takes over your .*Save a card to get visits/)]);
-  expect(await since(f.provider)).toEqual([expect.stringContaining("moves to another provider")]);
-  expect(await since(backup.provider)).toEqual([expect.stringContaining("6 homes move to you")]);
+  const told = async (userId: string, title: string) => (await db.notification.findMany({ where: { userId, title: { contains: title } } })).map((row) => row.body);
+  expect(await told(f.residents[0], "Choose if")).toEqual([expect.stringMatching(/accept its contract.*If you do nothing, your service ends/)]);
+  expect(await told(f.provider, "moves to another provider")).toHaveLength(1);
+  expect(await told(backup.provider, "You can take over")).toEqual([expect.stringContaining("6 homes")]);
   expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ state: "ending", replacement: { startDate: day } });
 
-  // Leaving the old service before the change leaves the new one too.
-  await cancelServiceEnrollment(f.residents[1], f.requestId);
-  expect((await db.recurringSubscription.findMany({ where: { payerUserId: f.residents[1] } })).map((row) => row.status)).toEqual(["cancelled", "cancelled"]);
+  // Three accept. Their visits start on the day of the change, so the two providers never overlap.
+  const taking = { ...f, ...backup };
+  const accepted: string[] = [];
+  for (let index = 0; index < 3; index++) { await join(taking, index); accepted.push(await saveCard(taking, index)); }
+  expect((await db.recurringSubscription.findMany({ where: { planId: newPlan } })).map((row) => row.startDate)).toEqual([day, day, day]);
 
-  // On the day, the old plan ends. Three homes are left with visits, and are not priced as a smaller group than before.
   await travel(day);
   await runRecurringPlanLifecycle();
   await sweepServiceNotices();
   expect(await db.recurringPlan.findUniqueOrThrow({ where: { id: oldPlan } })).toMatchObject({ status: "ended" });
-  expect(await db.recurringPlanMonth.findFirstOrThrow({ where: { planId: newPlan, month: day.slice(0, 7) } })).toMatchObject({ countedHomes: 3, pricedHomes: 5 });
-  expect((await since(f.residents[0])).slice(1)).toEqual(carded);
-  const mine = moved.find((row) => row.payerUserId === f.residents[0])!;
-  const next = (await visits(mine.id, day.slice(0, 7)))[0];
+  expect(await db.recurringSubscription.count({ where: { planId: newPlan, status: "active" } })).toBe(3);
+  const next = (await visits(accepted[0], day.slice(0, 7)))[0];
   expect(next.date).toBe(day);
-  await complete({ ...f, provider: backup.provider, agreementId: backup.agreementId }, next);
+  await complete(taking, next);
   expect(await db.serviceVisit.count({ where: { recurringSubscriptionId: { in: subs }, occurrence: { recurringLocalDate: { gte: day } }, status: { not: "cancelled" } } })).toBe(0);
 
   await travel(`${m2}-01`);
-  await db.serviceVisit.updateMany({ where: { recurringSubscriptionId: { in: [subs[0], mine.id] }, status: { in: ["scheduled", "unscheduled"] } }, data: { status: "skipped", statusChangedAt: new Date() } });
-  const bills = [await sealRecurringMonth(oldPlan, subs[0], m1), await sealRecurringMonth(newPlan, mine.id, m1)];
+  await db.serviceVisit.updateMany({ where: { recurringSubscriptionId: { in: [subs[0], accepted[0]] }, status: { in: ["scheduled", "unscheduled"] } }, data: { status: "skipped", statusChangedAt: new Date() } });
+  const bills = [await sealRecurringMonth(oldPlan, subs[0], m1), await sealRecurringMonth(newPlan, accepted[0], m1)];
   const charges = [];
   for (const bill of bills) charges.push(await prepareRecurringCharge({ monthlyBillId: bill.id }));
   expect(charges).toMatchObject([{ providerUserId: f.provider, providerAmountCents: planned[0].cents }, { providerUserId: backup.provider, providerAmountCents: next.cents }]);

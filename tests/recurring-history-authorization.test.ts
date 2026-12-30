@@ -1,9 +1,9 @@
 import {beforeEach, afterEach, expect, it, vi} from 'vitest';
-const db=vi.hoisted(()=>({user:{findUnique:vi.fn()},recurringPlan:{findUnique:vi.fn()},recurringSubscription:{findFirst:vi.fn()},recurringCharge:{findMany:vi.fn()},recurringChargeLine:{findMany:vi.fn()}}));
+const db=vi.hoisted(()=>({user:{findUnique:vi.fn(),findMany:async()=>[]},serviceTemplateEnrollment:{findMany:async()=>[{id:'enrollment',sellerName:'Sparkle Pools'}]},recurringPlan:{findUnique:vi.fn()},recurringSubscription:{findFirst:vi.fn(),findMany:async()=>[{id:'subscription',enrollmentId:'enrollment'}]},recurringCharge:{findMany:vi.fn()},recurringChargeLine:{findMany:vi.fn()}}));
 vi.mock('@/lib/server/db',()=>({db}));
 vi.mock('@/lib/server/hoa',()=>({HoaWorkflowError:class extends Error {constructor(message:string,public status:number){super(message);}}}));
 import {getRecurringPaymentHistory} from '@/lib/server/recurring-payments';
-const charge={id:'charge',planId:'plan',monthlyBillId:'bill',localMonth:'2026-11',status:'partially_refunded',amountCents:1001,currency:'usd',refundedCents:1000,stripeChargeId:'ch_private',customerId:'cus_private',paymentMethodId:'pm_private',providerAccountId:'acct_private',receiptEmail:'private@example.test',reconciliationHoldReason:'private_processor_reason'};
+const charge={id:'charge',subscriptionId:'subscription',planId:'plan',monthlyBillId:'bill',localMonth:'2026-11',status:'partially_refunded',amountCents:1001,currency:'usd',refundedCents:1000,stripeChargeId:'ch_private',customerId:'cus_private',paymentMethodId:'pm_private',providerAccountId:'acct_private',receiptEmail:'private@example.test',reconciliationHoldReason:'private_processor_reason'};
 beforeEach(()=>{
  vi.clearAllMocks();
  for(const name of ['RECURRING_PLANS','RECURRING_TEST_PAYMENTS','STRIPE_TEST_PAYMENTS'])vi.stubEnv(name,'1');

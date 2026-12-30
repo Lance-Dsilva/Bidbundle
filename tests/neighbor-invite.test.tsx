@@ -88,7 +88,7 @@ describe("following an invite link", () => {
   it("passes the remembered link to the join", async () => {
     m.mutation.mockResolvedValue({ ok: true, user: { id: "neighbor" } });
     m.join.mockResolvedValue({});
-    const body = { action: "join", answers: { spa: "no" }, expectedTotalCents: 18_700 };
+    const body = { action: "join", answers: { spa: "no" }, expectedTotalCents: 18_700, acceptedTermsVersion: "v1", acceptedSeller: "Blue Pools" };
     await joinRoute(new Request("https://bundleen.test/api/x", { method: "POST", headers: { "Content-Type": "application/json", cookie: `other=1; bundleen_neighbor_invite=${code}` }, body: JSON.stringify(body) }), { params: Promise.resolve({ requestId: "request" }) });
     expect(m.join).toHaveBeenCalledWith("neighbor", "request", body, code);
   });

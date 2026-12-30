@@ -13,7 +13,7 @@ const noStore = { "Cache-Control": "private, no-store" };
 const answers = z.record(z.string().regex(/^[a-z][a-z0-9_]{1,39}$/), z.string().regex(/^[a-z][a-z0-9_]{1,39}$/));
 const schema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("quote"), answers }),
-  z.strictObject({ action: z.literal("join"), answers, expectedTotalCents: z.number().int().min(0).max(2_147_483_647) }),
+  z.strictObject({ action: z.literal("join"), answers, expectedTotalCents: z.number().int().min(0).max(2_147_483_647), acceptedTermsVersion: z.string().min(1).max(40), acceptedSeller: z.string().min(1).max(300) }),
   z.strictObject({ action: z.literal("pause") }),
   z.strictObject({ action: z.literal("resume") }),
   z.strictObject({ action: z.literal("start_billing"), termsToken: z.string().min(1).max(128), accepted: z.literal(true) }),

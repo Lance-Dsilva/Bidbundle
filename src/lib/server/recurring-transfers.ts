@@ -11,12 +11,14 @@ import { recurringMonthBounds } from "@/lib/server/recurring-calendar";
 import { addDaysToDateKey, zonedDateKey } from "@/lib/server/timezone";
 import { paymentCashCents, paymentRefundedCashCents, providerTransferSource } from "@/lib/referral-credit-amounts";
 import { recordReferralPaymentSuccess } from "@/lib/server/referral-credits";
-/** Owner decision: a provider is paid for completed visits within 45 days after the
- * service month, even if the resident has not paid. Starting on day 40 leaves days to retry. */
+/** A provider is paid after the resident's payment clears (provider agreement 4.4 and 4.5).
+ * PROVIDER_PAY_GUARANTEE=1 brings back the earlier promise: paid within 45 days after the
+ * service month even if the resident has not paid. Starting on day 40 leaves days to retry. */
+export const providerPayGuaranteed=()=>process.env.PROVIDER_PAY_GUARANTEE==="1";
 export const PROVIDER_ADVANCE_DAYS=40;
 const ADVANCE_STATUSES=["pending","failed","requires_action","canceled"];
 export function providerAdvanceDue(c:Pick<RecurringCharge,"status"|"paidAt"|"localMonth"|"amountCents"|"cashAmountCents">,timezone:string,now=new Date()){
- return ADVANCE_STATUSES.includes(c.status)&&!c.paidAt&&paymentCashCents(c)>0&&zonedDateKey(now,timezone)>=addDaysToDateKey(recurringMonthBounds(c.localMonth,timezone).next,PROVIDER_ADVANCE_DAYS);
+ return providerPayGuaranteed()&&ADVANCE_STATUSES.includes(c.status)&&!c.paidAt&&paymentCashCents(c)>0&&zonedDateKey(now,timezone)>=addDaysToDateKey(recurringMonthBounds(c.localMonth,timezone).next,PROVIDER_ADVANCE_DAYS);
 }
 export const ADVANCE_NEEDS_FUNDS="Bundleen’s Stripe balance cannot cover this provider payment yet.";
 const remoteId=(v:string|{id:string}|null)=>typeof v==="string"?v:v?.id??null;

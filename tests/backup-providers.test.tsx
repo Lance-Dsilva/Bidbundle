@@ -23,19 +23,19 @@ const service: ReplaceableService = {
 };
 const input = { fromAgreementId: "old", toAgreementId: "new", expectedStartDate: "2027-03-15" };
 const post = (body: unknown) => POST(new Request("https://bundleen.test/x", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }));
-beforeEach(() => { vi.clearAllMocks(); m.allowed = true; m.replace.mockResolvedValue({ startDate: "2027-03-15", moved: 5, already: false }); });
+beforeEach(() => { vi.clearAllMocks(); m.allowed = true; m.replace.mockResolvedValue({ startDate: "2027-03-15", homes: 5, already: false }); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 it("asks for a second click, then moves the homes on the date shown", async () => {
-  const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ moved: 5 }));
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ homes: 5 }));
   vi.stubGlobal("fetch", fetch);
   render(<BackupProviderList services={[service]} />);
   expect(screen.getAllByRole("button")).toHaveLength(1);
   expect(screen.getByText("Costs more for some homes, so it can’t take over.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Move the homes on Monday, March 15" }));
+  fireEvent.click(screen.getByRole("button", { name: "Change provider on Monday, March 15" }));
   expect(fetch).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Yes, move the homes" }));
-  expect((await screen.findByRole("status")).textContent).toContain("5 homes moved");
+  fireEvent.click(screen.getByRole("button", { name: "Yes, change provider" }));
+  expect((await screen.findByRole("status")).textContent).toContain("5 homes asked to accept New Pools");
   expect(JSON.parse(fetch.mock.calls[0][1].body as string)).toEqual(input);
 });
 

@@ -1095,6 +1095,10 @@ model ServiceTemplateEnrollment {
   /// Fee settings the price was quoted with (#118), so a bill repeats the exact calculation.
   feeBps       Int?
   feeMinCents  Int?
+  /// The provider that sells the service, and the contract and terms the resident accepted (#146).
+  sellerName      String?
+  termsVersion    String?
+  termsAcceptedAt DateTime?
 
   @@index([agreementId, status])
   @@index([payerUserId, status])

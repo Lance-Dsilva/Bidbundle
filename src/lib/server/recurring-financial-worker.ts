@@ -6,7 +6,7 @@ import { QUALITY_REPORT_WINDOW_MS } from "@/lib/validation/service-quality";
 import { db } from "@/lib/server/db";
 import { sealRecurringMonth } from "@/lib/server/recurring-plans";
 import { chargeRecurringSource } from "@/lib/server/recurring-payments";
-import { ADVANCE_NEEDS_FUNDS, PROVIDER_ADVANCE_DAYS, transferRecurringCharge } from "@/lib/server/recurring-transfers";
+import { ADVANCE_NEEDS_FUNDS, PROVIDER_ADVANCE_DAYS, providerPayGuaranteed, transferRecurringCharge } from "@/lib/server/recurring-transfers";
 import { applyPaymentPause, homesToCheck, retryFailedPayment } from "@/lib/server/recurring-payment-pause";
 import { processRecurringRefund } from "@/lib/server/recurring-refunds";
 type Candidate={key:string;planId:string;subscriptionId:string;month:string;visitId:string|null};
@@ -62,11 +62,11 @@ export async function runRecurringFinancialWorker(deadline=Date.now()+20_000){
  }
  return result;
 }
-/** Unpaid long enough after the service month that Bundleen pays the provider itself. */
+/** Unpaid long enough after the service month that Bundleen pays the provider itself, when that promise is on. A payment already begun is always finished. */
 async function overdueForProvider(mode:string){return db.$queryRaw<Array<{id:string}>>`
  SELECT c.id FROM "RecurringCharge" c JOIN "RecurringPlan" p ON p.id=c."planId"
  WHERE c."stripeMode"=${mode} AND c."stripeTransferId" IS NULL AND c."reconciliationHoldReason" IS NULL
-  AND (c."providerAdvancedAt" IS NOT NULL OR (c."transferAttemptedAt" IS NULL AND c."paidAt" IS NULL AND c.status IN ('pending','failed','requires_action','canceled')))
+  AND (c."providerAdvancedAt" IS NOT NULL OR (${providerPayGuaranteed()} AND c."transferAttemptedAt" IS NULL AND c."paidAt" IS NULL AND c.status IN ('pending','failed','requires_action','canceled')))
   AND coalesce(c."cashAmountCents",c."amountCents")>0
   AND (clock_timestamp() AT TIME ZONE p.timezone)::date>=((c."localMonth"||'-01')::date+interval '1 month')::date+${PROVIDER_ADVANCE_DAYS}::integer
  ORDER BY c."updatedAt",c.id LIMIT 10`;}

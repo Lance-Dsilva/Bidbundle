@@ -15,7 +15,7 @@ const billing = (over: Partial<EnrollmentBillingClientView> = {}): EnrollmentBil
   prices: [{ month: "2027-02", homes: 5, totalCents: 18_700, final: true }, { month: "2027-03", homes: 6, totalCents: 17_050, final: false }],
   offer: { termsToken: "token", monthlyMaximumCents: 18_700, feeBps: 1000, feeMinCents: 200 }, ...over,
 });
-const show = (view: EnrollmentBillingClientView, onSaved = vi.fn(async () => {})) => { render(<EnrollmentBilling path="/enroll" unit="per month" billing={view} onSaved={onSaved} />); return onSaved; };
+const show = (view: EnrollmentBillingClientView, onSaved = vi.fn(async () => {})) => { render(<EnrollmentBilling path="/enroll" unit="per month" seller="Sparkle Pools" billing={view} onSaved={onSaved} />); return onSaved; };
 const body = (call: number) => JSON.parse(mocks.fetch.mock.calls[call][1].body);
 beforeEach(() => { vi.resetAllMocks(); vi.stubGlobal("fetch", mocks.fetch); });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });

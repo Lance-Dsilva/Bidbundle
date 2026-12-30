@@ -3,7 +3,7 @@ const m=vi.hoisted(()=>({raw:vi.fn(),cursor:vi.fn(),cursorUpdate:vi.fn(),charges
 vi.mock('@/lib/server/db',()=>{const tx={$queryRaw:m.raw,recurringFinancialCursor:{upsert:vi.fn(),findUniqueOrThrow:m.cursor,update:m.cursorUpdate},recurringCharge:{findMany:m.charges,update:m.updateCharge},recurringChargeRefund:{findMany:m.refunds,update:m.updateRefund}};return{db:{...tx,$transaction:(fn:(t:typeof tx)=>unknown)=>fn(tx)}};});
 vi.mock('@/lib/server/recurring-plans',()=>({sealRecurringMonth:m.seal}));
 vi.mock('@/lib/server/recurring-payments',()=>({chargeRecurringSource:m.charge}));
-vi.mock('@/lib/server/recurring-transfers',()=>({transferRecurringCharge:m.transfer,ADVANCE_NEEDS_FUNDS:'needs funds',PROVIDER_ADVANCE_DAYS:40}));
+vi.mock('@/lib/server/recurring-transfers',()=>({transferRecurringCharge:m.transfer,ADVANCE_NEEDS_FUNDS:'needs funds',PROVIDER_ADVANCE_DAYS:40,providerPayGuaranteed:()=>true}));
 vi.mock('@/lib/server/recurring-refunds',()=>({processRecurringRefund:m.refund}));
 vi.mock('@/lib/server/recurring-payment-notifications',()=>({notifyRecurringPaymentProblem:m.notify,notifyProviderAdvance:m.notifyAdvance}));
 import {runRecurringFinancialWorker} from '@/lib/server/recurring-financial-worker';

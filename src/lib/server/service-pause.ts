@@ -56,7 +56,7 @@ export async function setServicePause(userId: string, requestId: string, paused:
   const text = (forResident: boolean) => paused
     ? forResident
       ? [`Your ${service} is paused`, `You get no visits and pay for none until you resume.${change.date ? ` The visit on ${longDay(change.date)} is too close to stop, so it still happens and is charged if completed.` : ""} Resume any time from your community page.`]
-      : [`${home} paused ${service}`, `Please do not visit ${home} until we tell you it resumed.${change.date ? ` The visit on ${longDay(change.date)} still happens.` : ""} You are paid for every visit you completed.`]
+      : [`${home} paused ${service}`, `Please do not visit ${home} until we tell you it resumed.${change.date ? ` The visit on ${longDay(change.date)} still happens.` : ""} You are paid for completed visits when the resident pays.`]
     : forResident
       ? [`Your ${service} is on again`, change.owes ? "You resumed the service, but a bill is still unpaid. Visits start again after you pay it." : `Your visits start again ${from}. You pay only for completed visits.`]
       : [`${home} resumed ${service}`, `Visits to ${home} start again ${from}. Please add the home back to your day plan.`];
