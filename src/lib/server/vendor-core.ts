@@ -3,6 +3,7 @@ import { Prisma, type VendorLead } from "@/generated/prisma/client";
 import { db } from "@/lib/server/db";
 import { VendorSourcingError } from "@/lib/server/vendor-errors";
 import { parsePoolTemplate, poolTierCounts } from "@/lib/pool-bid-template";
+import { snapshotDisplay } from "@/lib/service-templates/display";
 import { distanceMiles } from "@/lib/geo";
 import type { VendorRequestSummary } from "@/lib/vendor-sourcing-types";
 import { normalizeVendorClass } from "@/lib/server/vendor-cslb";
@@ -42,6 +43,7 @@ export function publicVendorRequest(request: VendorRequest): VendorRequestSummar
   const location = vendorRequestLocation(request);
   return { id: request.id, category: request.category, areaLabel: [location.locality, location.region].filter(Boolean).join(", ") || "the community service area",
     homeCount: request.participations.length, biddingClosesAt: request.biddingClosesAt!.toISOString(),
+    serviceTemplate: request.serviceTemplateKey ? snapshotDisplay(request.serviceTemplateSnapshot) : null,
     poolTemplate: parsePoolTemplate(request.poolTemplate), tierCounts: poolTierCounts(request.participations), requiresAfterPhoto: request.requiresAfterPhoto };
 }
 export function vendorLeadMatch(lead: VendorLead, request: VendorRequest, now = new Date()): { distanceMi: number | null; reason: string | null } {

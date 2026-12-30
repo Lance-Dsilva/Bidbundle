@@ -1,3 +1,4 @@
+import { listRateCards } from "@/lib/server/rate-cards-admin";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -279,6 +280,20 @@ describe("public claim and proposal permission remain narrow", () => {
     expect((await first.vendorRequestInvitation.findUniqueOrThrow({ where: { id: invite.row.id } })).submittedAt).not.toBeNull();
     await expect(run(first, () => awardBid(f.manager.id, f.requestId, { bidId: bid.id, expectedBidVersion: saved.version }))).rejects.toBeDefined();
     expect(await first.serviceAgreement.count({ where: { requestId: f.requestId } })).toBe(0);
+  });
+  it("takes a rate card for a standard service from the invitation link (#119)", async () => {
+    const f = await seed(); vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", "1");
+    f.requestId = await run(first, () => createHoaRequest(f.manager.id, f.community.id, hoaRequestCreateSchema.parse({ title: "PRIVATE_REQUEST_TITLE", category: "pool_care", description: "PRIVATE_ACCESS_NOTES", kind: "optional_group", publish: true, serviceTemplateKey: "pool_care",
+      recurrenceLabel: null, recurrenceIntervalDays: null, totalOccurrences: 1, minHomes: null, maxHomes: null, enrollmentClosesAt: null, biddingClosesAt: new Date(Date.now() + 8 * 86400000).toISOString(), poolTemplate: null })));
+    const item = await lead(f); const invite = await invitation(f, item), claimant = await invitedActor(f, item);
+    const summary = await run(first, () => getPublicBidSummary(invite.token));
+    expect(summary.request.serviceTemplate).toMatchObject({ serviceKey: "pool_care" });
+    expect(JSON.stringify(summary)).not.toMatch(/PRIVATE_|@example/);
+    await run(first, () => claimVendorInvitation(claimant.id, invite.token));
+    const rateCard = { serviceKey: "pool_care", tierCents: { "3_5": 17_000, "6_9": 15_500, "10_19": 13_500, "20_plus": 11_500 }, adjustmentCents: { pool_size: { large: 2_500 }, spa: { yes: 1_500 } } };
+    const bid = await run(first, () => submitInvitedProposal(claimant.id, invite.token, bidSubmitSchema.parse({ pricingBasis: "rate_card", rateCard, validUntil: new Date(Date.now() + 86400000).toISOString() })));
+    expect(await first.serviceBid.findUniqueOrThrow({ where: { id: bid.id }, include: { rateCards: true } })).toMatchObject({ pricingBasis: "rate_card", perHomeCents: 17_000, vendorInvitationId: invite.row.id, rateCards: [{ serviceKey: "pool_care", rateCard }] });
+    expect((await run(first, () => listRateCards())).rows).toEqual(expect.arrayContaining([expect.objectContaining({ id: bid.id, area: "Synthetic City, CA 90001", status: "waiting" })]));
   });
   it("does not let a different provider submit through someone else's invitation", async () => {
     const f = await seed(); await open(f); const item = await lead(f); const invite = await invitation(f, item), claimant = await invitedActor(f, item);

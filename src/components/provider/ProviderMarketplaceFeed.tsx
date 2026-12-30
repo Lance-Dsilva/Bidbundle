@@ -564,7 +564,7 @@ const centsToInput = (cents: number | undefined) => cents === undefined ? "" : (
  * price per option. The scope is the template's, shown for reference; the
  * server checks every price against the request's frozen template.
  */
-export function RateCardForm({ item, disabled, onSubmit }: { item: ProviderFeedItem; disabled: boolean; onSubmit: (body: Record<string, unknown>) => void }) {
+export function RateCardForm({ item, disabled, onSubmit }: { item: Pick<ProviderFeedItem, "serviceTemplate" | "myBid">; disabled: boolean; onSubmit: (body: Record<string, unknown>) => void }) {
   const template = item.serviceTemplate!;
   const current = item.myBid?.rateCard ?? null;
   const [error, setError] = useState<{ message: string; field: string | null } | null>(null);
