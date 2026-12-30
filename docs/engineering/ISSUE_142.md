@@ -28,3 +28,7 @@ Enabled cleanup processes at most 200 homes per transaction. It locks `Community
 The optional PostgreSQL regression suite runs only with `ACCESS_NOTES_TEST_DATABASE_URL` pointing to a disposable localhost database named `review171`. It exercises actual Prisma filtering and concurrent service activation/resident-edit transactions. Never point it at a shared database. The local fixture schema is intentionally limited to the fields used by the retention query.
 
 All deployments sharing the database must use the same persistent encryption key. Backfill automatically converts at most 200 legacy plaintext notes per outbox run after the key exists, using compare-and-swap; do not rotate the key without a separately reviewed re-encryption plan.
+
+## Notes for one service
+
+A resident can also write notes for one standard service. Its provider sees them with the home's notes, and the home's other providers do not. They are kept with the home's notes in the same encrypted `CommunityUnit.accessNotes` value (`src/lib/access-notes-document.ts`), so deletion, move-out and the audited admin view cover them, and no schema change is needed. A box appears for each standard service the home is enrolled in, and for any service that already has notes. Every reader must go through `parseAccessNotes`: the decrypted value can hold several services' notes.

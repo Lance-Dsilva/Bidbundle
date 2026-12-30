@@ -4,12 +4,13 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { apiFetch, ApiError } from "@/lib/api";
 
-type AccessNotesView = { home: { label: string; accessNotes: string | null } | null; available: boolean };
+type AccessNotesView = { home: { label: string; accessNotes: string | null; services: Array<{ serviceKey: string; name: string; notes: string | null }> } | null; available: boolean };
 
 /** The resident's gate code and pet notes for their own home (#142). */
 export function HomeAccessNotesCard() {
   const [view, setView] = useState<AccessNotesView | null>(null);
   const [notes, setNotes] = useState("");
+  const [serviceNotes, setServiceNotes] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
@@ -20,6 +21,7 @@ export function HomeAccessNotesCard() {
         if (!active) return;
         setView(loaded);
         setNotes(loaded.home?.accessNotes ?? "");
+        setServiceNotes(Object.fromEntries((loaded.home?.services ?? []).map((service) => [service.serviceKey, service.notes ?? ""])));
       })
       .catch(() => { if (active) setMessage({ tone: "error", text: "We could not load your access notes." }); });
     return () => { active = false; };
@@ -32,8 +34,8 @@ export function HomeAccessNotesCard() {
     setBusy(true);
     setMessage(null);
     try {
-      await apiFetch("/homeowner/access-notes", { method: "PUT", body: JSON.stringify({ accessNotes: notes }) });
-      setMessage({ tone: "ok", text: notes.trim() ? "Access notes saved." : "Access notes removed." });
+      await apiFetch("/homeowner/access-notes", { method: "PUT", body: JSON.stringify({ accessNotes: notes, serviceNotes }) });
+      setMessage({ tone: "ok", text: [notes, ...Object.values(serviceNotes)].some((text) => text.trim()) ? "Access notes saved." : "Access notes removed." });
     } catch (caught) {
       setMessage({ tone: "error", text: caught instanceof ApiError ? caught.message : "We could not save your access notes." });
     } finally {
@@ -61,6 +63,23 @@ export function HomeAccessNotesCard() {
         disabled={!view.available || busy}
         style={{ width: "100%", borderRadius: 12, border: "1px solid var(--border-warm)", padding: "8px 12px", fontSize: 14, background: "var(--bg-card)", color: "var(--ink-900)" }}
       />
+      {view.home.services.map((service) => (
+        <div key={service.serviceKey} style={{ marginTop: 12 }}>
+          <label htmlFor={`access-notes-${service.serviceKey}`} style={{ display: "block", fontWeight: 600, fontSize: 13, color: "var(--ink-900)" }}>
+            Only for {service.name.toLowerCase()}
+          </label>
+          <p style={{ fontSize: 11, color: "var(--ink-500)", margin: "4px 0 6px" }}>Your other providers do not see this.</p>
+          <textarea
+            id={`access-notes-${service.serviceKey}`}
+            maxLength={500}
+            rows={2}
+            value={serviceNotes[service.serviceKey] ?? ""}
+            onChange={(event) => setServiceNotes((current) => ({ ...current, [service.serviceKey]: event.target.value }))}
+            disabled={!view.available || busy}
+            style={{ width: "100%", borderRadius: 12, border: "1px solid var(--border-warm)", padding: "8px 12px", fontSize: 14, background: "var(--bg-card)", color: "var(--ink-900)" }}
+          />
+        </div>
+      ))}
       {!view.available ? (
         <p style={{ fontSize: 11, color: "var(--ink-500)", marginTop: 6 }}>Access notes are not available right now.</p>
       ) : null}

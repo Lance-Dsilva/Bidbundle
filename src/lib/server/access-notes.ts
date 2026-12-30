@@ -1,9 +1,11 @@
 import "server-only";
 
+import { formatAccessNotes, parseAccessNotes } from "@/lib/access-notes-document";
+import { getServiceTemplate } from "@/lib/service-templates/catalog";
 import { recordAudit } from "@/lib/server/audit";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { db } from "@/lib/server/db";
-import { ACCESS_NOTES_PREFIX, accessNotesKey, openAccessNotes, sealAccessNotes } from "@/lib/server/access-notes-crypto";
+import { ACCESS_NOTES_PREFIX, AccessNotesUnavailableError, accessNotesKey, openAccessNotes, sealAccessNotes } from "@/lib/server/access-notes-crypto";
 
 export { AccessNotesUnavailableError } from "@/lib/server/access-notes-crypto";
 
@@ -19,21 +21,48 @@ async function residentHome(userId: string): Promise<{ id: string; label: string
   return membership?.unit ?? null;
 }
 
-export type ResidentAccessNotes = { home: { label: string; accessNotes: string | null } | null; available: boolean };
+export type ServiceAccessNotes = { serviceKey: string; name: string; notes: string | null };
+export type ResidentAccessNotes = { home: { label: string; accessNotes: string | null; services: ServiceAccessNotes[] } | null; available: boolean };
 
 /** The signed-in resident's own home and notes. The home comes from their membership. */
 export async function getResidentAccessNotes(userId: string): Promise<ResidentAccessNotes> {
   const home = await residentHome(userId);
   const available = accessNotesKey() !== null;
   if (!home) return { home: null, available };
-  return { home: { label: home.label, accessNotes: openAccessNotes(home.accessNotes, home.id) }, available };
+  const document = parseAccessNotes(openAccessNotes(home.accessNotes, home.id));
+  // A box for each standard service the home has, and for any it already wrote notes for.
+  const enrollments = await db.serviceTemplateEnrollment.findMany({
+    where: { unitId: home.id, status: "active", agreement: { status: "active" } },
+    select: { agreement: { select: { request: { select: { serviceTemplateKey: true } } } } },
+  });
+  const keys = new Set([...enrollments.map((entry) => entry.agreement.request.serviceTemplateKey), ...Object.keys(document.services)]);
+  const services = [...keys].flatMap((serviceKey) => {
+    const template = serviceKey ? getServiceTemplate(serviceKey) : undefined;
+    return template && serviceKey ? [{ serviceKey, name: template.displayName, notes: document.services[serviceKey] ?? null }] : [];
+  }).sort((a, b) => a.name.localeCompare(b.name));
+  return { home: { label: home.label, accessNotes: document.home, services }, available };
 }
 
-export async function saveResidentAccessNotes(userId: string, notes: string | null): Promise<"saved" | "no_home"> {
-  const home = await residentHome(userId);
-  if (!home) return "no_home";
-  await db.communityUnit.update({ where: { id: home.id }, data: { accessNotes: sealAccessNotes(notes, home.id) } });
-  return "saved";
+/** Saves the notes for every provider, and those of each service sent. Services left out keep theirs. */
+export async function saveResidentAccessNotes(userId: string, notes: string | null, serviceNotes: Record<string, string | null> = {}): Promise<"saved" | "no_home"> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const home = await residentHome(userId);
+    if (!home) return "no_home";
+    // Without the key, saved service notes can't be read and would be lost.
+    if (home.accessNotes && !accessNotesKey()) throw new AccessNotesUnavailableError();
+    const { services } = parseAccessNotes(openAccessNotes(home.accessNotes, home.id));
+    for (const [serviceKey, value] of Object.entries(serviceNotes)) {
+      if (value) services[serviceKey] = value;
+      else delete services[serviceKey];
+    }
+    // Saves only over the notes just read, so two saves at once can't drop one.
+    const saved = await db.communityUnit.updateMany({
+      where: { id: home.id, accessNotes: home.accessNotes },
+      data: { accessNotes: sealAccessNotes(formatAccessNotes({ home: notes, services }), home.id) },
+    });
+    if (saved.count) return "saved";
+  }
+  throw new Error("Access notes kept changing while they were being saved.");
 }
 
 /**
@@ -47,7 +76,9 @@ export async function viewAccessNotesAsAdmin(actorUserId: string, communityId: s
     const notes = openAccessNotes(unit.accessNotes, unit.id);
     if (unit.accessNotes && notes === null) throw new HoaWorkflowError("These notes cannot be opened right now.", 409);
     await recordAudit(tx, { actorUserId, action: "hoa_unit_access_notes_viewed", targetType: "hoa_unit", targetId: unit.id, communityId });
-    return notes;
+    const document = parseAccessNotes(notes);
+    const services = Object.entries(document.services).map(([key, value]) => `${getServiceTemplate(key)?.displayName ?? key}: ${value}`);
+    return [document.home, ...services].filter(Boolean).join("\n") || null;
   });
 }
 
