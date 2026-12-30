@@ -211,3 +211,10 @@ form .consent,#feedback{font-size:.86rem;margin:0}
  .calculator{flex-direction:column;align-items:start}
 }
 @media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}*,*:before,*:after{transition:none!important;animation:none!important}}
+
+/* Services list in the shared panel. */
+.service-list{list-style:none;margin:20px 0 0;padding:0}
+.service-list li{display:grid;grid-template-columns:1fr auto;gap:4px 16px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.service-list span{font-size:.82rem;color:var(--green);text-align:right}
+.service-list p{grid-column:1/-1;margin:0;font-size:.92rem}
+.service-list button{grid-column:1/-1;justify-self:start;min-height:44px;padding:8px 18px;border:1px solid var(--green);border-radius:28px;font-size:.92rem;font-weight:700;color:var(--green)}

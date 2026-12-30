@@ -333,3 +333,12 @@ body[data-scene="0"] .quick:hover{color:var(--mint)}
 .signin:hover{color:var(--mint)}
 /* The smallest phones have no room beside the logo; the story menu has the same link. */
 @media(max-width:360px){header .signin{display:none}}
+
+/* Services list in the shared panel. */
+.service-list{list-style:none;margin:20px 0 0;padding:0}
+.service-list li{display:grid;grid-template-columns:1fr auto;gap:4px 16px;align-items:center;padding:14px 0;border-top:1px solid #fff2}
+.service-list span{font-size:.82rem;color:var(--mint);text-align:right}
+#panel .service-list p{grid-column:1/-1;margin:0;font-size:.92rem;opacity:.85}
+.service-list button{grid-column:1/-1;justify-self:start;min-height:44px;padding:8px 18px;border:var(--border);border-radius:28px;font-size:.92rem;font-weight:650}
+.cta.routes{flex-direction:row;align-items:center;gap:8px 18px}
+.cta.routes .secondary{margin:0}

@@ -18,6 +18,7 @@ vi.mock("@/lib/server/db", () => {
   return { db: { ...tx, $transaction: (fn: (client: typeof tx) => unknown) => fn(tx) } };
 });
 import { POST } from "@/app/api/admin/service-statuses/route";
+import { GET as listServices } from "@/app/api/service-interest/route";
 import { ServiceStatusList } from "@/components/admin/ServiceStatusList";
 import { ServiceCatalog } from "@/components/marketing/ServiceCatalog";
 import { comingSoonServices, currentServices, homepageServices } from "@/lib/server/service-status";
@@ -45,6 +46,15 @@ describe("service status", () => {
     state.gate.mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) });
     expect((await post({ serviceKey: "pool_care", status: "live" })).status).toBe(403);
     expect(state.rows).toEqual([]); expect(state.revalidate).not.toHaveBeenCalled();
+  });
+  it("gives the public homepage the saved statuses, and an error rather than old ones", async () => {
+    state.rows = [{ serviceKey: "pest_control", status: "live" }];
+    const { services } = await (await listServices()).json();
+    expect(services.find((service: { key: string }) => service.key === "pest_control")).toMatchObject({ status: "live", statusLabel: "Live" });
+    state.fail = true;
+    const failed = await listServices();
+    expect(failed.status).toBe(503);
+    expect(failed.headers.get("Cache-Control")).toBe("no-store");
   });
   it("uses the default statuses only in a build without a database", async () => {
     state.fail = true;
