@@ -54,27 +54,41 @@ export async function viewAccessNotesAsAdmin(actorUserId: string, communityId: s
 /** Eligibility is based on actual lifecycle changes, never the planned visit date.
  * An ended agreement's updatedAt is deliberately conservative: an administrative
  * edit may extend retention, but cannot erase notes before the actual end.
+ *
+ * In a standard service each home joins and leaves on its own, so a home that
+ * left is judged by its own enrollment and visits. The agreement, which goes on
+ * for the neighbors, protects only homes still enrolled in it. Other agreements
+ * have no enrollments and protect every home they serve.
  */
 export function staleAccessNotesWhere(cutoff: Date) {
   return {
     accessNotes: { not: null },
     OR: [{ templateEnrollments: { some: {} } }, { visits: { some: {} } }],
     templateEnrollments: { none: { OR: [
-      { status: "active", agreement: { status: "active" as const } },
+      { status: "active", agreement: { OR: [{ status: "active" as const }, { updatedAt: { gte: cutoff } }] } },
       { cancelledAt: { gte: cutoff } },
       { joinedAt: { gte: cutoff } },
-      { agreement: { updatedAt: { gte: cutoff } } },
     ] } },
     visits: { none: { OR: [
       { status: { in: ["unscheduled", "scheduled", "en_route", "in_progress", "blocked"] as Array<"unscheduled" | "scheduled" | "en_route" | "in_progress" | "blocked"> } },
-      { status: { not: "cancelled" as const }, occurrence: { agreement: { status: "active" as const } } },
+      { status: { not: "cancelled" as const }, occurrence: { agreement: { status: "active" as const, templateEnrollments: { none: {} } } } },
       { updatedAt: { gte: cutoff } },
       { completedAt: { gte: cutoff } },
       { statusChangedAt: { gte: cutoff } },
       { occurrence: { closedAt: { gte: cutoff } } },
-      { occurrence: { agreement: { updatedAt: { gte: cutoff } } } },
+      { occurrence: { agreement: { updatedAt: { gte: cutoff }, templateEnrollments: { none: {} } } } },
     ] } },
   };
+}
+
+/**
+ * Deletion is on for the live site, as the product owner decided. Previews share
+ * the live database, so there and elsewhere it stays off unless set to "true".
+ * Setting it to anything else, such as "false", turns it off on the live site.
+ */
+export function accessNotesRetentionEnabled(): boolean {
+  const setting = process.env.ACCESS_NOTES_RETENTION_ENABLED?.trim();
+  return setting ? setting === "true" : process.env.VERCEL_ENV === "production";
 }
 
 /**
@@ -84,7 +98,7 @@ export function staleAccessNotesWhere(cutoff: Date) {
  * Contention fails closed: the outbox records failure and retries next run.
  */
 export async function purgeStaleAccessNotes(now = new Date()): Promise<number> {
-  if (process.env.ACCESS_NOTES_RETENTION_ENABLED !== "true") return 0;
+  if (!accessNotesRetentionEnabled()) return 0;
   const cutoff = new Date(now.getTime() - ACCESS_NOTES_RETENTION_DAYS * 24 * 60 * 60 * 1000);
   return db.$transaction(async (tx) => {
     await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '100ms'");

@@ -115,8 +115,15 @@ describe("resident notes", () => {
 });
 
 describe("retention and backfill", () => {
-  it("leaves cleanup disabled unless explicitly enabled", async () => {
+  it("deletes on the live site without a setting", async () => {
     vi.stubEnv("ACCESS_NOTES_RETENTION_ENABLED", "");
+    vi.stubEnv("VERCEL_ENV", "production");
+    expect(await purgeStaleAccessNotes(new Date("2026-12-10"))).toBe(1);
+  });
+
+  it.each([["", "preview"], ["", ""], ["false", "production"], ["0", "production"]])("does not delete with setting %j on %j", async (setting, environment) => {
+    vi.stubEnv("ACCESS_NOTES_RETENTION_ENABLED", setting);
+    vi.stubEnv("VERCEL_ENV", environment);
     expect(await purgeStaleAccessNotes()).toBe(0);
     expect(state.maintenance).toEqual([]);
     expect(state.updateMany).toEqual([]);
