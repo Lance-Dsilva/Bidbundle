@@ -55,6 +55,7 @@ import { sweepMinimumHomes } from "@/lib/server/minimum-homes";
 import { getResidentAccessNotes, saveResidentAccessNotes, viewAccessNotesAsAdmin } from "@/lib/server/access-notes";
 import { listServiceInterestSummary, sendServiceLaunchNotices } from "@/lib/server/service-interest";
 import { setServicePause } from "@/lib/server/service-pause";
+import { salesTaxRule } from "@/lib/sales-tax";
 import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus } from "@/lib/server/hoa-market";
 import { storeProviderCredential } from "@/lib/server/provider-credentials";
 import { listSignedPapers, recordSignedPaper, sweepSignedPapers, withdrawSignedPaper } from "@/lib/server/signed-papers";
@@ -135,6 +136,10 @@ async function awardTo(admin: { id: string }, managerId: string, communityId: st
   await recordSignedPaper(actor, { kind: "hoa_promise", providerUserId: provider.id, communityId, party, startsOn, endsOn: null });
   await expect(awardBid(admin.id, requestId, { bidId: bid.id, expectedBidVersion: bid.version })).rejects.toThrow("Record these signed papers first: Workers’ compensation.");
   await recordSignedPaper(actor, { kind: "workers_comp", providerUserId: provider.id, communityId: null, party, startsOn, endsOn: "2099-12-31" });
+  // Nor where nobody has checked the service's sales tax (#145).
+  await db.hoaProfile.update({ where: { communityId }, data: { region: "TX" } });
+  await expect(awardBid(admin.id, requestId, { bidId: bid.id, expectedBidVersion: bid.version })).rejects.toThrow("Sales tax for this service is not set up");
+  await db.hoaProfile.update({ where: { communityId }, data: { region: "CA" } });
   const agreementId = await awardBid(admin.id, requestId, { bidId: bid.id, expectedBidVersion: bid.version });
   vi.unstubAllEnvs();
   return { provider: provider.id, requestId, agreementId };
@@ -1286,7 +1291,7 @@ it("counts the homes that joined from a resident's invite link (#120)", async ()
 });
 
 /** Each home picks the most expensive answers, so every option on the rate card is in the price. */
-it.each([["pool_care", "pool_care"], ["gardener", "lawn"], ["pest_control", "pest_control"]])("first charges exactly the price shown before joining: %s (#118)", async (serviceKey, trade) => {
+it.each([["pool_care", "pool_care"], ["gardener", "lawn"]])("first charges exactly the price shown before joining: %s (#118)", async (serviceKey, trade) => {
   const template = getServiceTemplate(serviceKey)!;
   const card = { serviceKey, tierCents: { "3_5": 9_000, "6_9": 8_000, "10_19": 7_000, "20_plus": 6_000 },
     adjustmentCents: Object.fromEntries(pricedQuestions(template).map((question) => [question.key, Object.fromEntries(question.answers.filter((answer) => !answer.baseline).map((answer, index) => [answer.key, 700 * (index + 1)]))])) };
@@ -1316,8 +1321,8 @@ it.each([["pool_care", "pool_care"], ["gardener", "lawn"], ["pest_control", "pes
   expect(charge).toMatchObject({ amountCents: shown.totalCents * units, platformFeeCents: shown.feeCents * units, providerAmountCents: shown.providerCents * units });
 });
 
-it("covers every service template in the first-charge test (#118)", () => {
-  expect(SERVICE_TEMPLATES.map((template) => template.serviceKey).sort()).toEqual(["gardener", "pest_control", "pool_care"]);
+it("covers every service that can be presented in the first-charge test (#118, #145)", () => {
+  expect(SERVICE_TEMPLATES.map((template) => template.serviceKey).filter((key) => salesTaxRule("CA", key)).sort()).toEqual(["gardener", "pool_care"]);
 });
 
 it("changes to a backup provider only for the residents who accept it, and pays each provider for its own visits (#141, #146)", async () => {

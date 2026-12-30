@@ -2,12 +2,13 @@
  * A resident's all-in price for a standard service (#122 part 2, #118).
  *
  * provider price = the rate card's price for the group size + the resident's options
- * total           = provider price + Bundleen's fee (#137, priceCharge)
+ * total           = provider price + Bundleen's fee + sales tax (#137, priceCharge)
  *
  * This is the one calculation for every resident price: the join card, the price
  * at each group size, and (part 3) every bill. `lines` itemise it and always add
  * up to `totalCents`. Card processing is paid from Bundleen's fee; there are no
- * other fees. Sales tax is not included yet (#145).
+ * other fees. Sales tax always has its own line (#145). It is $0.00: a provider is
+ * presented only where the service is known not to be taxed (sales-tax.ts).
  *
  * Owner decision: service starts even with 1–2 homes, at the 3–5 home price.
  * All amounts are integer cents. Nothing here charges anyone.
@@ -17,7 +18,7 @@ import { NEIGHBOR_TIER_LABELS } from "@/lib/service-templates/display";
 import { providerPriceCents } from "@/lib/service-templates/pricing";
 import { CADENCE_ANSWERS, FREQUENCY_QUESTION, MIN_GROUP_HOMES, NEIGHBOR_TIERS, type Cadence, type NeighborTierKey, type RateCard, type ServiceTemplate } from "@/lib/service-templates/schema";
 
-export type QuoteLine = { kind: "tier" | "option" | "fee"; label: string; cents: number };
+export type QuoteLine = { kind: "tier" | "option" | "fee" | "tax"; label: string; cents: number };
 
 export type ResidentQuote = {
   /** Homes the price is for, including this resident's home. */
@@ -28,7 +29,7 @@ export type ResidentQuote = {
   providerCents: number;
   feeCents: number;
   totalCents: number;
-  /** Provider tier price, each paid option, then Bundleen's fee. Sums to totalCents. */
+  /** Provider tier price, each paid option, Bundleen's fee, then sales tax. Sums to totalCents. */
   lines: QuoteLine[];
   /**
    * Per-visit services with a resident-chosen frequency (#128): visits a year for
@@ -57,6 +58,7 @@ export function residentQuote(
     { kind: "tier", label: `Provider price for ${tierLabel}`, cents: price.tierCents },
     ...price.adjustments.map((option) => ({ kind: "option" as const, label: option.label, cents: option.cents })),
     { kind: "fee", label: "Bundleen fee", cents: charge.feeCents },
+    { kind: "tax", label: "Sales tax", cents: charge.taxCents },
   ];
   if (lines.reduce((sum, line) => sum + line.cents, 0) !== charge.totalCents) throw new RangeError("Quote lines do not add up");
   const chosen = template.frequency.cadence === "resident_choice" ? CADENCE_ANSWERS[answers[FREQUENCY_QUESTION] as Cadence] : undefined;

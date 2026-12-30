@@ -59,6 +59,8 @@ export function RecurringPaymentHistory({payments}: {payments: RecurringPaymentS
         <dt>{payment.status === 'canceled' ? 'Total' : UNPAID.includes(payment.status) ? 'Total due' : 'Total charged'}</dt><dd>{money(payment.amountCents, payment.currency)}</dd>
         <dt>Service</dt><dd>{money(payment.amountCents - payment.feeCents, payment.currency)}</dd>
         <dt>Bundleen fee</dt><dd>{money(payment.feeCents, payment.currency)}</dd>
+        {/* No taxed service is billed yet (#145). */}
+        <dt>Sales tax</dt><dd>{money(0, payment.currency)}</dd>
         {(payment.referralCreditCents??0)>0&&<><dt>Neighbor credit</dt><dd>{money(payment.referralCreditCents!,payment.currency)}</dd><dt>Card amount</dt><dd>{money(payment.cashAmountCents??payment.amountCents,payment.currency)}</dd></>}
         {payment.refundedCents > 0 && <><dt>Refunded</dt><dd>{money(payment.refundedCents, payment.currency)}</dd></>}
         {payment.providerNetCents !== null && <><dt>Provider share after refunds</dt><dd>{money(payment.providerNetCents, payment.currency)}</dd></>}

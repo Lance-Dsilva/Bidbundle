@@ -181,7 +181,7 @@ async function receiptNotices(since: Date): Promise<NotificationIntent[]> {
   return charges.map((charge) => ({
     userId: charge.payerUserId, email: null, kind: "account", linkPath: `/app/recurring-plans/${encodeURIComponent(charge.planId)}`, dedupeKey: `service:receipt:${charge.id}:${charge.payerUserId}`,
     title: `Your ${monthName(charge.localMonth)} payment went through`,
-    body: `You paid ${money(charge.cashAmountCents ?? charge.amountCents)} to ${sellers.get(charge.id)}, through Bundleen, for completed visits in ${monthName(charge.localMonth)}, including Bundleen’s fee of ${money(charge.platformFeeCents)}. Open the service to see the receipt.`,
+    body: `You paid ${money(charge.cashAmountCents ?? charge.amountCents)} to ${sellers.get(charge.id)}, through Bundleen, for completed visits in ${monthName(charge.localMonth)}, including Bundleen’s fee of ${money(charge.platformFeeCents)} and ${money(0)} sales tax. Open the service to see the receipt.`,
   }));
 }
 

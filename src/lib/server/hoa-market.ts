@@ -57,6 +57,7 @@ import {
 import { getHoaProfile } from "@/lib/server/hoa-units";
 import { agreementLapse, assertProviderMayWork, meetsInsurancePolicy } from "@/lib/server/provider-coverage-lapse";
 import { assertPapersSigned } from "@/lib/server/signed-papers";
+import { NO_TAX_RULE, salesTaxRule } from "@/lib/sales-tax";
 import {
   findNeighborhoodManager,
   isBundleenAdmin,
@@ -2193,7 +2194,7 @@ export async function awardBid(
     where: { id: requestId },
     include: {
       priceCommitment: true,
-      community: { select: { id: true, name: true, type: true, hoaProfile: { select: { minimumInsuranceCoverageCents: true, requiresAdditionalInsured: true } } } },
+      community: { select: { id: true, name: true, type: true, hoaProfile: { select: { minimumInsuranceCoverageCents: true, requiresAdditionalInsured: true, region: true } } } },
       participations: {
         where: { response: "joined" },
         select: { unitId: true, userId: true, poolTier: true },
@@ -2284,6 +2285,7 @@ export async function awardBid(
   if (!isNeighborhood && (!policy || !meetsInsurancePolicy(provider.providerProfile, policy))) {
     throw new HoaWorkflowError("That provider does not meet this HOA’s insurance coverage and additional-insured requirements.", 409);
   }
+  if (serviceTemplate && !isNeighborhood && !salesTaxRule(policy?.region, serviceTemplate.serviceKey)) throw new HoaWorkflowError(NO_TAX_RULE, 409);
   if (serviceTemplate && !isNeighborhood) await assertPapersSigned(db, { providerUserId: bid.providerUserId, communityId: request.communityId });
 
   if (request.stripeTestEnrollmentRequired) requireStripeRecordMode(request);

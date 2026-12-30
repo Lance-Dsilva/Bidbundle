@@ -10,7 +10,7 @@ it("shows resident payment/refund and safe server receipt route without provider
   expect(screen.getByText("Service refunded: $2.00")).toBeTruthy();
   expect(screen.getByRole("link", { name: "View Stripe test receipt" }).getAttribute("href")).toBe("/api/hoa/payments/visit/receipt");
   expect(screen.queryByText(/Original platform fee/)).toBeNull();
-  expect(screen.getByText("Service: $10.00 · Bundleen fee: $1.00")).toBeTruthy();
+  expect(screen.getByText("Service: $10.00 · Bundleen fee: $1.00 · Sales tax: $0.00")).toBeTruthy();
   expect(screen.queryByText(/Transferred|Reversed|Your price|Provider price/)).toBeNull();
 });
 it("shows providers actual transferred and reversed amounts without exposing resident receipt", () => {
