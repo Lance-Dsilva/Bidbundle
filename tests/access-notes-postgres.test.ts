@@ -55,6 +55,27 @@ describe.skipIf(!enabled)("access notes real PostgreSQL retention", () => {
     await pool.query(`INSERT INTO "ServiceTemplateEnrollment" VALUES ('enrollment', 'home', 'agreement', 'cancelled', '2026-12-09', '2026-09-01')`);
     expect(await purgeStaleAccessNotes(now)).toBe(0);
   });
+  // The agreement goes on for the neighbors and was just edited (#142).
+  async function seedShared(enrollment: string, cancelledAt: string | null) {
+    await seed("completed", "active", "2026-09-01");
+    await pool.query(`UPDATE "ServiceAgreement" SET "updatedAt"='2026-12-09'`);
+    await pool.query(`INSERT INTO "CommunityUnit" (id) VALUES ('neighbor')`);
+    await pool.query(`INSERT INTO "ServiceTemplateEnrollment" VALUES ('mine', 'home', 'agreement', $1, $2, '2026-08-01'), ('theirs', 'neighbor', 'agreement', 'active', NULL, '2026-08-01')`, [enrollment, cancelledAt]);
+  }
+  it("deletes notes 30 days after a home leaves, while neighbors keep the service", async () => {
+    await seedShared("cancelled", "2026-09-01"); expect(await purgeStaleAccessNotes(now)).toBe(1);
+  });
+  it("keeps notes of a home that left less than 30 days ago, is still enrolled, or joined again", async () => {
+    await seedShared("cancelled", "2026-11-20"); expect(await purgeStaleAccessNotes(now)).toBe(0);
+    await pool.query(`UPDATE "ServiceTemplateEnrollment" SET status='active', "cancelledAt"=NULL WHERE id='mine'`);
+    expect(await purgeStaleAccessNotes(now)).toBe(0);
+    await pool.query(`UPDATE "ServiceTemplateEnrollment" SET status='cancelled', "cancelledAt"='2026-09-01' WHERE id='mine'`);
+    await pool.query(`INSERT INTO "ServiceTemplateEnrollment" VALUES ('again', 'home', 'agreement', 'active', NULL, '2026-09-02')`);
+    expect(await purgeStaleAccessNotes(now)).toBe(0);
+  });
+  it("keeps notes for a service without enrollments while its agreement is active", async () => {
+    await seed("completed", "active", "2026-09-01"); expect(await purgeStaleAccessNotes(now)).toBe(0);
+  });
   it("bounds one cleanup to 200 homes", async () => {
     await seed("completed", "completed", "2026-09-01");
     await pool.query(`INSERT INTO "CommunityUnit" (id, "accessNotes") SELECT 'home-' || n, 'private' FROM generate_series(1, 200) n;
