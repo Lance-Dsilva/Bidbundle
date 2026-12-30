@@ -8,8 +8,13 @@ const processor=vi.hoisted(()=>({create:vi.fn(),retrieve:vi.fn(),confirm:vi.fn()
 vi.mock("stripe",()=>({default:class{charges={retrieve:processor.chargeRetrieve};refunds={create:processor.refundCreate,retrieve:processor.refundRetrieve,list:processor.refundList};transfers={retrieve:processor.transferRetrieve,createReversal:processor.reversalCreate,retrieveReversal:processor.reversalRetrieve,listReversals:processor.reversalList};paymentIntents={create:processor.create,retrieve:processor.retrieve,confirm:processor.confirm};}}));
 // The release guard keeps recurring off in live mode. Tests that need the live
 // path open only this gate; every other live check stays real.
-const liveGate=vi.hoisted(()=>({open:false}));
-vi.mock("@/lib/server/stripe-payment-readiness",()=>{const ready=()=>process.env.STRIPE_MODE!=="live"||liveGate.open;return{stripePaymentsReady:ready,assertStripePaymentsReady:()=>{if(!ready())throw new Error("Payments are being set up.");}};});
+// The real live gate (#56): every setting production needs, with keys that match no Stripe account.
+function liveBilling(on:boolean){
+ for(const name of ["STRIPE_MODE","NEXT_PUBLIC_STRIPE_MODE"])vi.stubEnv(name,on?"live":"test");
+ vi.stubEnv("STRIPE_PAYMENTS_ENABLED",on?"1":"0");vi.stubEnv("HOA_REVENUE_SHARE",on?"0":"1");
+ vi.stubEnv("NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY",on?"pk_live_fake":"");
+ for(const name of ["STRIPE_WEBHOOK_SECRET","STRIPE_CONNECT_WEBHOOK_SECRET"])vi.stubEnv(name,on?"whsec_fake":"");
+}
 vi.mock("@vercel/blob", () => ({ put: vi.fn(async () => ({})), del: vi.fn(), get: vi.fn() }));
 vi.mock("@/lib/server/notifications", async original => ({ ...await original<object>(), scheduleOutboxDrain: vi.fn() }));
 import { createHoaRequest, respondToOptionalRequest, transitionHoaRequest, submitBid, awardBid, saveDayPlan, updateVisitStatus, closeOccurrence } from "@/lib/server/hoa-market";
@@ -104,13 +109,13 @@ async function historicalClock<T>(binding:{planId:string;subscriptionId:string;a
 
 
 async function financialFixture(mode:'test'|'live'='test'){
- vi.stubEnv('STRIPE_TEST_PAYMENTS','0');vi.stubEnv('STRIPE_MODE','test');liveGate.open=false;
+ vi.stubEnv('STRIPE_TEST_PAYMENTS','0');liveBilling(false);
  const f=await seed('landscaping',{paid:true,startDate:'2024-12-20T18:00:00.000Z'});
  if(mode==='live'){
   // The award flow would call Stripe in live mode, so mark the finished award live here.
   // Owned disposable database only; replica mode skips the immutability trigger.
   await first.$transaction(async tx=>{await tx.$executeRawUnsafe('SET LOCAL session_replication_role=replica');await tx.hoaServiceRequest.update({where:{id:f.requestId},data:{stripeMode:'live'}});await tx.serviceAgreement.update({where:{id:f.agreementId},data:{stripeMode:'live'}});});
-  vi.stubEnv('STRIPE_MODE','live');liveGate.open=true;
+  vi.stubEnv('STRIPE_SECRET_KEY','sk_live_fake');liveBilling(true);
  }
  await first.user.update({where:{id:f.manager.id},data:{isVerified:true}});
  const timezone='America/Chicago';await first.hoaProfile.update({where:{communityId:f.community.id},data:{timezone}});
@@ -141,7 +146,7 @@ async function financialFixture(mode:'test'|'live'='test'){
  await first.adminAccessGrant.update({where:{userId:f.admin.id},data:{level:'owner'}});
  if(mode==='test')await setHoaShareRate(f.admin.id,f.community.id,200);
  await first.providerProfile.update({where:{userId:f.provider.id},data:mode==='live'?{stripeLiveAccountId:`acct_${f.tag}`,stripeLivePayoutStatus:'active',stripeTestAccountId:`acct_sandbox_${f.tag}`,stripeTestPayoutStatus:'active'}:{stripeTestAccountId:`acct_${f.tag}`,stripeTestPayoutStatus:'active'}});
- vi.stubEnv('STRIPE_TEST_PAYMENTS','1');vi.stubEnv('RECURRING_TEST_PAYMENTS','1');vi.stubEnv('STRIPE_SECRET_KEY',`sk_${mode}_fake`);
+ for(const name of ['STRIPE_TEST_PAYMENTS','RECURRING_TEST_PAYMENTS'])vi.stubEnv(name,mode==='test'?'1':'0');vi.stubEnv('STRIPE_SECRET_KEY',`sk_${mode}_fake`);
  return {...f,bill,planId,subscriptionId,visits};
 }
 
@@ -300,7 +305,7 @@ it('waits until the 72-hour report window closes before creating a monthly charg
  await afterReportWindow(scan,73);expect(await charges()).toBe(1);
 });
 describe('Stripe mode separation (#56)',()=>{
- afterEach(()=>{liveGate.open=false;vi.stubEnv('STRIPE_MODE','test');});
+ afterEach(()=>{liveBilling(false);});
  it('charges a live plan with live identities only and stamps every row from its parent',async()=>{
   const f=await financialFixture('live');const charge=await prepareRecurringCharge({monthlyBillId:f.bill.id});
   expect(charge).toMatchObject({stripeMode:'live',customerId:`cus_${f.tag}`,providerAccountId:`acct_${f.tag}`,amountCents:8801,hoaShareCents:0,referralCreditCents:0});
@@ -323,14 +328,14 @@ describe('Stripe mode separation (#56)',()=>{
  });
  it('never charges a historical sandbox bill once the deployment is live',async()=>{
   const f=await financialFixture();processor.create.mockClear();
-  vi.stubEnv('STRIPE_MODE','live');vi.stubEnv('STRIPE_SECRET_KEY','sk_live_fake');liveGate.open=true;
+  vi.stubEnv('STRIPE_SECRET_KEY','sk_live_fake');liveBilling(true);vi.stubEnv('RECURRING_TEST_PAYMENTS','0');vi.stubEnv('STRIPE_TEST_PAYMENTS','0');
   await expect(prepareRecurringCharge({monthlyBillId:f.bill.id})).rejects.toThrow('different payment environment');
   await expect(chargeRecurringSource({monthlyBillId:f.bill.id})).rejects.toThrow('different payment environment');
   expect(processor.create).not.toHaveBeenCalled();
   // The scheduled worker must not pick it up either, however far its scan gets.
   processor.create.mockRejectedValue(new Error('synthetic outage'));await afterReportWindow(async()=>{for(let n=0;n<4;n++)await runRecurringFinancialWorker();});
   expect(await first.recurringCharge.count({where:{monthlyBillId:f.bill.id}})).toBe(0);
-  vi.stubEnv('STRIPE_MODE','test');vi.stubEnv('STRIPE_SECRET_KEY','sk_test_fake');liveGate.open=false;
+  vi.stubEnv('STRIPE_SECRET_KEY','sk_test_fake');liveBilling(false);vi.stubEnv('RECURRING_TEST_PAYMENTS','1');vi.stubEnv('STRIPE_TEST_PAYMENTS','1');
   await afterReportWindow(async()=>{for(let n=0;n<4;n++)await runRecurringFinancialWorker();});
   expect(await first.recurringCharge.count({where:{monthlyBillId:f.bill.id,stripeMode:'test'}})).toBe(1);
  });

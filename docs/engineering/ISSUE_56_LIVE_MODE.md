@@ -11,11 +11,15 @@ Recurring billing was test-only: it accepted only test keys, read only the test 
 - New bills wait until the 72-hour problem-report window has closed for every completed visit they cover (`QUALITY_REPORT_WINDOW_MS`, owner decision of December 28). A report that is still open doesn't stop the resident's charge, but it already holds the provider's payout.
 - Resident screens and failed-payment emails follow the mode. The consent line names Bundleen as the company that charges the card.
 
-## What still blocks live recurring charges, on purpose
+## Turning on live recurring charges
 
-`stripePaymentsReady()` and `scripts/verify-stripe-mode.mjs` both refuse `RECURRING_PLANS=1` in live mode. Remove those two checks together, only after the list below is done.
+Live recurring billing needs `RECURRING_PLANS=1` and the shared live gate: `STRIPE_PAYMENTS_ENABLED=1`, live keys and both webhook secrets. `RECURRING_TEST_PAYMENTS`, `HOA_REVENUE_SHARE`, `REFERRAL_CREDITS` and every `STRIPE_TEST_*` switch must be off.
 
-1. Standard services (pool care, gardener) create plans, subscriptions and visits from enrollments. This waits on the five questions on #56.
-2. The notice period for those services is decided. Database guards require 30 local days today; the owner's rule is that residents can leave at any time.
-3. A sandbox run passes for card saving, bank confirmation and webhooks in a browser.
-4. The attorney approves the payment terms.
+To stop every charge, set `STRIPE_PAYMENTS_ENABLED=0` and redeploy. The build accepts that with `RECURRING_PLANS` still on. Providers can't set a first service date while live payments are off, because residents couldn't save a card.
+
+Before setting either switch in production:
+
+1. A full run passes in Stripe test mode: saving a card in the browser, bank confirmation, webhooks, a monthly bill, a failed payment, a refund and a provider payout.
+2. The attorney approves the payment terms.
+
+The production site itself can run in Stripe test mode while it holds only test data. Records made in test mode stay in test mode, and live mode refuses them, so a test plan can never charge a real card.

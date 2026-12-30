@@ -3,7 +3,8 @@ import "server-only";
 /**
  * One switch for the Stripe mode of this deployment.
  * STRIPE_MODE=live accepts only live keys and live objects; anything else stays test.
- * Recurring plans, HOA revenue share and the $1 sandbox trial remain test-only by design.
+ * HOA revenue share, referral credits and the $1 sandbox trial remain test-only by design.
+ * Recurring plans follow the mode; see recurring-mode.ts.
  */
 export type StripeMode = "test" | "live";
 

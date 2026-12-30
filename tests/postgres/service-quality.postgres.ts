@@ -137,6 +137,8 @@ async function paidFixture() {
  await first.adminAccessGrant.update({ where: { userId: f.admin.id }, data: { level: "owner" } });
  await updateVisitStatus(f.provider.id, f.ownVisit.id, { status: "completed", completionNote: null });
  await first.providerProfile.update({ where: { userId: f.provider.id }, data: { stripeTestAccountId: `acct_${f.ownVisit.id}`, stripeTestPayoutStatus: "active" } });
+ // The database only accepts a payment from the payer's own Stripe customer.
+ await first.user.update({ where: { id: f.residents[0].user.id }, data: { stripeTestCustomerId: `cus_${f.ownVisit.id}` } });
  const pay = await first.stripeTestPayment.create({ data: { visitId: f.ownVisit.id, requestId: f.requestId, agreementId: f.agreementId, communityId: f.community.id, residentUserId: f.residents[0].user.id, providerUserId: f.provider.id, unitId: f.residents[0].unit.id, customerId: `cus_${f.ownVisit.id}`, paymentMethodId: "pm_fixture", providerAccountId: `acct_${f.ownVisit.id}`, termsToken: "fixture", amountCents: 1000, platformFeeCents: 100, providerAmountCents: 900, currency: "usd", status: "succeeded", stripeChargeId: `ch_${f.ownVisit.id}`, stripePaymentIntentId: `pi_${f.ownVisit.id}` } });
  stripeMock.list.mockResolvedValue({data:[],has_more:false});
  stripeMock.charge.mockResolvedValue({ livemode: false, paid: true, disputed: false, amount_refunded: 0, amount: 1000, amount_captured: 1000, currency: "usd", payment_intent: pay.stripePaymentIntentId, customer: pay.customerId });
@@ -219,7 +221,8 @@ it("links the explicit partial refund then pays only the remaining provider shar
 });
 it("rejects attempted transfer state on fresh ledger inserts while allowing an unattempted row", async()=>{
  const f=await paidFixture();
- const data={...f.pay,visitId:f.otherVisit.id,residentUserId:f.residents[1].user.id,unitId:f.residents[1].unit.id,stripePaymentIntentId:`pi_${f.otherVisit.id}`,stripeChargeId:`ch_${f.otherVisit.id}`};
+ await first.user.update({where:{id:f.residents[1].user.id},data:{stripeTestCustomerId:`cus_${f.otherVisit.id}`}});
+ const data={...f.pay,customerId:`cus_${f.otherVisit.id}`,visitId:f.otherVisit.id,residentUserId:f.residents[1].user.id,unitId:f.residents[1].unit.id,stripePaymentIntentId:`pi_${f.otherVisit.id}`,stripeChargeId:`ch_${f.otherVisit.id}`};
  for(const change of [{transferAttemptedAt:new Date()},{stripeTransferId:`tr_${f.otherVisit.id}`},{transferAmountCents:900,transferRefundedBeforeCents:0}]) {
   await expect(first.stripeTestPayment.create({data:{...data,...change}})).rejects.toThrow(/unattempted/);
  }
