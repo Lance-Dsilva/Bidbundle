@@ -96,7 +96,7 @@ export function Footer() {
         {/* Bottom bar */}
         <div className="mt-16 flex flex-col items-center justify-between gap-4 border-t border-white/6 pt-8 sm:flex-row">
           <p className="text-[12px] text-white/25">
-            © 2026 Bundleen, Inc. All rights reserved.
+            © 2026 Bundleen. All rights reserved.
           </p>
           <div className="flex items-center gap-5 text-[12px] text-white/30">
             <Link href="/get-started" className="transition-colors hover:text-white/60">

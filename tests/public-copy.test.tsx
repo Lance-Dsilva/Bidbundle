@@ -56,4 +56,10 @@ describe("public copy", () => {
     const kit = buildAnnouncementKit({ communityName: "Example Ranch", serviceKey: "pool_care", signUpUrl: "https://bundleen.com/c/example" });
     for (const text of [JSON.stringify(boardPacketSections), kit.email.body]) expect(text).toContain("you buy your own service from Bundleen, which hires the local provider that does the work");
   });
+
+  it("uses Bundleen as a brand name only, because the registered company is BidBundle, Inc.", () => {
+    for (const file of ["src/components/marketing/Footer.tsx", "src/components/marketing/AudienceLanding.tsx"]) {
+      expect(readFileSync(resolve(import.meta.dirname, "..", file), "utf8")).not.toMatch(/Bundleen,? (Inc|Corp)\b/);
+    }
+  });
 });
