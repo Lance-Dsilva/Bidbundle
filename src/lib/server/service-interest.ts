@@ -6,6 +6,9 @@ import { addressMatchKey } from "@/lib/address-match";
 import { db } from "@/lib/server/db";
 import { effectiveHomeAddressSelect, matchesHomeAddress, zip5 } from "@/lib/server/effective-home-address";
 import { absoluteAppUrl, buildPreferenceAwareNotificationOps, scheduleOutboxDrain } from "@/lib/server/notifications";
+import { serviceTemplateRequestsEnabled } from "@/lib/server/service-template-requests";
+import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
+import type { HoaRequestStatus } from "@/generated/prisma/client";
 import {
   catalogService,
   type ServiceInterestSummaryRow,
@@ -111,14 +114,23 @@ const launchRequestSelect = {
 } as const;
 type LaunchRequest = { category: string; serviceTemplateKey: string | null; requiresPriceCommitment: boolean; priceCommitment: { acceptedAt: Date | null } | null; maxHomes: number | null; _count: { participations: number } };
 function availableLaunch(request: LaunchRequest, serviceKey: string): boolean {
-  return (request.serviceTemplateKey ?? request.category) === serviceKey &&
+  // Standard services have no price commitment or cap: openLaunchWhere already checked that residents can join.
+  if (request.serviceTemplateKey) return request.serviceTemplateKey === serviceKey;
+  return request.category === serviceKey &&
     !(request.requiresPriceCommitment && !request.priceCommitment?.acceptedAt) &&
     !(request.priceCommitment && !request.priceCommitment.acceptedAt) &&
     (request.maxHomes === null || request._count.participations < request.maxHomes);
 }
-const openLaunchWhere = () => ({ kind: "optional_group" as const, status: "collecting_interest" as const, participantsLockedAt: null,
-  community: { status: "active" as const, type: "hoa" as const },
-  OR: [{ enrollmentClosesAt: null }, { enrollmentClosesAt: { gt: new Date() } }],
+/**
+ * Requests residents can join now. Standard services (#122) are joined after a
+ * provider is chosen, as `load` in service-template-enrollment.ts requires;
+ * every other request is joined while it collects interest.
+ */
+const openLaunchWhere = () => ({ kind: "optional_group" as const, community: { status: "active" as const, type: "hoa" as const },
+  OR: [
+    { serviceTemplateKey: null, status: "collecting_interest" as const, participantsLockedAt: null, OR: [{ enrollmentClosesAt: null }, { enrollmentClosesAt: { gt: new Date() } }] },
+    ...(serviceTemplateRequestsEnabled() ? [{ serviceTemplateKey: { not: null }, status: { in: SERVICE_ENROLLMENT_STATUSES as HoaRequestStatus[] }, agreement: { status: "active" as const, rateCard: { isNot: null } } }] : []),
+  ],
 });
 
 /** Interest per service per community, the most recent interest first. */

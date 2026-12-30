@@ -52,6 +52,7 @@ import { getResidentHoaHub } from "@/lib/server/hoa-market";
 import { createNeighborInvite, getInviteStatus } from "@/lib/server/neighbor-invites";
 import { getPublicCommunity, getPublicRequest, setRequestSharing } from "@/lib/server/public-request-sharing";
 import { sweepMinimumHomes } from "@/lib/server/minimum-homes";
+import { listServiceInterestSummary, sendServiceLaunchNotices } from "@/lib/server/service-interest";
 import { setServicePause } from "@/lib/server/service-pause";
 import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus } from "@/lib/server/hoa-market";
 import { storeProviderCredential } from "@/lib/server/provider-credentials";
@@ -990,6 +991,34 @@ it("tells residents first, and the provider after 30 days, that a service is bel
   expect(await db.recurringPlan.findUniqueOrThrow({ where: { id: planId } })).toMatchObject({ status: "ending" });
   await on(addDaysToDateKey(again, 31));
   expect(await told(f.provider)).toHaveLength(1);
+});
+
+it("tells interested neighbors once when residents can join a standard service (#127)", async () => {
+  const f = await award(5, "pool_care", POOL, "pool_care");
+  const visitor = `visitor-${randomUUID()}@example.com`;
+  await db.serviceInterest.createMany({ data: [
+    { serviceKey: "pool_care", userId: f.residents[0], communityId: f.communityId },
+    { serviceKey: "pool_care", email: visitor, addressLine1: "1 Visitor Lane", postalCode: "92618", communityId: f.communityId },
+  ] });
+  const options = async () => (await listServiceInterestSummary()).find((row) => row.communityId === f.communityId)?.launchRequests?.map(({ id }) => id);
+  const notices = () => db.notification.count({ where: { userId: f.residents[0], dedupeKey: { startsWith: "service-launch:" } } });
+
+  // Nobody can join while standard services are switched off.
+  vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", "0");
+  expect(await options()).toEqual([]);
+  await expect(sendServiceLaunchNotices("pool_care", f.communityId, f.requestId)).rejects.toMatchObject({ status: 409 });
+
+  vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", "1");
+  expect(await options()).toEqual([f.requestId]);
+  await expect(sendServiceLaunchNotices("gardener", f.communityId, f.requestId)).rejects.toMatchObject({ status: 409 });
+  expect(await sendServiceLaunchNotices("pool_care", f.communityId, f.requestId)).toEqual({ notified: 2, remaining: 0 });
+  expect(await sendServiceLaunchNotices("pool_care", f.communityId, f.requestId)).toEqual({ notified: 0, remaining: 0 });
+  expect(await notices()).toBe(1);
+  expect(await db.outboxEvent.count({ where: { dedupeKey: { endsWith: visitor } } })).toBe(1);
+
+  // A service that ended takes no new homes.
+  await db.hoaServiceRequest.update({ where: { id: f.requestId }, data: { status: "completed" } });
+  expect(await options()).toEqual([]);
 });
 
 it("counts the homes that joined from a resident's invite link (#120)", async () => {
