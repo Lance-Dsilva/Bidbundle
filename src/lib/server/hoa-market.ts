@@ -44,6 +44,7 @@ import { buildAuditEntry } from "@/lib/server/audit";
 import { db } from "@/lib/server/db";
 import { circleCoversLocation } from "@/lib/server/provider-coverage";
 import { movableDay, skippableVisit, visitPlans } from "@/lib/server/visit-dates";
+import { visitProblems } from "@/lib/server/service-quality";
 import { needsPoolReadings, toTenths } from "@/lib/pool-readings";
 import {
   HoaWorkflowError,
@@ -3350,6 +3351,7 @@ export async function getResidentHoaHub(userId: string): Promise<ResidentHoaHub>
 
     const upcoming = new Map((visitSlices[1] ?? []).map((visit) => [visit.id, visit.occurrence]));
     const plans = await visitPlans([...upcoming.values()].map((occurrence) => occurrence?.recurringPlanId));
+    const problems = await visitProblems(userId, (visitSlices[0] ?? []).map((visit) => visit.id));
 
     communities.push({
       id: community.id,
@@ -3363,6 +3365,7 @@ export async function getResidentHoaHub(userId: string): Promise<ResidentHoaHub>
       myVisits: myVisits.map((visit) => ({
         ...serializeVisit(visit, true, { includeAccessNotes: true, viewerUserId: userId, canConsent: true, canReview: true }),
         ...skippableVisit(visit, upcoming.get(visit.id), plans, userId),
+        ...(problems.has(visit.id) ? { problem: problems.get(visit.id) } : {}),
       })),
       surveys: community.hoaSurveys.map((survey) => serializeSurvey(survey, userId)),
     });

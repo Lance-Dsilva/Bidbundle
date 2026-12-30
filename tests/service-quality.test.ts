@@ -6,11 +6,12 @@ const mocks = vi.hoisted(() => ({
   serviceVisit: { findUnique: vi.fn() },
   communityMembership: { findUnique: vi.fn() },
   serviceQualityClaim: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), findFirst: vi.fn() },
-  supportTicket: { create: vi.fn(), update: vi.fn() }, supportTicketEvent: { create: vi.fn() }, adminAccessGrant: { findUnique: vi.fn() }, supportTicketMessage: { create: vi.fn() }, notification: { createMany: vi.fn() },
+  supportTicket: { create: vi.fn(), update: vi.fn() }, supportTicketEvent: { create: vi.fn() }, adminAccessGrant: { findUnique: vi.fn() }, supportTicketMessage: { create: vi.fn() }, notification: { createMany: vi.fn() }, outboxEvent: { createMany: vi.fn() }, serviceQualityPhoto: { create: vi.fn() },
   user: { findUnique: vi.fn() },
 }));
 vi.mock("@/lib/server/db", () => ({ db: { ...mocks, $transaction: (fn: (tx: typeof mocks) => unknown) => fn(mocks) } }));
 import { reportServiceQuality, requestQualityResolution, respondToQualityClaim } from "@/lib/server/service-quality";
+import { getServiceTemplate, SERVICE_TEMPLATES } from "@/lib/service-templates/catalog";
 const now = new Date("2026-11-16T12:00:00Z");
 const input = { reason: "incomplete" as const, description: "The agreed cleaning was not completed." };
 const visit = () => ({ id: "visit", status: "completed", completedAt: new Date(now.getTime()-3600000), unitId: "unit", homeownerUserId: null, occurrence: { agreement: { communityId: "community", providerUserId: "provider", requestId: "request", community: { type: "hoa" } } } });
@@ -100,4 +101,17 @@ describe("quality resolution and provider boundary", () => {
     await expect(respondToQualityClaim("provider", "claim", { response: "Change the saved explanation." })).rejects.toMatchObject({ status: 409 });
     expect(mocks.serviceQualityClaim.update).not.toHaveBeenCalled();
   });
+});
+
+it("takes only the service's own problems, and gives the provider 48 hours (#132)", async () => {
+  const template = getServiceTemplate("pool_care")!, pool = visit();
+  mocks.serviceVisit.findUnique.mockResolvedValue({ ...pool, occurrence: { agreement: { ...pool.occurrence.agreement, request: { title: "Pool care", serviceTemplateSnapshot: template } } } });
+  const description = "Leaves are still on the floor.";
+  await expect(reportServiceQuality("resident", "visit", { reason: "incomplete", description })).rejects.toMatchObject({ status: 400 });
+  await expect(reportServiceQuality("resident", "visit", { complaint: "Broken pump", description })).rejects.toMatchObject({ status: 400 });
+  await reportServiceQuality("resident", "visit", { complaint: "Dirty pool", description });
+  expect(mocks.serviceQualityClaim.create).toHaveBeenCalledWith({ data: expect.objectContaining({ complaint: "Dirty pool", fixDueAt: new Date(now.getTime() + 48 * 3600000) }) });
+});
+it("says for every standard service what does not count (#132)", () => {
+  for (const template of SERVICE_TEMPLATES) expect(template.notComplaints?.length, template.serviceKey).toBeGreaterThan(0);
 });

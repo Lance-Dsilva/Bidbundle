@@ -421,7 +421,7 @@ export function ResidentVisitCard({
         </div>
       )}
       <VisitPhotoPanel visitId={visit.id} photos={visit.photos ?? []} canConsent onUpdated={onRefresh} disabled={busy !== null} />
-      {qualityReportingEnabled && visit.status === "completed" && <ServiceQualityReport visitId={visit.id} />}
+      {qualityReportingEnabled && visit.status === "completed" && visit.problem && <ServiceQualityReport visitId={visit.id} problem={visit.problem} />}
       {visit.viewerReview ? <div className="mt-3 rounded-lg bg-[var(--teal-50)] p-3 text-xs text-[var(--teal-800)]"><p className="font-semibold">Your rating: {visit.viewerReview.rating}/5</p>{visit.viewerReview.comment && <p className="mt-1 break-words">{visit.viewerReview.comment}</p>}<p className="mt-1">Thank you — your review is saved.</p></div> : visit.status === "completed" && visit.canReview === true ? (
         showReview ? (
           <form

@@ -113,6 +113,8 @@ export const serviceTemplateSchema = z.strictObject({
   priceQuestions: z.array(priceQuestionSchema).min(1).max(4),
   proofPerVisit: textList,
   validComplaints: textList,
+  /** What a resident cannot report as a problem (#132). Optional: awards made earlier froze a copy without it. */
+  notComplaints: textList.optional(),
   providerRequirements: textList,
 }).superRefine((template, ctx) => {
   const keys = template.priceQuestions.map((question) => question.key);
