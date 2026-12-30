@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({ find: vi.fn(), enqueue: vi.fn() }));
-vi.mock("@/lib/server/db", () => ({ db: { serviceTemplateEnrollment: { findMany: m.find }, recurringSubscription: { findMany: m.find }, recurringPlan: { findMany: m.find }, recurringCharge: { findMany: m.find, groupBy: m.find } } }));
+vi.mock("@/lib/server/db", () => ({ db: { serviceTemplateEnrollment: { findMany: m.find }, recurringSubscription: { findMany: m.find }, recurringPlan: { findMany: m.find }, serviceReplacement: { findMany: m.find }, recurringCharge: { findMany: m.find, groupBy: m.find } } }));
 vi.mock("@/lib/server/notifications", () => ({ enqueueNotifications: m.enqueue }));
 import { sendServiceNotices, sweepServiceNotices } from "@/lib/server/service-notices";
 

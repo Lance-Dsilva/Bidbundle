@@ -14,7 +14,7 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 import { requireStripeRefundOwner } from "@/lib/server/stripe-test-refunds";
 import { parseDateKey, zonedDateKey } from "@/lib/server/timezone";
 import { recurringMonthBounds, recurringMonthSchedule, recurringNoticeDate } from "@/lib/server/recurring-calendar";
-import { countedMonth, homeMonthVisits, rateCardTerms, RATE_CARD_TERMS_VERSION, type MonthPriceNotice, SERVED_HOMES} from "@/lib/server/rate-card-months";
+import { countedMonth, homeMonthVisits, leaveReplacement, rateCardTerms, RATE_CARD_TERMS_VERSION, type MonthPriceNotice, SERVED_HOMES} from "@/lib/server/rate-card-months";
 type Tx=Prisma.TransactionClient;
 export const RECURRING_TERMS_VERSION="recurring-monthly-cap-v1";
 const subscriptionView=(s:{id:string;unitId:string;status:string;startDate:string;stopKind:string|null;stopEffectiveDate:string|null;monthlyCapCents:number},own=true)=>({id:s.id,unitId:s.unitId,status:s.status,startDate:s.startDate,stopKind:s.stopKind,stopEffectiveDate:s.stopEffectiveDate,monthlyCapCents:s.monthlyCapCents,canStop:own&&s.status==="active"&&!s.stopKind,canAbandon:own&&s.status==="pending"});
@@ -136,6 +136,7 @@ export async function requestRecurringStop(payerId:string,subscriptionId:string,
    if(sub.status==="cancelled")return subscriptionView(sub);
    // Leaving the service stops billing and visits at once, in the database.
    await tx.serviceTemplateEnrollment.update({where:{id:sub.enrollmentId!},data:{status:"cancelled",cancelledAt:new Date()}});
+   await leaveReplacement(tx,{agreementId:plan.agreementId,unitId:sub.unitId,payerUserId:payerId});
    await audit(tx,payerId,plan.communityId,plan.id,"recurring_cancelled_at_once",{subscriptionId});
    return subscriptionView(await tx.recurringSubscription.findUniqueOrThrow({where:{id:subscriptionId}}));
   }
@@ -147,7 +148,7 @@ export async function requestRecurringStop(payerId:string,subscriptionId:string,
  });
  await sendServiceNotices({payerUserId:payerId});return stopped;
 }
-async function cancelFuture(tx:Tx,subscriptionId:string,date:string){const visits=await tx.serviceVisit.findMany({where:{recurringSubscriptionId:subscriptionId,occurrence:{recurringLocalDate:{gte:date}},status:{notIn:["completed","cancelled","skipped","blocked"]}},select:{id:true}});if(visits.length)await tx.serviceVisit.updateMany({where:{id:{in:visits.map(v=>v.id)}},data:{status:"cancelled",statusChangedAt:new Date()}});}
+export async function cancelFuture(tx:Tx,subscriptionId:string,date:string){const visits=await tx.serviceVisit.findMany({where:{recurringSubscriptionId:subscriptionId,occurrence:{recurringLocalDate:{gte:date}},status:{notIn:["completed","cancelled","skipped","blocked"]}},select:{id:true}});if(visits.length)await tx.serviceVisit.updateMany({where:{id:{in:visits.map(v=>v.id)}},data:{status:"cancelled",statusChangedAt:new Date()}});}
 export async function endRecurringPlan(providerId:string,planId:string){enabled();const ended=await db.$transaction(async tx=>{const plan=await lockPlan(tx,planId);if(plan.providerUserId!==providerId)throw new HoaWorkflowError("Only the awarded provider can end this plan.",403);if(plan.endEffectiveDate)return{id:plan.id};if(plan.status!=="active")throw new HoaWorkflowError("This plan is not active.",409);
  const endEffectiveDate=recurringNoticeDate(plan.timezone);const updated=await tx.recurringPlan.update({where:{id:planId},data:{status:"ending",endRequestedAt:new Date(),endEffectiveDate}});for(const sub of await tx.recurringSubscription.findMany({where:{planId,status:"active"}}))await cancelFuture(tx,sub.id,endEffectiveDate);await audit(tx,providerId,plan.communityId,planId,"recurring_provider_end_notice",{effectiveDate:endEffectiveDate});return{id:updated.id};});
  const plan=await db.recurringPlan.findUnique({where:{id:planId},select:{agreementId:true}});if(plan)await sendServiceNotices({agreementId:plan.agreementId});return ended;}

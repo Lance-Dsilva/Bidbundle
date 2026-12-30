@@ -20,6 +20,7 @@ vi.mock("@/lib/server/db", () => {
     serviceTemplateEnrollment: { count: m.count, findFirst: m.mine, create: m.create, update: m.update },
     communityUnitHomeDetail: { findMany: m.details },
     homeResidency: { findFirst: m.residency },
+    serviceReplacement: { findUnique: async () => null },
     $executeRaw: m.saveDetail,
   };
   return { db: { ...tx, $transaction: (fn: (client: typeof tx) => unknown) => fn(tx) } };

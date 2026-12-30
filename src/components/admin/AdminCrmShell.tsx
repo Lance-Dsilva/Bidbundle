@@ -79,6 +79,12 @@ const customerItems: NavItem[] = [
     match: (pathname) => pathname.startsWith("/app/admin/missed-visits"),
   },
   {
+    label: "Backup providers",
+    href: "/app/admin/backup-providers",
+    icon: "users",
+    match: (pathname) => pathname.startsWith("/app/admin/backup-providers"),
+  },
+  {
     label: "Failed payments",
     href: "/app/admin/failed-payments",
     icon: "bell",

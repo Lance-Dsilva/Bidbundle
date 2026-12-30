@@ -104,6 +104,8 @@ export type EnrollmentBillingView = {
   paymentPlanId: string | null;
   /** Whether this resident paused the service (#131). Null when there is nothing to pause, or it is not theirs. */
   paused: boolean | null;
+  /** Another provider takes over this service on `startDate` (#141). */
+  replacement: { provider: string; startDate: string } | null;
   /** What the resident accepts when saving a card. Null when there is nothing to accept. */
   offer: { termsToken: string; monthlyMaximumCents: number; feeBps: number; feeMinCents: number } | null;
 };
@@ -138,12 +140,12 @@ export async function pricedHomes(client: Pick<Tx, "recurringPlan" | "recurringS
 
 /** Billing part of the resident's service card. Null while billing is off or the home has not joined. */
 export async function enrollmentBilling(
-  client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge" | "serviceVisit">,
+  client: Pick<Tx, "recurringPlan" | "recurringSubscription" | "recurringPlanMonth" | "recurringCharge" | "serviceVisit" | "serviceReplacement" | "serviceAgreement">,
   agreementId: string, template: ServiceTemplate, rateCard: RateCard, enrollment: EnrollmentRow | null, viewerId: string,
 ): Promise<EnrollmentBillingView | null> {
   if (!rateCardBillingEnabled() || !enrollment) return null;
   const plan = await client.recurringPlan.findUnique({ where: { agreementId } });
-  const none = { firstServiceDate: null, startDate: null, endDate: null, nextVisitDate: null, homesReady: 0, prices: [], paymentPlanId: null, paused: null, offer: null };
+  const none = { firstServiceDate: null, startDate: null, endDate: null, nextVisitDate: null, homesReady: 0, prices: [], paymentPlanId: null, paused: null, replacement: null, offer: null };
   if (!plan || plan.pricingSource !== "rate_card") return { state: "not_scheduled", ...none };
   const homesReady = await client.recurringSubscription.count({ where: { planId: plan.id, ...SERVED_HOMES } });
   const mine = await client.recurringSubscription.findFirst({ where: { planId: plan.id, enrollmentId: enrollment.id, status: "active" } });
@@ -163,6 +165,8 @@ export async function enrollmentBilling(
     orderBy: { occurrence: { serviceDate: "asc" } }, select: { occurrence: { select: { recurringLocalDate: true, movedToDate: true } } },
   }) : [];
   const nextVisitDate = planned.map(({ occurrence }) => occurrence.movedToDate ?? occurrence.recurringLocalDate).find((date) => date !== null && date >= today) ?? null;
+  const replaced = plan.endEffectiveDate ? await client.serviceReplacement.findUnique({ where: { fromAgreementId: agreementId } }) : null;
+  const taker = replaced && await client.serviceAgreement.findUnique({ where: { id: replaced.toAgreementId }, select: { provider: { select: { fullName: true, providerProfile: { select: { companyName: true } } } } } });
   const canAccept = plan.status === "active" && !mine && enrollment.payerUserId === viewerId;
   // Joined, but with a bill for this service that failed and is still unpaid: it is paid before a card is saved.
   const owes = canAccept && Boolean(await unpaidBill(client, plan.id, viewerId));
@@ -171,6 +175,7 @@ export async function enrollmentBilling(
     state: plan.status === "ending" || plan.status === "ended" ? "ending" : mine ? "active" : "card_needed",
     firstServiceDate: plan.anchorDate, startDate: mine?.startDate ?? offer?.startDate ?? null, endDate: plan.endEffectiveDate, nextVisitDate, homesReady, prices,
     paymentPlanId: owes || (mine?.paymentPausedAt && mine.payerUserId === viewerId) ? plan.id : null,
+    replacement: replaced && taker ? { provider: taker.provider.providerProfile?.companyName?.trim() || taker.provider.fullName, startDate: replaced.startDate } : null,
     paused: mine?.payerUserId === viewerId ? Boolean(mine.residentPausedAt) : null,
     offer: offer ? { termsToken: offer.termsToken, monthlyMaximumCents: recurringMonthlyMaximumWithFee({ monthlyPriceCents: offer.monthlyCapCents, billingMode: "monthly", cadenceDays: 7 }, fees), ...fees } : null,
   };

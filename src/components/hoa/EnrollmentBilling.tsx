@@ -20,6 +20,7 @@ export type EnrollmentBillingClientView = {
   prices: Array<{ month: string; homes: number; totalCents: number; final: boolean }>;
   paymentPlanId?: string | null;
   paused?: boolean | null;
+  replacement?: { provider: string; startDate: string } | null;
   offer: { termsToken: string; monthlyMaximumCents: number; feeBps: number; feeMinCents: number } | null;
 };
 type Setup = { clientSecret: string; subscriptionId: string };
@@ -73,7 +74,8 @@ export function EnrollmentBilling({ path, unit, billing, onSaved }: { path: stri
           {billing.state === "card_needed" ? "You have an unpaid bill for this service. " : "A bill is unpaid, so your visits are paused. "}<a className="font-semibold underline" href={`/app/recurring-plans/${encodeURIComponent(billing.paymentPlanId)}`}>Pay the bill</a>{billing.state === "card_needed" ? " first, then save a card here." : " and they start again on the next route day at least 2 days away."}
         </p>
       ) : null}
-      {billing.state === "ending" ? <p className="mt-1">Your provider is ending this service{billing.endDate ? `. The last day is before ${day(billing.endDate)}` : ""}.</p> : null}
+      {billing.state === "ending" && billing.replacement ? <p className="mt-1">{billing.replacement.provider} takes over this service on {day(billing.replacement.startDate)}. If your home was moved, you will see it as a separate service here. Leaving this one before then also leaves the new one.</p>
+        : billing.state === "ending" ? <p className="mt-1">Your provider is ending this service{billing.endDate ? `. The last day is before ${day(billing.endDate)}` : ""}.</p> : null}
       <ul role="list" aria-label="Price by month" className="mt-1 space-y-0.5">
         {billing.prices.map((price) => (
           <li key={price.month} className="flex justify-between gap-3">

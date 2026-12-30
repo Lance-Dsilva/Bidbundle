@@ -3363,6 +3363,16 @@ model RecurringPlan {
   @@index([status, updatedAt])
 }
 /// Group size that prices one month of a rate-card plan, counted 7 days before it starts. Final once saved.
+/// A backup provider takes over a monthly service (#141): the homes move to its agreement on startDate.
+model ServiceReplacement {
+  id String @id
+  fromAgreementId String @unique
+  toAgreementId String @unique
+  startDate String
+  createdByUserId String?
+  createdAt DateTime @default(now())
+}
+
 model RecurringPlanMonth {
   planId String
   month String
@@ -3390,7 +3400,10 @@ model RecurringSubscription {
   receiptEmail String
   customerId String?
   paymentMethodId String?
-  setupIntentId String? @unique
+  /// Unique, except for a home moved to a backup provider (partial index in the migration).
+  setupIntentId String?
+  /// The home's subscription with the provider this one replaced; it keeps that card (#141).
+  movedFromId String? @unique
   cardVerifiedAt DateTime?
   status String @default("pending")
   stopKind String?
