@@ -20,8 +20,8 @@ export const HELP_ARTICLES: HelpArticle[] = [
   },
   {
     slug: "compulsory-vs-optional-requests",
-    title: "Compulsory recurring vs. optional group requests",
-    body: `Bundleen supports two kinds of HOA service requests. A compulsory recurring request covers work the whole community shares, like common-area landscaping — every active resident is automatically part of it. An optional group request is opt-in: residents choose to join or decline, and the request only proceeds to bidding once it has enough participating homes. Standard services work the other way around: providers quote first, and residents join afterwards. Group buying works because providers can quote a better per-home price once they know how many homes are committed, which is why participation is locked before bidding closes.`,
+    title: "How residents join a service",
+    body: `Residents choose whether to join every service. No home is added automatically. For a Bundleen standard service, such as pool care, providers quote first, Bundleen checks them and presents one, and each resident then decides whether to join. For other group requests, residents say whether they want to take part first, and the request goes to bidding once enough homes have joined. Group buying works because providers can quote a better per-home price when more homes take part, which is why participation is locked before bidding opens on those requests. A few older requests were set up for every home; no new ones can be created.`,
   },
   {
     slug: "hoa-onboarding",

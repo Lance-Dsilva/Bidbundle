@@ -206,6 +206,11 @@ describe("historical HOA requests in live deployments", () => {
     expect(update.args.data).not.toHaveProperty("stripeTestEnrollmentRequired");
     expect(update.args.data).toMatchObject({status: "collecting_interest"});
   });
+  it("refuses to publish an old draft that would cover every home", async () => {
+    Object.assign(state.request!, {kind: "compulsory_recurring", status: "draft", participantsLockedAt: null, biddingClosesAt: new Date("2099-01-01")});
+    await expect(transitionHoaRequest("manager-1", "request-1", {action: "publish"})).rejects.toThrow("Residents choose whether to join");
+    expect(state.batches.flat()).toEqual([]);
+  });
   it("still introduces card enrollment for a current live draft", async () => {
     Object.assign(state.request!, {stripeMode: "live", status: "draft", participantsLockedAt: null, enrollmentClosesAt: new Date("2099-01-01"), priceCommitment: {acceptedAt: new Date()}});
     await transitionHoaRequest("manager-1", "request-1", {action: "publish"});

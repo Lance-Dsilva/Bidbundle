@@ -61,6 +61,9 @@ function HomeownerChrome({
     (community) => community.communityType === "hoa" && community.status === "active",
   );
 
+  // HOA residents join community services; they cannot open a request of their own.
+  const canRequest = !hasHoaCommunity;
+
   // The verified server session already named them; nothing to re-fetch.
   const displayName = userName || "Homeowner";
   const initials = initialsFromName(displayName);
@@ -132,7 +135,7 @@ function HomeownerChrome({
           <span>Grow your bundle</span>
           <h3>Invite neighbors, unlock better deals!</h3>
           <p>More people means stronger provider competition and better pricing.</p>
-          <Link href="/app/homeowner/request" className="bb-btn bb-btn-primary" style={{ height: 34, padding: "0 12px", fontSize: 12 }}>
+          <Link href={canRequest ? "/app/homeowner/request" : "/app/homeowner/community"} className="bb-btn bb-btn-primary" style={{ height: 34, padding: "0 12px", fontSize: 12 }}>
             <Icon name="users" size={14} /> Invite now
           </Link>
         </section>
@@ -176,13 +179,19 @@ function HomeownerChrome({
         <main className="dash-content-inner homeowner-route-content">{children}</main>
       </div>
 
-      <Link href="/app/homeowner/request" className="dash-floating-action" aria-label="Create a new request">
-        <Icon name="plus" size={24} />
-      </Link>
+      {canRequest ? (
+        <Link href="/app/homeowner/request" className="dash-floating-action" aria-label="Create a new request">
+          <Icon name="plus" size={24} />
+        </Link>
+      ) : null}
       <nav className="dash-mobile-bottom-nav" aria-label="Mobile navigation">
         <Link className={pathname === "/app/homeowner/dashboard" ? "is-active" : ""} href="/app/homeowner/dashboard"><Icon name="home" size={20} /><span>Home</span></Link>
         <Link className={isActive("/app/homeowner/requests") ? "is-active" : ""} href="/app/homeowner/requests"><Icon name="clipboard" size={20} /><span>Requests</span></Link>
-        <Link href="/app/homeowner/request" className="dash-mobile-create" aria-label="New request"><Icon name="plus" size={22} /></Link>
+        {canRequest ? (
+          <Link href="/app/homeowner/request" className="dash-mobile-create" aria-label="New request"><Icon name="plus" size={22} /></Link>
+        ) : (
+          <Link href="/app/homeowner/community" className="dash-mobile-create" aria-label="My community"><Icon name="users" size={22} /></Link>
+        )}
         <Link className={pathname === "/app/homeowner/bids" ? "is-active" : ""} href="/app/homeowner/bids"><Icon name="bids" size={20} /><span>Bids</span></Link>
         <Link className={pathname === "/app/homeowner/chat" ? "is-active" : ""} href="/app/homeowner/chat"><Icon name="chat" size={20} /><span>Activity</span></Link>
       </nav>

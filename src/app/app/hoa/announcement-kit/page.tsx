@@ -6,9 +6,13 @@ import { listManagedHoaCommunities } from "@/lib/server/amenity-auth";
 import { getAnnouncementKit } from "@/lib/server/announcement-kit";
 import { requireHoaManager } from "@/lib/server/auth";
 import { HoaWorkflowError } from "@/lib/server/hoa";
+import { servicePresentable } from "@/lib/sales-tax";
 import { SERVICE_TEMPLATES } from "@/lib/service-templates/catalog";
 
 export const dynamic = "force-dynamic";
+
+/** Only services a provider can be presented for; the others have nothing to announce yet. */
+const SERVICES = SERVICE_TEMPLATES.filter((entry) => servicePresentable(entry.serviceKey));
 
 /**
  * Resident announcement kit (#124) for the HOA manager dashboard.
@@ -28,7 +32,7 @@ export default async function HoaAnnouncementKitPage({
 
   const params = await searchParams;
   const community = communities.find((entry) => entry.id === params.community) ?? communities[0];
-  const service = SERVICE_TEMPLATES.find((entry) => entry.serviceKey === params.service) ?? SERVICE_TEMPLATES[0];
+  const service = SERVICES.find((entry) => entry.serviceKey === params.service) ?? SERVICES[0];
   let result: Awaited<ReturnType<typeof getAnnouncementKit>>;
   try {
     result = await getAnnouncementKit(user, community.id, service.serviceKey);
@@ -51,7 +55,7 @@ export default async function HoaAnnouncementKitPage({
         </p>
       </header>
 
-      {(communities.length > 1 || SERVICE_TEMPLATES.length > 1) && (
+      {(communities.length > 1 || SERVICES.length > 1) && (
         <nav aria-label="Choose community and service" className="flex flex-wrap gap-4 print:hidden">
           {communities.length > 1 && (
             <ul className="flex flex-wrap gap-2" aria-label="Community">
@@ -62,9 +66,9 @@ export default async function HoaAnnouncementKitPage({
               ))}
             </ul>
           )}
-          {SERVICE_TEMPLATES.length > 1 && (
+          {SERVICES.length > 1 && (
             <ul className="flex flex-wrap gap-2" aria-label="Service">
-              {SERVICE_TEMPLATES.map((entry) => (
+              {SERVICES.map((entry) => (
                 <li key={entry.serviceKey}>
                   <Link className="bb-btn bb-btn-secondary" aria-current={entry.serviceKey === service.serviceKey ? "page" : undefined} href={href(community.id, entry.serviceKey)}>{entry.displayName}</Link>
                 </li>

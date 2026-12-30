@@ -7,7 +7,8 @@ import { PrismaClient } from "@/generated/prisma/client";
 const injection = vi.hoisted(() => ({ current: null as (() => PrismaClient) | null }));
 // Only routes the actual Prisma client; no SQL, authority, or domain result mocks.
 vi.mock("@/lib/server/db", () => ({ db: new Proxy({}, { get(_target, key) { const db = injection.current?.(); if (!db) throw new Error("Uninitialized isolated client"); const value = Reflect.get(db, key, db); return typeof value === "function" ? value.bind(db) : value; } }) }));
-import { awardBid, submitBid, transitionHoaRequest, withdrawBid } from "@/lib/server/hoa-market";
+import { awardBid, createHoaRequest, submitBid, transitionHoaRequest, withdrawBid } from "@/lib/server/hoa-market";
+import { hoaRequestCreateSchema, RESIDENTS_CHOOSE } from "@/lib/validation/hoa";
 const context = new AsyncLocalStorage<PrismaClient>();
 let first: PrismaClient;
 let second: PrismaClient;
@@ -116,8 +117,14 @@ describe("actual full-schema award lifecycle", () => {
   });
   it("retains compulsory HOA unit snapshots, all recurrence visits, whole-job price and original currency", async () => {
     const f = await seed("hoa"); const vacant = await first.communityUnit.create({ data: { communityId: f.community.id, label: "Owned vacant unit" } });
-    const request = await first.hoaServiceRequest.create({ data: { communityId: f.community.id, createdByUserId: f.manager.id, title: `recurring-${randomUUID()}`, category: "cleaning", description: "Full recurring job", kind: "compulsory_recurring", recurrenceLabel: "Every other day", recurrenceIntervalDays: 2, totalOccurrences: 3, status: "draft" } });
-    await run(first, () => transitionHoaRequest(f.manager.id, request.id, { action: "publish", biddingClosesAt: new Date(Date.now() + 3600000).toISOString() }));
+    const everyHome = { title: `recurring-${randomUUID()}`, category: "cleaning", description: "Full recurring job", kind: "compulsory_recurring" as const, recurrenceLabel: "Every other day", recurrenceIntervalDays: 2, totalOccurrences: 3 };
+    const closes = new Date(Date.now() + 3600000).toISOString();
+    // Residents choose now, so an old draft for every home can no longer go out.
+    const draft = await first.hoaServiceRequest.create({ data: { ...everyHome, communityId: f.community.id, createdByUserId: f.manager.id, status: "draft" } });
+    await expect(run(first, () => transitionHoaRequest(f.manager.id, draft.id, { action: "publish", biddingClosesAt: closes }))).rejects.toThrow(RESIDENTS_CHOOSE);
+    expect((await first.hoaServiceRequest.findUniqueOrThrow({ where: { id: draft.id } })).status).toBe("draft");
+    // Requests already out for bids still run to the end.
+    const request = { id: await run(first, () => createHoaRequest(f.manager.id, f.community.id, hoaRequestCreateSchema.parse({ ...everyHome, publish: true, biddingClosesAt: closes }))) };
     const bid = await run(first, () => submitBid(f.provider.id, request.id, { ...quote, amountCents: 34567 }));
     // Existing persisted currency is authoritative; awarding must not convert it.
     await first.serviceBid.update({ where: { id: bid.id }, data: { currency: "eur" } });

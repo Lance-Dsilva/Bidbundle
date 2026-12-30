@@ -132,7 +132,7 @@ export async function getRequestEligibility(user: {
       canCreate: false,
       reason: "hoa_resident",
       message:
-        "Your home is in an HOA, so services are arranged by your HOA manager. Compulsory services are scheduled for you, and you can join optional ones from your community page.",
+        "Your home is in an HOA, so services open for the whole community. You choose which ones to join on your community page.",
       actionLabel: "Open your community",
       actionPath: "/app/homeowner/community",
     };

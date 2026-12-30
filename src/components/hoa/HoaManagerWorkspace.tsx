@@ -34,18 +34,13 @@ import type {
   OccurrenceSummary,
 } from "@/lib/hoa-types";
 
+import { LocalDate } from "@/components/ui/LocalDate";
 import { hoaRequestCreateSchema } from "@/lib/validation/hoa";
 import { CATEGORY_LABELS, SERVICE_CATEGORIES, serviceCategoryLabel } from "@/lib/service-categories";
 import { serviceDayLabel } from "@/lib/service-day";
 
 type ActionState = { busy: boolean; error: string | null; success: string | null };
 const IDLE: ActionState = { busy: false, error: null, success: null };
-const FREQUENCIES = [
-  { value: "weekly", label: "Weekly", days: 7 },
-  { value: "fortnightly", label: "Every 2 weeks", days: 14 },
-  { value: "monthly", label: "Monthly (every 30 days)", days: 30 },
-] as const;
-
 async function sendJson(method: string, path: string, body?: unknown): Promise<void> {
   const response = await fetch(path, {
     method,
@@ -78,9 +73,6 @@ function money(cents: number, currency: string): string {
   }).format(cents / 100);
 }
 
-function dateLabel(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleDateString() : "—";
-}
 
 export function HoaManagerWorkspace({ dashboard, communityId, status, sharingEnabled = false, revenueShareEnabled = false, recurringPlansEnabled = false, serviceTemplates = [] }: { dashboard: HoaManagerDashboard; communityId?: string; status?: RequestFilter; sharingEnabled?: boolean; revenueShareEnabled?: boolean; recurringPlansEnabled?: boolean; serviceTemplates?: ManagerServiceTemplate[] }) {
   const community = communityId ? dashboard.communities.find((row) => row.id === communityId) : dashboard.communities[0];
@@ -125,24 +117,17 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
       : confirmation.action === "complete" ? ["awarded", "scheduled", "in_progress"].includes(currentRequest.status)
         : ["draft", "collecting_interest", "open_for_bids", "bidding_closed"].includes(currentRequest.status)));
 
-  const [requestKind, setRequestKind] = useState<"compulsory_recurring" | "optional_group">(
-    "compulsory_recurring",
-  );
-
-  const [requestFrequency, setRequestFrequency] = useState<string>(FREQUENCIES[0].value);
   const [requestVisits, setRequestVisits] = useState("");
   const [requestCategory, setRequestCategory] = useState("");
   const [poolEnabled, setPoolEnabled] = useState(false);
   const [useTemplate, setUseTemplate] = useState(false);
   const templateForCategory = serviceTemplates.find((template) => template.category === requestCategory) ?? null;
-  const templateChosen = useTemplate && requestKind === "optional_group" && templateForCategory !== null;
-  // Where Bundleen has a standard service, start there: residents choose whether to join (#146).
-  // The manager can still switch to another request type.
+  const templateChosen = useTemplate && templateForCategory !== null;
+  // Where Bundleen has a standard service, start there (#146). Residents always choose whether to join.
   const chooseCategory = (category: string) => {
     const standard = serviceTemplates.some((template) => template.category === category);
     setRequestCategory(category);
     setUseTemplate(standard);
-    if (standard) setRequestKind("optional_group");
     if (standard || category !== "pool_care") setPoolEnabled(false);
   };
   const requestPending = useRef(false);
@@ -212,15 +197,6 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
     const form = event.currentTarget;
     if (requestPending.current || requestState.busy || !form.reportValidity()) return;
     const data = new FormData(form);
-    const kind = String(data.get("kind"));
-    const frequency = FREQUENCIES.find((preset) => preset.value === data.get("frequency"));
-    if (
-      (kind !== "compulsory_recurring" && kind !== "optional_group") ||
-      (kind === "compulsory_recurring" && !frequency)
-    ) {
-      setRequestState({ busy: false, error: "Choose a request type and service frequency, then try again.", success: null });
-      return;
-    }
     const asDate = (name: string) => {
       const raw = String(data.get(name) ?? "").trim();
       if (!raw) return null;
@@ -251,8 +227,6 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
         if (payload.data.publish && !payload.data.biddingClosesAt) throw new Error("Set the bidding deadline before publishing.");
         await sendJson("POST", `/api/hoa/communities/${community.id}/requests`, payload.data);
         form.reset();
-        setRequestKind("compulsory_recurring");
-        setRequestFrequency(FREQUENCIES[0].value);
         setRequestVisits("");
         setRequestCategory("");
         setPoolEnabled(false);
@@ -260,7 +234,7 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
         return;
       }
       let poolTemplate: PoolTemplate | null = null;
-      if (poolEnabled && requestCategory === "pool_care" && kind === "optional_group") {
+      if (poolEnabled && requestCategory === "pool_care") {
         const parsed = poolTemplateSchema.safeParse({ version: 1, serviceMonths: asInt("poolServiceMonths"), visitsPerMonth: asInt("poolVisitsPerMonth"), tiers: data.getAll("poolTier"), hideProviderNamesUntilAward: data.get("poolHideNames") === "on" });
         if (!parsed.success) throw new Error(parsed.error.issues.some((issue) => issue.path[0] === "tiers") ? "Choose at least one applicable pool tier." : "Set whole calendar months and visits per month, with no more than 104 visits per home.");
         poolTemplate = parsed.data;
@@ -269,22 +243,20 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
         title: data.get("title"),
         category: data.get("category"),
         description: data.get("description"),
-        kind,
-        recurrenceLabel: kind === "compulsory_recurring" ? frequency!.label : null,
-        recurrenceIntervalDays: kind === "compulsory_recurring" ? frequency!.days : null,
+        kind: "optional_group",
+        recurrenceLabel: null,
+        recurrenceIntervalDays: null,
         totalOccurrences: poolTemplate ? poolTemplate.serviceMonths * poolTemplate.visitsPerMonth : asInt("totalOccurrences") ?? 1,
         ...(poolTemplate ? { poolTemplate } : {}),
         startDate: asDate("startDate"),
-        enrollmentClosesAt: kind === "optional_group" ? asDate("enrollmentClosesAt") : null,
+        enrollmentClosesAt: asDate("enrollmentClosesAt"),
         biddingClosesAt: asDate("biddingClosesAt"),
-        minHomes: kind === "optional_group" ? asInt("minHomes") : null,
+        minHomes: asInt("minHomes"),
         publish: data.get("publish") === "on",
       });
       if (!payload.success) throw new Error(payload.error.issues[0]?.message ?? "Check the request details and try again.");
       await sendJson("POST", `/api/hoa/communities/${community.id}/requests`, payload.data);
       form.reset();
-      setRequestKind("compulsory_recurring");
-      setRequestFrequency(FREQUENCIES[0].value);
       setRequestVisits("");
       setRequestCategory("");
       setPoolEnabled(false);
@@ -495,9 +467,8 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
         <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0f8f83]">Procurement</p>
         <h2 className="mt-1 text-xl font-bold text-[#102a43]">Create a service request</h2>
         <p className="mt-2 text-sm text-[#64748b]">
-          Choose whether every active home receives the service automatically or residents choose
-          to join. When residents choose, collect their interest and confirm participants before bidding,
-          or use a Bundleen standard service, where Bundleen presents a checked provider and each resident chooses whether to join.
+          Residents always choose whether to join. Use a Bundleen standard service, where Bundleen presents a
+          checked provider, or collect residents&rsquo; interest first and confirm participants before bidding.
         </p>
         <form className="mt-5" onSubmit={submitRequest}>
           <RequestDraftPreview communityId={community.id} disabled={requestState.busy} />
@@ -512,49 +483,14 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
                 ))}
               </select>
             </label>
-            <label>
-              <span className="mb-1 block text-xs font-semibold text-[#334e68]">Request type</span>
-              <select
-                className={inputClass}
-                name="kind"
-                value={requestKind}
-                onChange={(event) => { setRequestKind(event.currentTarget.value as typeof requestKind); if (event.target.value !== "optional_group") setPoolEnabled(false); }}
-              >
-                <option value="compulsory_recurring">Every home gets this service</option>
-                <option value="optional_group">Residents choose to join</option>
-              </select>
-            </label>
-            {requestKind === "optional_group" && templateForCategory && (
+            {templateForCategory && (
               <label className="flex min-h-11 items-start gap-2 text-sm text-[#334e68] md:col-span-2">
                 <input aria-controls="standard-service-summary" aria-describedby={templateChosen ? "standard-service-summary" : undefined} checked={useTemplate} name="useTemplate" onChange={(event) => { setUseTemplate(event.target.checked); if (event.target.checked) setPoolEnabled(false); }} type="checkbox" />
                 <span>Use Bundleen’s standard {templateForCategory.displayName} (recommended). Providers quote one price per group size; Bundleen presents a checked provider, and each resident chooses whether to join.</span>
               </label>
             )}
             <Field name="startDate" label="First service date" type="date" required={false} />
-            {requestKind === "compulsory_recurring" ? (
-              <>
-                <label>
-                  <span className="mb-1 block text-xs font-semibold text-[#334e68]">Service frequency</span>
-                  <select
-                    className={inputClass}
-                    name="frequency"
-                    value={requestFrequency}
-                    onChange={(event) => setRequestFrequency(event.currentTarget.value)}
-                    aria-describedby="request-frequency-help"
-                    required
-                  >
-                    {FREQUENCIES.map((preset) => (
-                      <option key={preset.value} value={preset.value}>{preset.label}</option>
-                    ))}
-                  </select>
-                  <span id="request-frequency-help" className="mt-1 block text-xs text-[#64748b]">
-                    Monthly uses a fixed 30-day interval, so visits may fall on different dates each month.
-                  </span>
-                </label>
-                <Field name="totalOccurrences" label="How many visits" type="number" placeholder="12" min={1} max={104} step={1} value={requestVisits} onChange={setRequestVisits} />
-                <Field name="biddingClosesAt" label="Bidding deadline" type="datetime-local" />
-              </>
-            ) : templateChosen ? (
+            {templateChosen ? (
               <>
                 <Field name="biddingClosesAt" label="Bidding deadline" type="datetime-local" />
                 <TemplateSummary template={templateForCategory!} />
@@ -572,7 +508,7 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
                 {!poolEnabled && <Field name="totalOccurrences" label="How many visits" type="number" placeholder="1" required={false} min={1} max={104} step={1} value={requestVisits} onChange={setRequestVisits} />}
               </>
             )}
-            {requestCategory === "pool_care" && requestKind === "optional_group" && !templateChosen && <PoolTemplateFields enabled={poolEnabled} onEnabled={setPoolEnabled} />}
+            {requestCategory === "pool_care" && !templateChosen && <PoolTemplateFields enabled={poolEnabled} onEnabled={setPoolEnabled} />}
             <label className="md:col-span-2">
               <span className="mb-1 block text-xs font-semibold text-[#334e68]">{templateChosen ? "Notes for residents and providers" : "Scope shown to residents and providers"}</span>
               {templateChosen && <span className="mb-1 block text-xs text-[#64748b]">Providers price the standard scope shown above; notes don’t change it.</span>}
@@ -816,9 +752,9 @@ function RequestCard({
       {request.poolTemplate && <p className="mt-2 text-xs text-[#64748b]">Pool template · {request.poolTemplate.serviceMonths} calendar months · {request.poolTemplate.visitsPerMonth} visits/month · {request.poolTemplate.tiers.map((tier) => `${POOL_TIER_LABELS[tier]}: ${request.tierCounts?.[tier] ?? 0} homes`).join(" · ")}</p>}
       <p className="mt-2 text-xs text-[#64748b]">
         {request.kind === "compulsory_recurring"
-          ? `Compulsory · ${request.recurrenceLabel ?? ""} · ${request.joinedCount} homes`
+          ? `Every home · ${request.recurrenceLabel ?? ""} · ${request.joinedCount} homes`
           : `Optional · ${request.joinedCount} joined / ${request.declinedCount} declined${request.minHomes ? ` · needs ${request.minHomes}` : ""}`}
-        {request.biddingClosesAt ? ` · bids close ${dateLabel(request.biddingClosesAt)}` : ""}
+        {request.biddingClosesAt ? <> · bids close <LocalDate iso={request.biddingClosesAt} /></> : ""}
       </p>
       {request.kind === "optional_group" &&
       request.status === "collecting_interest" &&
@@ -986,7 +922,7 @@ export function RequestCompletionGallery({ requestTitle, occurrences, reviewAver
     <h4 className="text-sm font-semibold text-[#102a43]">Request completion evidence</h4>
     <p className="mt-1 text-xs text-[#64748b]">{reviewAverage != null && reviewCount ? `${reviewAverage.toFixed(1)}/5 from ${reviewCount} published ratings` : "No published ratings for this request yet."}</p>
     {completed.length ? <details className="mt-3"><summary className="min-h-11 cursor-pointer py-2 text-xs font-semibold text-[#087264]">View private completion gallery ({completed.length} completed visits with photos)</summary>
-      <div className="mt-2 grid min-w-0 gap-3 lg:grid-cols-2">{completed.slice(0, visible).map((visit) => <article className="min-w-0 rounded-lg bg-white p-3" key={visit.id}><h5 className="text-xs font-semibold text-[#334e68]">{visit.stopLabel} · completed {visit.completedAt ? dateLabel(visit.completedAt) : "visit"}</h5><VisitPhotoPanel visitId={visit.id} photos={visit.photos ?? []} /></article>)}</div>
+      <div className="mt-2 grid min-w-0 gap-3 lg:grid-cols-2">{completed.slice(0, visible).map((visit) => <article className="min-w-0 rounded-lg bg-white p-3" key={visit.id}><h5 className="text-xs font-semibold text-[#334e68]">{visit.stopLabel} · completed {visit.completedAt ? <LocalDate iso={visit.completedAt} /> : "visit"}</h5><VisitPhotoPanel visitId={visit.id} photos={visit.photos ?? []} /></article>)}</div>
       {completed.length > visible && <button className="mt-3 min-h-11 rounded-lg border border-[#dce7e4] px-3 text-xs font-semibold" type="button" onClick={() => setVisible((count) => count + 12)}>Show more completed visits</button>}
     </details> : <p className="mt-2 text-xs text-[#64748b]">No completion photos are available yet. Existing visits may not require photos.</p>}
     <p className="mt-2 text-xs leading-5 text-[#64748b]">These photos are private service evidence. Viewing or managing the request does not grant permission to publish a resident’s photos.</p>
