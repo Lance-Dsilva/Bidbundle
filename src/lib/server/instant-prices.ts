@@ -47,7 +47,7 @@ async function matchCommunity(input: InstantPriceLookup) {
   return db.community.findFirst({ where: { id: communityId, status: "active" }, select: { id: true, name: true } });
 }
 
-type PricedRequest = {
+export type PricedRequest = {
   serviceTemplateKey: string | null;
   serviceTemplateSnapshot: unknown;
   serviceTemplateHash: string | null;
@@ -55,7 +55,7 @@ type PricedRequest = {
 };
 
 /** Null when the request cannot be priced safely; the service then shows as coming soon. */
-function pricedService(request: PricedRequest, homesJoined: number, name: string, fees: FeeConfig): PricedService | null {
+export function pricedService(request: PricedRequest, homesJoined: number, name: string, fees: FeeConfig): PricedService | null {
   let template;
   try {
     template = requestTemplate(request);

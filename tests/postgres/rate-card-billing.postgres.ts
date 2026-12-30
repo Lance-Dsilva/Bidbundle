@@ -49,6 +49,11 @@ vi.mock("@/lib/server/notifications", async (original) => ({ ...await original<o
 
 import { moveOutOfHome, setHomeResidency } from "@/lib/server/home-residency";
 import { getResidentHoaHub } from "@/lib/server/hoa-market";
+import { createNeighborInvite, getInviteStatus } from "@/lib/server/neighbor-invites";
+import { getPublicCommunity, getPublicRequest, setRequestSharing } from "@/lib/server/public-request-sharing";
+import { sweepMinimumHomes } from "@/lib/server/minimum-homes";
+import { saveResidentAccessNotes, viewAccessNotesAsAdmin } from "@/lib/server/access-notes";
+import { listServiceInterestSummary, sendServiceLaunchNotices } from "@/lib/server/service-interest";
 import { setServicePause } from "@/lib/server/service-pause";
 import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus } from "@/lib/server/hoa-market";
 import { storeProviderCredential } from "@/lib/server/provider-credentials";
@@ -65,7 +70,7 @@ import { sweepServiceNotices } from "@/lib/server/service-notices";
 import { listMissedDays, sweepMissedVisits } from "@/lib/server/missed-visits";
 import { moveServiceDay, skipVisit } from "@/lib/server/visit-changes";
 import { addDaysToDateKey } from "@/lib/server/timezone";
-import { getServiceTemplate } from "@/lib/service-templates/catalog";
+import { getServiceTemplate, SERVICE_TEMPLATES } from "@/lib/service-templates/catalog";
 import { pricedQuestions } from "@/lib/service-templates/schema";
 import { storeVisitPhoto } from "@/lib/server/visit-photos";
 import { bidSubmitSchema, hoaRequestCreateSchema } from "@/lib/validation/hoa";
@@ -133,10 +138,10 @@ async function award(homes: number, serviceKey: string, rateCard: unknown, sched
 }
 type Fixture = Awaited<ReturnType<typeof award>>;
 
-async function join(f: Fixture, index: number, answers: Record<string, string> = plain) {
+async function join(f: Fixture, index: number, answers: Record<string, string> = plain, inviteCode?: string) {
   await setHomeResidency(f.residents[index], f.communityId, { residency: "own" });
   const { quote } = await getServiceEnrollment(f.residents[index], f.requestId, answers);
-  return joinServiceEnrollment(f.residents[index], f.requestId, { answers, expectedTotalCents: quote.totalCents });
+  return joinServiceEnrollment(f.residents[index], f.requestId, { answers, expectedTotalCents: quote.totalCents }, inviteCode);
 }
 async function saveCard(f: Fixture, index: number) {
   const user = f.residents[index];
@@ -201,6 +206,10 @@ it("bills pool care by the month: counts homes with a card, holds the price, and
   const first = await visits(subs[0], m1);
   expect(first.map((visit) => visit.date)).toEqual(["05", "12", "19", "26"].map((day) => `${m1}-${day}`));
   expect(first.map((visit) => visit.cents)).toEqual([4_250, 4_250, 4_250, 4_250]);
+  // The resident's page (#126): the next visit, and the homes that joined, theirs first.
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ nextVisitDate: `${m1}-05` });
+  expect((await getServiceEnrollment(f.residents[5], f.requestId)).billing).toMatchObject({ nextVisitDate: null });
+  expect((await getResidentHoaHub(f.residents[0])).communities[0].requests[0]).toMatchObject({ joinedCount: 6, viewerResponse: "joined" });
 
   // The month is counted at five, so the home still without a card is shown the price it would be billed.
   expect((await getServiceEnrollment(f.residents[5], f.requestId)).quote).toMatchObject({ homeCount: 5, totalCents: 18_700 });
@@ -222,6 +231,7 @@ it("bills pool care by the month: counts homes with a card, holds the price, and
   // Home 0 gets two visits, then leaves on the third route day.
   await complete(f, first[0]);
   await complete(f, first[1]);
+  expect((await getServiceEnrollment(f.residents[0], f.requestId)).billing).toMatchObject({ nextVisitDate: first[2].date });
   await travel(first[2].date);
   await expect(requestRecurringStop(f.residents[1], subs[0], "cancel")).rejects.toMatchObject({ status: 404 });
   expect((await cancelServiceEnrollment(f.residents[0], f.requestId)).joined).toBe(false);
@@ -941,4 +951,162 @@ it("keeps a paused home off the route when its overdue bill is paid, until the r
   expect(await open()).toEqual([]);
   await setServicePause(f.residents[0], f.requestId, false);
   expect((await open()).length).toBeGreaterThan(0);
+});
+
+it("tells residents first, and the provider after 30 days, that a service is below its minimum homes", async () => {
+  const f = await award(3, "pool_care", POOL, "pool_care");
+  const anchor = `${monthKey(2)}-05`;
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, anchor);
+  for (let index = 0; index < 2; index++) { await join(f, index); await saveCard(f, index); }
+  const since = async () => (await db.recurringPlan.findUniqueOrThrow({ where: { id: planId } })).belowMinimumSince;
+  const told = async (userId: string) => (await db.notification.findMany({ where: { userId, dedupeKey: { contains: `:${planId}:`, startsWith: "minimum-homes:" } }, orderBy: { createdAt: "asc" } })).map((row) => row.title);
+  const on = async (date: string) => { await travel(date); await sweepMinimumHomes(); await sweepMinimumHomes(); };
+
+  // Before the first service day there is nothing to be below.
+  await on(addDaysToDateKey(anchor, -1));
+  expect(await since()).toBeNull();
+  await on(anchor);
+  expect(await since()).toBe(anchor);
+  expect(await told(f.residents[0])).toEqual([expect.stringContaining("needs 1 more home")]);
+  expect(await told(f.provider)).toEqual([]);
+
+  // A third home resets the clock. Pausing it starts a new one.
+  await join(f, 2);
+  await saveCard(f, 2);
+  await on(addDaysToDateKey(anchor, 20));
+  expect(await since()).toBeNull();
+  await setServicePause(f.residents[2], f.requestId, true);
+  const again = addDaysToDateKey(anchor, 21);
+  await on(again);
+  await on(addDaysToDateKey(again, 29));
+  expect(await told(f.provider)).toEqual([]);
+  await on(addDaysToDateKey(again, 30));
+  expect(await since()).toBe(again);
+  expect(await told(f.residents[0])).toHaveLength(3);
+  expect(await told(f.residents[2])).toHaveLength(2);
+  expect(await told(f.provider)).toEqual([expect.stringContaining("below 3 homes for 30 days")]);
+
+  // Nothing ended by itself; the provider decides, with the usual notice.
+  expect(await db.recurringPlan.findUniqueOrThrow({ where: { id: planId } })).toMatchObject({ status: "active", endEffectiveDate: null });
+  await endRecurringPlan(f.provider, planId);
+  expect(await db.recurringPlan.findUniqueOrThrow({ where: { id: planId } })).toMatchObject({ status: "ending" });
+  await on(addDaysToDateKey(again, 31));
+  expect(await told(f.provider)).toHaveLength(1);
+});
+
+it("records each time an admin opens one home's access notes (#142)", async () => {
+  const f = await award(5, "pool_care", POOL, "pool_care");
+  vi.stubEnv("ACCESS_NOTES_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"));
+  await saveResidentAccessNotes(f.residents[0], "Gate 4417");
+  const { unitId } = await db.communityMembership.findFirstOrThrow({ where: { userId: f.residents[0], communityId: f.communityId } });
+  expect(await viewAccessNotesAsAdmin(f.manager, f.communityId, unitId!)).toBe("Gate 4417");
+  await expect(viewAccessNotesAsAdmin(f.manager, "another-community", unitId!)).rejects.toMatchObject({ status: 404 });
+  const looks = await db.adminAuditLog.findMany({ where: { action: "hoa_unit_access_notes_viewed", targetId: unitId! } });
+  expect(looks).toMatchObject([{ actorUserId: f.manager, communityId: f.communityId }]);
+  expect(JSON.stringify(looks)).not.toContain("4417");
+});
+
+it("tells interested neighbors once when residents can join a standard service (#127)", async () => {
+  const f = await award(5, "pool_care", POOL, "pool_care");
+  const visitor = `visitor-${randomUUID()}@example.com`;
+  await db.serviceInterest.createMany({ data: [
+    { serviceKey: "pool_care", userId: f.residents[0], communityId: f.communityId },
+    { serviceKey: "pool_care", email: visitor, addressLine1: "1 Visitor Lane", postalCode: "92618", communityId: f.communityId },
+  ] });
+  const options = async () => (await listServiceInterestSummary()).find((row) => row.communityId === f.communityId)?.launchRequests?.map(({ id }) => id);
+  const notices = () => db.notification.count({ where: { userId: f.residents[0], dedupeKey: { startsWith: "service-launch:" } } });
+
+  // Nobody can join while standard services are switched off.
+  vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", "0");
+  expect(await options()).toEqual([]);
+  await expect(sendServiceLaunchNotices("pool_care", f.communityId, f.requestId)).rejects.toMatchObject({ status: 409 });
+
+  vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", "1");
+  expect(await options()).toEqual([f.requestId]);
+  await expect(sendServiceLaunchNotices("gardener", f.communityId, f.requestId)).rejects.toMatchObject({ status: 409 });
+  expect(await sendServiceLaunchNotices("pool_care", f.communityId, f.requestId)).toEqual({ notified: 2, remaining: 0 });
+  expect(await sendServiceLaunchNotices("pool_care", f.communityId, f.requestId)).toEqual({ notified: 0, remaining: 0 });
+  expect(await notices()).toBe(1);
+  expect(await db.outboxEvent.count({ where: { dedupeKey: { endsWith: visitor } } })).toBe(1);
+
+  // A service that ended takes no new homes.
+  await db.hoaServiceRequest.update({ where: { id: f.requestId }, data: { status: "completed" } });
+  expect(await options()).toEqual([]);
+});
+
+it("counts the homes that joined from a resident's invite link (#120)", async () => {
+  const f = await award(5, "pool_care", POOL, "pool_care");
+  vi.stubEnv("PUBLIC_REQUEST_SHARING", "1");
+  vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", "1");
+  const [inviter, neighbor, another] = f.residents;
+  await db.communityUnit.updateMany({ where: { communityId: f.communityId }, data: { occupancyStatus: "occupied" } });
+  try {
+    await join(f, 0);
+    // The link opens the public page, so there is none until the manager shares it.
+    expect(await getInviteStatus(inviter, f.requestId)).toEqual({ available: false, joinedFromLink: 0 });
+    await setRequestSharing(f.manager, f.requestId, "enable");
+    expect(await getInviteStatus(inviter, f.requestId)).toEqual({ available: true, joinedFromLink: 0 });
+    // Only a resident who joined can invite.
+    await expect(createNeighborInvite(neighbor, f.requestId)).rejects.toMatchObject({ status: 409 });
+
+    const invite = await createNeighborInvite(inviter, f.requestId);
+    expect(invite.message).toContain("If 5 more homes in our community join");
+    expect(invite.message).toContain("from $187 to $170.50 per month");
+    expect((await createNeighborInvite(inviter, f.requestId)).url).toBe(invite.url);
+
+    // The neighbor opens the link and sees the price before signing in.
+    const link = new URL(invite.url);
+    const [, , communityToken, , requestToken] = link.pathname.split("/");
+    expect((await getPublicRequest(communityToken, requestToken))?.standardPrice).toMatchObject({ fromCents: 18_700, homesJoined: 1, homesToNextTier: 5, nextTierCents: 17_050 });
+    // The community page shows the same price (#129).
+    expect((await getPublicCommunity(communityToken))?.requests[0]?.standardPrice).toMatchObject({ fromCents: 18_700, nextTierCents: 17_050 });
+
+    const code = link.searchParams.get("ref")!;
+    await join(f, 1, plain, code);
+    expect(await getInviteStatus(inviter, f.requestId)).toEqual({ available: true, joinedFromLink: 1 });
+    // Leaving and joining again is still one home; joining without the link counts nothing.
+    await cancelServiceEnrollment(neighbor, f.requestId);
+    await join(f, 1, plain, code);
+    await join(f, 2);
+    expect((await getInviteStatus(inviter, f.requestId)).joinedFromLink).toBe(1);
+    expect((await getInviteStatus(another, f.requestId)).joinedFromLink).toBe(0);
+
+    await setRequestSharing(f.manager, f.requestId, "disable");
+    expect(await getInviteStatus(inviter, f.requestId)).toEqual({ available: false, joinedFromLink: 1 });
+  } finally { vi.unstubAllEnvs(); }
+});
+
+/** Each home picks the most expensive answers, so every option on the rate card is in the price. */
+it.each([["pool_care", "pool_care"], ["gardener", "lawn"], ["pest_control", "pest_control"]])("first charges exactly the price shown before joining: %s (#118)", async (serviceKey, trade) => {
+  const template = getServiceTemplate(serviceKey)!;
+  const card = { serviceKey, tierCents: { "3_5": 9_000, "6_9": 8_000, "10_19": 7_000, "20_plus": 6_000 },
+    adjustmentCents: Object.fromEntries(pricedQuestions(template).map((question) => [question.key, Object.fromEntries(question.answers.filter((answer) => !answer.baseline).map((answer, index) => [answer.key, 700 * (index + 1)]))])) };
+  const answers = Object.fromEntries(template.priceQuestions.map((question) => [question.key, question.answers.at(-1)!.key]));
+  const f = await award(3, serviceKey, card, trade);
+  // What the resident sees before joining.
+  const shown = (await getServiceEnrollment(f.residents[0], f.requestId, answers)).quote;
+  expect(shown.lines.filter((line) => line.kind === "option")).toHaveLength(pricedQuestions(template).length);
+  expect(shown.lines.reduce((sum, line) => sum + line.cents, 0)).toBe(shown.totalCents);
+
+  const month = monthKey(2);
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
+  await join(f, 0, answers);
+  const subscriptionId = await saveCard(f, 0);
+  await travel(addDaysToDateKey(`${month}-05`, -7));
+  await generateRecurringMonth(planId, month);
+  const planned = await visits(subscriptionId, month);
+  for (const visit of planned) await complete(f, visit);
+
+  await travel(`${monthOf(month, 1)}-01`);
+  const bill = await sealRecurringMonth(planId, subscriptionId, month);
+  const charge = await prepareRecurringCharge({ monthlyBillId: bill.id });
+  await chargeRecurringSource({ monthlyBillId: bill.id }).catch(() => undefined);
+  const units = template.priceUnit === "per_home_per_month" ? 1 : planned.length;
+  expect(units).toBeGreaterThan(0);
+  expect(money.intents.get(`pi_${charge.id}`)).toMatchObject({ amount: shown.totalCents * units });
+  expect(charge).toMatchObject({ amountCents: shown.totalCents * units, platformFeeCents: shown.feeCents * units, providerAmountCents: shown.providerCents * units });
+});
+
+it("covers every service template in the first-charge test (#118)", () => {
+  expect(SERVICE_TEMPLATES.map((template) => template.serviceKey).sort()).toEqual(["gardener", "pest_control", "pool_care"]);
 });

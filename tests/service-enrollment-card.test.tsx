@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// Its own requests are covered in neighbor-invite.test.tsx.
+vi.mock("@/components/sharing/InviteNeighbors", () => ({ InviteNeighbors: () => null }));
 import { ServiceEnrollmentCard, type ServiceEnrollmentClientView } from "@/components/hoa/ServiceEnrollmentCard";
 
 const questions = [

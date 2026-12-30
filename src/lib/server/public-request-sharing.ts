@@ -15,6 +15,10 @@ import type { PublicEnrollmentAvailability } from "@/lib/public-enrollment";
 import { countByStreet, serviceProgress, type ServiceProgress } from "@/lib/community-progress";
 import { COMING_SOON_SERVICES } from "@/lib/service-interest";
 import { serviceTemplateRequestsEnabled } from "@/lib/server/service-template-requests";
+import type { PricedService } from "@/lib/instant-prices";
+import { readFeeConfig } from "@/lib/server/fee-config";
+import { pricedService } from "@/lib/server/instant-prices";
+import { snapshotDisplay } from "@/lib/service-templates/display";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 
 export const validShareToken = (value: string) => /^[A-Za-z0-9_-]{32}$/.test(value);
@@ -56,7 +60,7 @@ const publicSelect = {
   bids: { where: { status: "submitted" as const }, select: { validUntil: true, provider: { select: { role: true, providerProfile: { select: { ...providerVerificationSelect, accountStatus: true } } } } } },
   _count: { select: { participations: { where: { response: "joined" as const, unitId: { not: null } } } } },
 } as const;
-export type PublicRequestSummary = { enrollmentAvailability: PublicEnrollmentAvailability; service: string; status: string; joinedHomes: number; minimumHomes: number | null; enrollmentClosesAt: string | null; path: string; priceLadder: { tiers: PriceLadderTier[]; guaranteedPerHomeCents: number } | null; /** True when priceLadder is what a resident pays, with Bundleen’s fee. */ priceIncludesFee?: boolean; providerName: string | null; verifiedBidders: number };
+export type PublicRequestSummary = { enrollmentAvailability: PublicEnrollmentAvailability; service: string; status: string; joinedHomes: number; minimumHomes: number | null; enrollmentClosesAt: string | null; path: string; priceLadder: { tiers: PriceLadderTier[]; guaranteedPerHomeCents: number } | null; /** True when priceLadder is what a resident pays, with Bundleen’s fee. */ priceIncludesFee?: boolean; providerName: string | null; verifiedBidders: number; /** A standard service's price at each group size, fee included (#120). */ standardPrice?: PricedService | null };
 type PublicRow = Prisma.HoaServiceRequestGetPayload<{ select: typeof publicSelect }>;
 async function legacyBillingReviewRequests(rows: readonly PublicRow[]) {
   const candidates = rows.filter(row => row.stripeTestEnrollmentRequired === false).map(row => row.id);
@@ -146,10 +150,10 @@ export async function getPublicCommunity(communityToken: string): Promise<Public
   ]);
   return {
     name: share.community.name,
-    requests: rows.map((row) => {
-      const summary = serialize(row, `/c/${communityToken}/r/${row.publicShare!.token}`, legacyReview.has(row.id));
+    requests: await Promise.all(rows.map(async (row) => {
+      const summary = await withStandardPrice(serialize(row, `/c/${communityToken}/r/${row.publicShare!.token}`, legacyReview.has(row.id)), row.id);
       return { ...summary, progress: serviceProgress({ joinedHomes: summary.joinedHomes, minimumHomes: summary.minimumHomes, tiers: summary.priceLadder?.tiers ?? null, streets: countByStreet(streets.get(row.id) ?? []), pricing: row.poolTemplate ? undefined : { totalOccurrences: row.totalOccurrences, fees: chargeFeeConfig() } }) };
-    }),
+    })),
     comingSoon,
   };
 }
@@ -172,12 +176,24 @@ function withResidentPrices(summary: PublicRequestSummary, row: PublicRow): Publ
   }
 }
 
+/** What a standard home pays in a standard service, as on the price page (#117). */
+async function standardPrice(requestId: string, homesJoined: number): Promise<PricedService | null> {
+  const request = await db.hoaServiceRequest.findUnique({ where: { id: requestId }, select: { serviceTemplateKey: true, serviceTemplateSnapshot: true, serviceTemplateHash: true, agreement: { select: { id: true, rateCard: { select: { rateCard: true } } } } } });
+  const name = snapshotDisplay(request?.serviceTemplateSnapshot)?.displayName;
+  return request && name ? pricedService(request, homesJoined, name, readFeeConfig()) : null;
+}
+
+/** Adds the price only while residents can join. */
+async function withStandardPrice(summary: PublicRequestSummary, requestId: string): Promise<PublicRequestSummary> {
+  return summary.enrollmentAvailability === "join_in_account" ? { ...summary, standardPrice: await standardPrice(requestId, summary.joinedHomes) } : summary;
+}
+
 export async function getPublicRequest(communityToken: string, requestToken: string): Promise<PublicRequestSummary | null> {
   if (!publicSharingEnabled() || !validShareToken(communityToken) || !validShareToken(requestToken)) return null;
   const share = await db.requestPublicShare.findFirst({ where: { token: requestToken, enabled: true, request: { kind: "optional_group", status: { in: [...PUBLIC_REQUEST_STATUSES] }, community: { status: "active", type: "hoa", publicShare: { token: communityToken } } } }, select: { request: { select: publicSelect } } });
   if (!share) return null;
   const legacyReview = await legacyBillingReviewRequests([share.request]);
-  return withResidentPrices(serialize(share.request, `/c/${communityToken}/r/${requestToken}`, legacyReview.has(share.request.id)), share.request);
+  return withStandardPrice(withResidentPrices(serialize(share.request, `/c/${communityToken}/r/${requestToken}`, legacyReview.has(share.request.id)), share.request), share.request.id);
 }
 
 export async function getManagedRequestShare(userId: string, requestId: string) {

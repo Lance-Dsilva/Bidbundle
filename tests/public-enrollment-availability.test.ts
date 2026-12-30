@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ request: vi.fn(), community: vi.fn(), counts: vi.fn(), streets: vi.fn(), enrollments: vi.fn(), interest: vi.fn() }));
-vi.mock("@/lib/server/db", () => ({ db: { requestPublicShare: { findFirst: m.request }, communityPublicShare: { findFirst: m.community }, hoaRequestParticipation: { groupBy: m.counts, findMany: m.streets }, serviceTemplateEnrollment: { findMany: m.enrollments }, serviceInterest: { groupBy: m.interest } } }));
+const m = vi.hoisted(() => ({ request: vi.fn(), community: vi.fn(), counts: vi.fn(), streets: vi.fn(), enrollments: vi.fn(), interest: vi.fn(), priced: vi.fn() }));
+vi.mock("@/lib/server/db", () => ({ db: { hoaServiceRequest: { findUnique: m.priced }, requestPublicShare: { findFirst: m.request }, communityPublicShare: { findFirst: m.community }, hoaRequestParticipation: { groupBy: m.counts, findMany: m.streets }, serviceTemplateEnrollment: { findMany: m.enrollments }, serviceInterest: { groupBy: m.interest } } }));
 import { getPublicRequest, getPublicCommunity } from "@/lib/server/public-request-sharing";
+import { templateHash } from "@/lib/server/service-template-requests";
+import { getServiceTemplate } from "@/lib/service-templates/catalog";
 const communityToken = "C".repeat(32), requestToken = "R".repeat(32), now = new Date("2026-11-28T12:00:00Z");
 function row() { return { id: "private_request_id", stripeTestEnrollmentRequired: true, category: "lawn", status: "collecting_interest", participantsLockedAt: null as Date | null, enrollmentClosesAt: null as Date | null,
   maxHomes: 10, minHomes: 1, totalOccurrences: 2, poolTemplate: null as unknown, _count: { participations: 2 },
@@ -117,7 +119,10 @@ function standardService(change: Record<string, unknown> = {}) {
 }
 it("counts enrolled homes and invites residents to join an awarded standard service", async () => {
   vi.stubEnv("SERVICE_TEMPLATE_REQUESTS", "1"); m.request.mockResolvedValue({ request: standardService() });
-  expect(await getPublicRequest(communityToken, requestToken)).toMatchObject({ joinedHomes: 5, enrollmentAvailability: "join_in_account", providerName: "Example Pools" });
+  const pool = structuredClone(getServiceTemplate("pool_care")!);
+  m.priced.mockResolvedValue({ serviceTemplateKey: "pool_care", serviceTemplateSnapshot: pool, serviceTemplateHash: templateHash(pool), agreement: { id: "a1", rateCard: { rateCard: { serviceKey: "pool_care", tierCents: { "3_5": 17_000, "6_9": 15_500, "10_19": 13_500, "20_plus": 11_500 }, adjustmentCents: { pool_size: { large: 2_500 }, spa: { yes: 1_500 } } } } } });
+  // The price a sixth home would pay, with Bundleen's fee (#120).
+  expect(await getPublicRequest(communityToken, requestToken)).toMatchObject({ joinedHomes: 5, enrollmentAvailability: "join_in_account", providerName: "Example Pools", standardPrice: { fromCents: 17_050, homesToNextTier: 5, nextTierCents: 14_850 } });
 });
 it.each([
   ["before a provider is chosen", { status: "open_for_bids", agreement: null }, "1", "not_ready"],

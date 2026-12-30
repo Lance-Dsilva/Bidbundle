@@ -3,7 +3,8 @@ import "server-only";
 import { db } from "@/lib/server/db";
 import { serviceCategoryLabel } from "@/lib/service-categories";
 import { catalogService } from "@/lib/service-interest";
-import { sortByClosestToStart, summarizeLaunchCommunity, type LaunchCommunity, type LaunchInterest } from "@/lib/launch-dashboard";
+import { getServiceTemplate } from "@/lib/service-templates/catalog";
+import { sortByClosestToStart, summarizeLaunchCommunity, type LaunchApproval, type LaunchCommunity, type LaunchInterest } from "@/lib/launch-dashboard";
 
 /** Requests that are still heading towards, or already delivering, a live service. */
 const LAUNCH_REQUEST_STATUSES = ["collecting_interest", "open_for_bids", "bidding_closed", "awarded", "scheduled", "in_progress"] as const;
@@ -60,6 +61,27 @@ export async function getLaunchDashboard(): Promise<{ communities: LaunchCommuni
     interestByCommunity.set(row.communityId, entries);
   }
 
+  const ids = listed.map((row) => row.id);
+  const [approvalRows, emailRows] = ids.length
+    ? await Promise.all([
+        db.communityAnnouncementApproval.groupBy({ by: ["communityId", "serviceKey"], where: { communityId: { in: ids } }, _max: { approvedAt: true } }),
+        // Written with each "Email residents" send of a shared service (shared-request-broadcast.ts).
+        db.adminAuditLog.groupBy({
+          by: ["communityId"],
+          where: { communityId: { in: ids }, action: "broadcast_sent", AND: [{ metadata: { path: ["category"], equals: "shared_request" } }, { metadata: { path: ["unitCount"], gt: 0 } }] },
+          _max: { createdAt: true },
+        }),
+      ])
+    : [[], []];
+  const approvalsByCommunity = new Map<string, LaunchApproval[]>();
+  for (const row of approvalRows) {
+    if (!row._max.approvedAt) continue;
+    const entries = approvalsByCommunity.get(row.communityId) ?? [];
+    entries.push({ serviceKey: row.serviceKey, serviceName: getServiceTemplate(row.serviceKey)?.displayName ?? row.serviceKey, approvedAt: row._max.approvedAt.toISOString() });
+    approvalsByCommunity.set(row.communityId, entries);
+  }
+  const emailedAt = new Map(emailRows.map((row) => [row.communityId, row._max.createdAt?.toISOString() ?? null]));
+
   const communities = listed.map((row) =>
     summarizeLaunchCommunity({
       id: row.id,
@@ -77,6 +99,8 @@ export async function getLaunchDashboard(): Promise<{ communities: LaunchCommuni
         serviceActive: request.agreement?.status === "active",
       })),
       interest: interestByCommunity.get(row.id) ?? [],
+      approvals: approvalsByCommunity.get(row.id) ?? [],
+      emailedAt: emailedAt.get(row.id) ?? null,
     }),
   );
   return { communities: sortByClosestToStart(communities), truncated: rows.length > LAUNCH_DASHBOARD_LIMIT };

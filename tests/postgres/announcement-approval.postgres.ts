@@ -8,6 +8,7 @@ const injection = vi.hoisted(() => ({ db: null as PrismaClient | null }));
 vi.mock("@/lib/server/db", () => ({ db: new Proxy({}, { get(_target, key) { const db = injection.db!; const value = Reflect.get(db, key); return typeof value === "function" ? value.bind(db) : value; } }) }));
 
 import { approveAnnouncementKit, getAnnouncementKit } from "@/lib/server/announcement-kit";
+import { getLaunchDashboard } from "@/lib/server/launch-dashboard";
 import type { SessionUser } from "@/lib/server/auth";
 
 let db: PrismaClient;
@@ -78,4 +79,21 @@ it("keeps the record unchanged in the database, also when the manager's account 
   expect(await db.communityAnnouncementApproval.findUnique({ where })).toMatchObject({ approvedByUserId: null, approvedByName: "Morgan Lee" });
   await db.community.delete({ where: { id: f.communityId } });
   expect(await db.communityAnnouncementApproval.count({ where: { communityId: f.communityId } })).toBe(0);
+});
+
+it("shows the approval and the last resident email on the launch dashboard (#134)", async () => {
+  const [sent, waiting] = [await fixture(), await fixture()];
+  const { textHash } = await ready(sent.manager, sent.communityId);
+  const approval = await approveAnnouncementKit(sent.manager, { communityId: sent.communityId, serviceKey: "pool_care", textHash });
+  const log = (communityId: string, metadata: { unitCount: number; category: string }) =>
+    db.adminAuditLog.create({ data: { id: randomUUID(), action: "broadcast_sent", targetType: "community", targetId: communityId, communityId, metadata } });
+  const email = await log(sent.communityId, { unitCount: 4, category: "shared_request" });
+  // Emails that reached nobody, or were about something else, are not announcements.
+  await log(waiting.communityId, { unitCount: 0, category: "shared_request" });
+  await log(waiting.communityId, { unitCount: 9, category: "maintenance" });
+
+  const { communities } = await getLaunchDashboard();
+  const row = (id: string) => communities.find((community) => community.id === id);
+  expect(row(sent.communityId)).toMatchObject({ rollout: "started", emailedAt: email.createdAt.toISOString(), approvals: [{ serviceKey: "pool_care", approvedAt: approval.approvedAt }] });
+  expect(row(waiting.communityId)).toMatchObject({ rollout: "not_started", emailedAt: null, approvals: [] });
 });

@@ -1,5 +1,7 @@
 import "server-only";
 
+import { recordAudit } from "@/lib/server/audit";
+import { HoaWorkflowError } from "@/lib/server/hoa";
 import { db } from "@/lib/server/db";
 import { ACCESS_NOTES_PREFIX, accessNotesKey, openAccessNotes, sealAccessNotes } from "@/lib/server/access-notes-crypto";
 
@@ -32,6 +34,21 @@ export async function saveResidentAccessNotes(userId: string, notes: string | nu
   if (!home) return "no_home";
   await db.communityUnit.update({ where: { id: home.id }, data: { accessNotes: sealAccessNotes(notes, home.id) } });
   return "saved";
+}
+
+/**
+ * One home's notes for a Bundleen admin, such as for a support call. The look
+ * is recorded in the same transaction, so notes are never shown unrecorded.
+ */
+export async function viewAccessNotesAsAdmin(actorUserId: string, communityId: string, unitId: string): Promise<string | null> {
+  return db.$transaction(async (tx) => {
+    const unit = await tx.communityUnit.findFirst({ where: { id: unitId, communityId }, select: { id: true, accessNotes: true } });
+    if (!unit) throw new HoaWorkflowError("That unit does not exist.", 404);
+    const notes = openAccessNotes(unit.accessNotes, unit.id);
+    if (unit.accessNotes && notes === null) throw new HoaWorkflowError("These notes cannot be opened right now.", 409);
+    await recordAudit(tx, { actorUserId, action: "hoa_unit_access_notes_viewed", targetType: "hoa_unit", targetId: unit.id, communityId });
+    return notes;
+  });
 }
 
 /** Eligibility is based on actual lifecycle changes, never the planned visit date.

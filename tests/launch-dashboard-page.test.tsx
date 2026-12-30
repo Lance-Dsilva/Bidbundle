@@ -7,7 +7,7 @@ vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ userId: state.sess
 vi.mock("@/lib/server/db", () => ({ db: {
   user: { findUnique: async () => ({ id: "ops", clerkUserId: state.session, email: "ops@example.invalid", fullName: "Ops", role: "admin", isVerified: true, adminAccess: state.grant ? { email: "ops@example.invalid", level: "admin", status: state.grant, permissions: [], isStaffAccount: false } : null }) },
   community: { findMany: state.communities },
-  serviceInterest: { groupBy: state.interest },
+  communityAnnouncementApproval: { groupBy: async () => [] }, adminAuditLog: { groupBy: async () => [] }, serviceInterest: { groupBy: state.interest },
 } }));
 vi.mock("@/lib/server/hoa", () => ({ isHoaManager: async () => false, HoaWorkflowError: class extends Error {} }));
 vi.mock("next/link", () => ({ default: ({ children, href, ...props }: { children: ReactNode; href: string }) => <a href={href} {...props}>{children}</a> }));

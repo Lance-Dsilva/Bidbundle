@@ -162,12 +162,14 @@ type RequestRow = {
   createdAt: Date;
   participations: Array<{ userId: string | null; response: "joined" | "declined"; poolTier?: string | null }>;
   priceCommitment?: { acceptedAt: Date | null; guaranteedPerHomeCents: number; tiers: { minHomes: number; perHomeCents: number }[] } | null;
+  agreement?: { templateEnrollments: Array<{ payerUserId: string }> } | null;
   _count: { bids: number };
 };
 
 const requestInclude = {
   priceCommitment: { include: { tiers: { orderBy: { minHomes: "asc" } } } },
   participations: { select: { userId: true, response: true, poolTier: true } },
+  agreement: { select: { templateEnrollments: { where: { status: "active" }, select: { payerUserId: true } } } },
   _count: { select: { bids: { where: { status: { in: ["submitted", "accepted", "rejected"] } } } } },
 } satisfies Prisma.HoaServiceRequestInclude;
 
@@ -183,6 +185,8 @@ function serializeRequest(row: RequestRow, viewerUserId?: string, reviews?: Revi
   const viewerRow = viewerUserId
     ? row.participations.find((item) => item.userId === viewerUserId)
     : undefined;
+  // Standard services (#122) are joined as enrollments on the agreement, not as participations.
+  const enrolled = row.serviceTemplateKey ? row.agreement?.templateEnrollments ?? [] : null;
   return {
     id: row.id,
     communityId: row.communityId,
@@ -213,10 +217,10 @@ function serializeRequest(row: RequestRow, viewerUserId?: string, reviews?: Revi
     stripeTestEnrollmentRequired: Boolean(row.stripeTestEnrollmentRequired || (requestPaymentsEnabled(row) && row.priceCommitment?.acceptedAt)),
     priceLadderPending: Boolean(row.priceCommitment && !row.priceCommitment.acceptedAt),
     priceLadder: row.priceCommitment?.acceptedAt ? { tiers: row.priceCommitment.tiers.map(({ minHomes, perHomeCents }) => ({ minHomes, perHomeCents })), guaranteedPerHomeCents: row.priceCommitment.guaranteedPerHomeCents } : null,
-    joinedCount: joined.length,
+    joinedCount: enrolled ? enrolled.length : joined.length,
     declinedCount: declined.length,
     bidCount: row._count.bids,
-    viewerResponse: viewerRow?.response ?? null,
+    viewerResponse: enrolled ? (enrolled.some((home) => home.payerUserId === viewerUserId) ? "joined" : null) : viewerRow?.response ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }

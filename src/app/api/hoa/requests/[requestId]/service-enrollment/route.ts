@@ -3,6 +3,7 @@ import { hoaErrorResponse, readHoaBody, requireHoaMutation, requireHoaUser, vali
 import { cancelServiceEnrollment, getServiceEnrollment, joinServiceEnrollment } from "@/lib/server/service-template-enrollment";
 import { confirmEnrollmentBilling, startEnrollmentBilling } from "@/lib/server/rate-card-billing";
 import { setServicePause } from "@/lib/server/service-pause";
+import { inviteCodeFrom } from "@/lib/server/neighbor-invite-joins";
 import { fieldErrors } from "@/lib/validation/profile";
 
 export const runtime = "nodejs";
@@ -50,7 +51,7 @@ export async function POST(request: Request, context: RouteContext) {
     }
     const enrollment = parsed.data.action === "quote"
       ? await getServiceEnrollment(gate.user.id, requestId, parsed.data.answers)
-      : await joinServiceEnrollment(gate.user.id, requestId, parsed.data);
+      : await joinServiceEnrollment(gate.user.id, requestId, parsed.data, inviteCodeFrom(request));
     return Response.json({ enrollment }, { headers: noStore });
   } catch (error) {
     return hoaErrorResponse("service enrollment", error);

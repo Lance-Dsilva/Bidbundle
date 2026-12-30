@@ -207,7 +207,8 @@ it("lists only matching available request options for each community", async () 
     {...state.request,id:"open",title:"Weekly pool care",communityId:"hoa-1"},
     {...state.request,id:"other-community",title:"Other",communityId:"hoa-2"},
     {...state.request,id:"other-service",title:"Other",communityId:"hoa-1",serviceTemplateKey:"gardener"},
+    {...state.request,id:"standard",title:"Standard pool care",communityId:"hoa-1",category:"pool",serviceTemplateKey:"pool_care"},
     {...state.request,id:"full",title:"Full",communityId:"hoa-1",maxHomes:1,_count:{participations:1}},
   ];
-  expect((await listServiceInterestSummary())[0]?.launchRequests).toEqual([{id:"open",title:"Weekly pool care"}]);
+  expect((await listServiceInterestSummary())[0]?.launchRequests).toEqual([{id:"open",title:"Weekly pool care"},{id:"standard",title:"Standard pool care"}]);
 });

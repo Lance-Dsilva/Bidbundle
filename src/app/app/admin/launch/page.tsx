@@ -19,6 +19,21 @@ const ROLLOUT_LABELS: Record<LaunchCommunity["rollout"], string> = {
   not_applicable: "Neighborhood",
 };
 
+const day = (iso: string) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/Los_Angeles" }).format(new Date(iso));
+
+function Announcement({ community }: Readonly<{ community: LaunchCommunity }>) {
+  if (community.rollout === "not_applicable") return ROLLOUT_LABELS.not_applicable;
+  return (
+    <ul className="space-y-1">
+      {community.approvals.map((approval) => (
+        <li key={approval.serviceKey}><span className="font-semibold">{approval.serviceName}</span> approved {day(approval.approvedAt)}</li>
+      ))}
+      {community.approvals.length === 0 ? <li>Not approved</li> : null}
+      <li>{community.emailedAt ? `Emailed ${day(community.emailedAt)}` : ROLLOUT_LABELS[community.rollout]}</li>
+    </ul>
+  );
+}
+
 function ServiceList({ community, render }: Readonly<{ community: LaunchCommunity; render: (service: LaunchCommunity["services"][number]) => string }>) {
   if (community.services.length === 0) return <span className="text-[10px] text-slate-400">No open service</span>;
   return (
@@ -82,7 +97,7 @@ export default async function AdminLaunchDashboardPage() {
                         <Link href={`/app/admin/communities/${community.id}`} className="text-[12px] font-bold text-slate-900 hover:text-emerald-700">{community.name}</Link>
                         <p className="mt-0.5 text-[9px] text-slate-400">{community.type === "hoa" ? "HOA" : "Neighborhood"}</p>
                       </td>
-                      <td className="px-4 py-3.5 text-[11px] text-slate-600">{ROLLOUT_LABELS[community.rollout]}</td>
+                      <td className="px-4 py-3.5 text-[11px] text-slate-600"><Announcement community={community} /></td>
                       <td className="px-4 py-3.5"><InterestList community={community} /></td>
                       <td className="px-4 py-3.5"><ServiceList community={community} render={(s) => `${s.joinedHomes} of ${s.neededHomes}`} /></td>
                       <td className="px-4 py-3.5"><ServiceList community={community} render={(s) => `${s.quotesReceived} received${s.quoteChosen ? ", 1 chosen" : ""}`} /></td>
@@ -97,7 +112,7 @@ export default async function AdminLaunchDashboardPage() {
             </div>
           )}
           <p className="border-t border-slate-200 bg-slate-50/60 px-4 py-3 text-[10px] text-slate-500">
-            Announcement shows whether the HOA has started inviting residents; approval and send dates are not recorded yet. Interested counts “I’m interested” sign-ups matched to the community, by service.
+            Announcement shows when a manager last approved the text for each service, and when the HOA last emailed residents about a service from Bundleen. Flyers and messages the HOA sends itself are not tracked. Interested counts “I’m interested” sign-ups matched to the community, by service.
             {truncated ? ` Showing the first ${LAUNCH_DASHBOARD_LIMIT} communities.` : ""}
           </p>
         </section>

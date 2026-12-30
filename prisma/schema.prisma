@@ -101,6 +101,7 @@ enum AdminAuditAction {
   hoa_unit_created
   hoa_unit_updated
   hoa_unit_removed
+  hoa_unit_access_notes_viewed
   hoa_units_imported
   hoa_participants_locked
   hoa_bid_awarded
@@ -3355,6 +3356,8 @@ model RecurringPlan {
   endedAt DateTime?
   lastGeneratedMonth String?
   lastReminderYear Int?
+  /// Local date since which fewer homes than the minimum are active (#131). Null at or above it.
+  belowMinimumSince String?
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   @@index([status, updatedAt])
@@ -3616,6 +3619,16 @@ model NeighborReferralLink {
   referrerUnitId String
   createdAt DateTime @default(now())
   @@unique([requestId, referrerUserId])
+}
+
+/// A home that joined a service from a neighbor's invite link (#120). Shown to the inviter as a count only.
+model NeighborInviteJoin {
+  requestId String
+  joinedUnitId String
+  linkCode String
+  joinedAt DateTime @default(now())
+  @@id([requestId, joinedUnitId])
+  @@index([linkCode])
 }
 
 /// One reward per referred household. Void never creates a debt for a resident.
