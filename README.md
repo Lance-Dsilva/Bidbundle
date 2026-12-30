@@ -1,16 +1,16 @@
 # Bundleen
 
-Bundleen is a resident savings program for HOA communities. Verified local service providers compete for a community's business, residents opt in to each request, and the association earns a share of every completed job, at no cost to the HOA.
+Bundleen is a resident savings program for HOA communities. Verified local service providers compete for a community's business and residents opt in to each request, at no cost to the HOA.
 
 Live site: https://bundleen.com
 
 ## How it works
 
-1. **HOA signs on.** Bundleen onboards the whole community and imports the resident roster.
+1. **HOA signs on.** Bundleen sets up the community. The HOA shares an invitation, and residents sign up themselves; Bundleen does not import a resident roster.
 2. **Providers compete.** Three or more licensed, insured local providers bid on each request.
 3. **HOA picks a bid.** The community manager selects the best bid.
 4. **Residents join.** Residents get an invite from their HOA, save a card and pay nothing up front.
-5. **Visits and payment.** Residents are charged only after each completed visit. Providers receive 90%; the HOA earns 5% for its reserve fund.
+5. **Visits and payment.** Residents are charged only for completed visits. The provider sets the price and Bundleen's fee is added on top. The HOA earns no share.
 
 First service: weekly pool cleaning.
 

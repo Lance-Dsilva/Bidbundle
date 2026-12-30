@@ -7,6 +7,7 @@ import "server-only";
  * recurring billing already built for #56 generates visits, seals each month
  * and charges for completed visits. Off unless RECURRING_PLANS is on.
  */
+import { assertProviderMayWork, assertServiceTakesResidents } from "@/lib/server/provider-coverage-lapse";
 import { assertStripePaymentsReady, stripePaymentsReady } from "@/lib/server/stripe-payment-readiness";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -69,6 +70,7 @@ export async function setFirstServiceDate(providerId: string, agreementId: strin
       throw new HoaWorkflowError("The first service date is already set.", 409);
     }
     if (source.status !== "active" || source.community.status !== "active") throw new HoaWorkflowError("This service is not active.", 409);
+    await assertProviderMayWork(tx, agreementId);
     const timezone = source.community.hoaProfile?.timezone;
     if (!timezone) throw new HoaWorkflowError("HOA timezone is required.", 409);
     const earliest = addDaysToDateKey(zonedDateKey(new Date(), timezone), FIRST_SERVICE_LEAD_DAYS);
@@ -203,6 +205,7 @@ export async function startEnrollmentBilling(userId: string, requestId: string, 
     const { enrollment } = await myEnrollment(tx, userId, requestId);
     if (membership.id !== enrollment.membershipId || membership.unitId !== enrollment.unitId) throw new HoaWorkflowError("Your home changed. Leave this service and join again.", 409);
     await assertBillsPaid(tx, plan.id, userId);
+    await assertServiceTakesResidents(tx, plan.agreementId);
     const fees = chargeFeeConfig();
     if (enrollment.feeBps !== fees.feeBps || enrollment.feeMinCents !== fees.feeMinCents) throw new HoaWorkflowError("Bundleen’s fee changed since you joined. Leave this service and join again to see the new price.", 409);
     const offer = offerTerms(plan, await rateCardTerms(tx, plan.agreementId), enrollment);

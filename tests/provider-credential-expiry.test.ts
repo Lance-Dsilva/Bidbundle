@@ -5,7 +5,7 @@ type Row = Record<string, unknown>;
 type Write = { model: string; args: Row };
 const state = vi.hoisted(() => ({
   documents: [] as Row[], notifications: [] as Row[], batches: [] as Write[][],
-  nextError: null as unknown, find: vi.fn(),
+  services: 0, nextError: null as unknown, find: vi.fn(),
 }));
 const plan = (model: string) => (args: Row): Write => ({ model, args });
 
@@ -19,6 +19,8 @@ function matches(row: Row, where: Row): boolean {
 }
 
 vi.mock("@/lib/server/db", () => ({ db: {
+  serviceAgreement: { count: async () => state.services },
+  user: { findMany: async () => [{ id: "admin-1", email: "admin@example.invalid" }] },
   mediaAsset: {
     findMany: async (args: Row) => {
       state.find(args);
@@ -144,6 +146,16 @@ describe("automatic credential expiry and bounded work", () => {
     expect(state.batches[0].some((operation) => operation.model === "audit")).toBe(true);
     expect(await sweepProviderCredentialExpirations(NOW)).toEqual({ expired: 0, remindersQueued: 0 });
     expect(state.notifications).toHaveLength(1);
+  });
+
+  it("tells administrators when visits go on hold, once", async () => {
+    state.services = 2;
+    state.documents = [document("insurance", -1)];
+    await sweepProviderCredentialExpirations(NOW);
+    await sweepProviderCredentialExpirations(NOW);
+    expect(state.notifications).toHaveLength(2);
+    expect(state.notifications[1]).toMatchObject({ userId: "admin-1", emailPolicy: "required", body: expect.stringContaining("Visits are on hold for 2 active services") });
+    state.services = 0;
   });
 
   it("ignores an old document after its current pointer was replaced", async () => {

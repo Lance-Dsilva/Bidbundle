@@ -55,6 +55,7 @@ import {
   serializeSurvey,
 } from "@/lib/server/hoa";
 import { getHoaProfile } from "@/lib/server/hoa-units";
+import { agreementLapse, assertProviderMayWork, meetsInsurancePolicy } from "@/lib/server/provider-coverage-lapse";
 import {
   findNeighborhoodManager,
   requireActiveNeighborhoodMember,
@@ -1693,8 +1694,11 @@ export async function getProviderHoaWorkspace(userId: string): Promise<ProviderH
       select: { agreementId: true, unitId: true },
     }) : [];
     const enrolledHomes = new Set(enrollments.map((entry) => `${entry.agreementId}:${entry.unitId}`));
-    // Access notes only while the service is active (#142).
-    const activeAgreementIds = new Set(agreements.filter((agreement) => agreement.status === "active").map((agreement) => agreement.id));
+    // Access notes only while the service is active (#142) and its provider is covered.
+    const activeAgreementIds = new Set<string>();
+    for (const agreement of agreements) {
+      if (agreement.status === "active" && !(await agreementLapse(db, agreement.id))) activeAgreementIds.add(agreement.id);
+    }
     for (const occurrence of occurrences) {
       // These are the provider's *own* agreements, so they won the work and
       // need exact stops to perform it.
@@ -2269,8 +2273,7 @@ export async function awardBid(
     throw new HoaWorkflowError("That provider needs current, approved license and insurance documents before an award.", 409);
   }
   const policy = request.community.hoaProfile;
-  if (!isNeighborhood && (!policy || (provider.providerProfile.insuranceCoverageCents ?? -1) < policy.minimumInsuranceCoverageCents ||
-    (policy.requiresAdditionalInsured && !provider.providerProfile.insuranceAdditionalInsured))) {
+  if (!isNeighborhood && (!policy || !meetsInsurancePolicy(provider.providerProfile, policy))) {
     throw new HoaWorkflowError("That provider does not meet this HOA’s insurance coverage and additional-insured requirements.", 409);
   }
 
@@ -2607,6 +2610,7 @@ export async function saveDayPlan(
   if (occurrence.status === "completed" || occurrence.status === "cancelled") {
     throw new HoaWorkflowError("This service day is closed.");
   }
+  await assertProviderMayWork(db, occurrence.agreement.id);
 
   const visits = await db.serviceVisit.findMany({
     where: { occurrenceId, OR: [{ recurringSubscriptionId: null }, { status: { not: "cancelled" } }] },
@@ -2839,6 +2843,10 @@ export async function updateVisitStatus(
         : `A ${visit.status.replace("_", " ")} visit cannot move to ${input.status.replace("_", " ")}.`,
     );
   }
+  // Work already under way can be finished, and a visit can always be called off.
+  // Anything else starts work, which needs current coverage.
+  const closesOnly = input.status === "skipped" || input.status === "blocked" || visit.status === "in_progress";
+  if (!closesOnly) await assertProviderMayWork(db, visit.occurrence.agreement.id);
   if ((input.status === "skipped" || input.status === "blocked") && !input.completionNote) {
     throw new HoaWorkflowError("Explain why the visit was skipped or blocked.", 400);
   }
