@@ -16,7 +16,7 @@ vi.mock("@/components/marketing/LandingInteractions", () => ({ LandingInteractio
 vi.mock("@/components/ai/BundleenAiWidget", () => ({ BundleenAiWidget: () => null }));
 vi.mock("@clerk/nextjs", () => ({ UserButton: () => null }));
 import SignUpPage from "@/app/get-started/[[...sign-up]]/page";
-import HomePage from "@/app/page";
+import { HoaHomePage as HomePage } from "@/components/marketing/HoaHomePage";
 import ResidentsPage from "@/app/residents/page";
 import ProvidersPage from "@/app/providers/page";
 import { AdminCrmShell } from "@/components/admin/AdminCrmShell";

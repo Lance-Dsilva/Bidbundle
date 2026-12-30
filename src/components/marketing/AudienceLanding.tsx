@@ -7,6 +7,7 @@ import { ServiceGuarantee, serviceGuaranteeEnabled } from "@/components/sharing/
 import { BundleenCompanyIcon } from "@/components/brand/BundleenCompanyIcon";
 import { LandingInteractions } from "./LandingInteractions";
 import { PricingExample } from "./PricingExample";
+import type { CatalogService } from "@/lib/service-interest";
 import { ServiceCatalog } from "./ServiceCatalog";
 
 import "@/app/landing.css";
@@ -23,7 +24,7 @@ type AudienceLandingProps = {
   entryGuidance?: ReactNode;
   pricingExample?: boolean;
   /** Show the public list of recurring services and their launch status. */
-  serviceCatalog?: boolean;
+  serviceCatalog?: CatalogService[];
   benefitsTitle: ReactNode;
   benefits: Benefit[];
   story: { title: ReactNode; paragraphs: string[]; plannedTerms: string };
@@ -121,7 +122,7 @@ export function AudienceLanding(props: AudienceLandingProps) {
           <Link className="hero-scroll" href={props.serviceCatalog ? "#services" : "#benefits"}><span>{props.serviceCatalog ? "See the services" : "Explore the benefits"}</span><span aria-hidden="true">↓</span></Link>
         </section>
 
-        {props.serviceCatalog && <ServiceCatalog />}
+        {props.serviceCatalog && <ServiceCatalog services={props.serviceCatalog} />}
 
         <section className="services shell" id="benefits" aria-labelledby="benefits-title">
           <div className="section-heading"><div><p className="eyebrow">For {props.audience === "hoa" ? "HOA boards and managers" : props.audience === "providers" ? "local service providers" : "your home and community"}</p><h2 id="benefits-title">{props.benefitsTitle}</h2></div></div>

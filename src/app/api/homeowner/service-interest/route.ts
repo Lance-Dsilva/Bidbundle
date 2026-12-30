@@ -8,7 +8,8 @@ import {
   listResidentInterests,
   removeResidentInterest,
 } from "@/lib/server/service-interest";
-import { COMING_SOON_SERVICES, MAX_SERVICE_INTEREST_BODY_BYTES, residentServiceInterestSchema } from "@/lib/service-interest";
+import { comingSoonServices } from "@/lib/server/service-status";
+import { NOT_COMING_SOON, MAX_SERVICE_INTEREST_BODY_BYTES, residentServiceInterestSchema } from "@/lib/service-interest";
 import { fieldErrors } from "@/lib/validation/profile";
 
 /**
@@ -26,7 +27,7 @@ export async function GET(): Promise<NextResponse> {
   try {
     const interested = new Set(await listResidentInterests(authorized.user.id));
     return NextResponse.json({
-      services: COMING_SOON_SERVICES.map((service) => ({ ...service, interested: interested.has(service.key) })),
+      services: (await comingSoonServices()).map((service) => ({ ...service, interested: interested.has(service.key) })),
     });
   } catch (error) {
     const reference = logUnexpectedFailure("homeowner:service-interest", error);
@@ -42,6 +43,8 @@ async function change(request: Request, action: (userId: string, serviceKey: str
   const parsed = residentServiceInterestSchema.safeParse(body.value);
   if (!parsed.success) return validationErrorResponse(fieldErrors(parsed.error));
   try {
+    // Taking interest back always works, also after the launch.
+    if (action === addResidentInterest && !(await comingSoonServices()).some((service) => service.key === parsed.data.serviceKey)) return validationErrorResponse({ serviceKey: NOT_COMING_SOON });
     await action(authorized.user.id, parsed.data.serviceKey);
     return NextResponse.json({ ok: true });
   } catch (error) {

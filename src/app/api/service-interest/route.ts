@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 import { guardServiceInterest, SERVICE_INTEREST_UNAVAILABLE } from "@/lib/server/community-interest-guard";
 import { readJsonBody, validationErrorResponse } from "@/lib/server/profile";
 import { submitVisitorInterest } from "@/lib/server/service-interest";
-import { MAX_SERVICE_INTEREST_BODY_BYTES, visitorServiceInterestSchema } from "@/lib/service-interest";
+import { comingSoonServices } from "@/lib/server/service-status";
+import { NOT_COMING_SOON, MAX_SERVICE_INTEREST_BODY_BYTES, visitorServiceInterestSchema } from "@/lib/service-interest";
 import { fieldErrors } from "@/lib/validation/profile";
 
 export const runtime = "nodejs";
@@ -26,6 +27,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     if (!body.ok) return noStore(body.response);
     const parsed = visitorServiceInterestSchema.safeParse(body.value);
     if (!parsed.success) return noStore(validationErrorResponse(fieldErrors(parsed.error)));
+    if (!(await comingSoonServices()).some((service) => service.key === parsed.data.serviceKey)) return noStore(validationErrorResponse({ serviceKey: NOT_COMING_SOON }));
     await submitVisitorInterest(parsed.data);
     // Same answer whether the email or address was already known.
     return noStore(NextResponse.json({ received: true }, { status: 201 }));

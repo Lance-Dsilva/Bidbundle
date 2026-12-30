@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 const m=vi.hoisted(()=>({request:vi.fn()}));
 vi.mock("@/lib/server/public-request-sharing",()=>({getPublicRequest:m.request}));
 vi.mock("@/components/sharing/StartSharedEnrollment",()=>({StartSharedEnrollment:()=>null}));
-import HomePage from "@/app/page";
+import { HoaHomePage as HomePage } from "@/components/marketing/HoaHomePage";
 import ResidentsPage from "@/app/residents/page";
 import ProvidersPage from "@/app/providers/page";
 import RequestSharePage from "@/app/c/[communitySlug]/r/[requestToken]/page";

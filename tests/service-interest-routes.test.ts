@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
   visitor: vi.fn(),
 }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ userId: state.session }) }));
-vi.mock("@/lib/server/db", () => ({ db: { user: { findUnique: async () => ({ id: "user-1", clerkUserId: state.session, email: "res@example.com", fullName: "Res", role: state.role, isVerified: true, adminAccess: null }) } } }));
+vi.mock("@/lib/server/db", () => ({ db: { serviceCatalogStatus: { findMany: async () => [] }, user: { findUnique: async () => ({ id: "user-1", clerkUserId: state.session, email: "res@example.com", fullName: "Res", role: state.role, isVerified: true, adminAccess: null }) } } }));
 vi.mock("@/lib/server/hoa", () => ({ isHoaManager: async () => false, HoaWorkflowError: class extends Error {} }));
 vi.mock("@/lib/server/service-interest", () => ({
   addResidentInterest: state.add,

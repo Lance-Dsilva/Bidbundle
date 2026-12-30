@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ units: vi.fn(), community: vi.fn(), requests: vi.fn(), counts: vi.fn() }));
 vi.mock("@/lib/server/db", () => ({
   db: {
+    serviceCatalogStatus: { findMany: async () => [] },
     communityUnit: { findMany: m.units },
     community: { findFirst: m.community },
     hoaServiceRequest: { findMany: m.requests },
