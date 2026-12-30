@@ -178,7 +178,7 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
                       SERVICE_ENROLLMENT_STATUSES.includes(request.status)
                         ? <ServiceEnrollmentCard requestId={request.id} />
                         : ["collecting_interest", "open_for_bids", "bidding_closed"].includes(request.status)
-                          ? <p className="mt-3 text-xs text-[var(--muted)]">Residents can join after the HOA picks a provider.</p>
+                          ? <p className="mt-3 text-xs text-[var(--muted)]">Bundleen is checking providers for this service. You can choose to join when one is ready.</p>
                           : null
                     ) : request.kind === "compulsory_recurring" ? (
                       <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">

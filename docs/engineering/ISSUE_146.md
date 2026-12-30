@@ -7,6 +7,8 @@
 | The provider is paid after the resident's payment clears. | The 45-day promise is off. `PROVIDER_PAY_GUARANTEE=1` brings it back. |
 | We tell the provider when a resident's payment fails. | One notice per bill. |
 | Prices do not rise in the pilot. A lower price needs at least 7 days' notice. | `RecurringPlanMonth` keeps the lowest group price reached. A month counted late keeps last month's price. |
+| The HOA does not choose a provider. Bundleen screens and presents one, and each resident decides. | For standard services only a Bundleen admin can award, on the Present a provider page. The HOA manager sees the prices but no button. |
+| No revenue share, 90 days, 15 days' notice, insurance and indemnity terms. | The public pages, `/terms`, the board packet and its PDF, and the resident announcement. |
 | A replacement provider needs the resident's own acceptance. | An admin sets the change. Residents are asked to join the new service, and its visits start on the day the old service ends. Nobody is moved for them. |
 
 The terms are in `src/content/legal/resident-terms.ts` and at `/terms/residents`. Change

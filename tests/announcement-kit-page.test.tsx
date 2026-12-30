@@ -3,7 +3,6 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AnnouncementKit } from "@/components/hoa/AnnouncementKit";
-import { BOARD_PACKET_DRAFT_MARKER } from "@/content/marketing/board-packet";
 import { buildAnnouncementKit, type AnnouncementKitResult } from "@/lib/announcement-kit";
 
 const url = `https://bundleen.com/c/${"C".repeat(32)}`;
@@ -61,11 +60,11 @@ describe("AnnouncementKit", () => {
     expect(await screen.findByText("Copied")).toBeInTheDocument();
   });
 
-  it("marks the preview as pending legal review outside the resident text", () => {
+  it("says the HOA must approve the wording, outside the resident text (#146)", () => {
     render(<AnnouncementKit result={ready} />);
-    expect(screen.getByRole("note")).toHaveTextContent(BOARD_PACKET_DRAFT_MARKER);
+    expect(screen.getByRole("note")).toHaveTextContent("Needs your HOA’s approval.");
     for (const name of ["Email or newsletter", "Printable flyer", "Neighborhood post"]) {
-      expect(screen.getByRole("region", { name })).not.toHaveTextContent(/legal review/i);
+      expect(screen.getByRole("region", { name })).not.toHaveTextContent(/needs your HOA’s approval/i);
     }
   });
 

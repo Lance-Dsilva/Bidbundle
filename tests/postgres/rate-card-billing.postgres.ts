@@ -123,7 +123,9 @@ async function awardTo(admin: { id: string }, managerId: string, communityId: st
   const bid = await submitBid(provider.id, requestId, bidSubmitSchema.parse({ pricingBasis: "rate_card", validUntil: new Date(Date.now() + 86_400_000).toISOString(), rateCard }));
   // With payments on, the award asks Stripe about payouts. That is another suite's subject.
   vi.stubEnv("STRIPE_TEST_PAYMENTS", "0");
-  const agreementId = await awardBid(managerId, requestId, { bidId: bid.id, expectedBidVersion: bid.version });
+  // The HOA does not choose a provider for residents: Bundleen presents one (#146).
+  await expect(awardBid(managerId, requestId, { bidId: bid.id, expectedBidVersion: bid.version })).rejects.toMatchObject({ status: 403 });
+  const agreementId = await awardBid(admin.id, requestId, { bidId: bid.id, expectedBidVersion: bid.version });
   vi.unstubAllEnvs();
   return { provider: provider.id, requestId, agreementId };
 }

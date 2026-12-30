@@ -556,7 +556,7 @@ describe("vendor and ladder mutation guards survive merged migration order", () 
 });
 
 describe("rate-card proposals (#122)",()=>{
-  it("lets a board review, approve and award a standard-service rate card",async()=>{
+  it("lets a board review and approve a standard-service rate card, which Bundleen then presents",async()=>{
     vi.stubEnv("SERVICE_TEMPLATE_REQUESTS","1");
     const f=await seed();
     const voters=f.residents.map(r=>r.user);
@@ -574,12 +574,14 @@ describe("rate-card proposals (#122)",()=>{
     expect(view.proposals[0]).toMatchObject({bidId:bid.id,pricingBasis:"rate_card",rateCardSummary:{priceUnit:"per_home_per_month"}});
     expect(view.proposals[0].rateCardSummary!.tiers.map(tier=>tier.cents)).toEqual([17000,15500,13500,11500]);
     const input={bidId:bid.id,expectedBidVersion:bid.version};
-    await expect(run(first,()=>awardBid(f.manager.id,requestId,input))).rejects.toMatchObject({status:409});
+    await expect(run(first,()=>awardBid(f.admin.id,requestId,input))).rejects.toMatchObject({status:409});
     const {roundId}=await run(first,()=>openBoardReview(f.manager.id,requestId,{bidIds:[bid.id],deadline:new Date(Date.now()+3600000).toISOString()}));
     await run(first,()=>castBoardVote(voters[0].id,roundId,{bidId:bid.id,decision:"approve"}));
-    await expect(run(first,()=>awardBid(f.manager.id,requestId,input))).rejects.toMatchObject({status:409});
+    await expect(run(first,()=>awardBid(f.admin.id,requestId,input))).rejects.toMatchObject({status:409});
     await run(first,()=>castBoardVote(voters[1].id,roundId,{bidId:bid.id,decision:"approve"}));
-    await run(first,()=>awardBid(f.manager.id,requestId,input));
+    // The HOA does not choose a provider for residents (#146).
+    await expect(run(first,()=>awardBid(f.manager.id,requestId,input))).rejects.toMatchObject({status:403});
+    await run(first,()=>awardBid(f.admin.id,requestId,input));
     expect(await first.boardReviewRound.findUniqueOrThrow({where:{id:roundId}})).toMatchObject({status:"awarded",awardedBidId:bid.id});
   });
 });

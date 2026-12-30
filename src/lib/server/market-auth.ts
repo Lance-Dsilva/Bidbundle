@@ -150,7 +150,7 @@ export async function findNeighborhoodManager(
 }
 
 /** True when this account holds Bundleen portal access right now. */
-async function isBundleenAdmin(userId: string): Promise<boolean> {
+export async function isBundleenAdmin(userId: string): Promise<boolean> {
   const user = await db.user.findUnique({
     where: { id: userId },
     select: { role: true, email: true },

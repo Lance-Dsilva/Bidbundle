@@ -3,7 +3,6 @@ import Link from "next/link";
 
 import { BundleenCompanyIcon } from "@/components/brand/BundleenCompanyIcon";
 import {
-  BOARD_PACKET_DRAFT_MARKER,
   BOARD_PACKET_PDF_PATH,
   boardPacketIntro,
   boardPacketSections,
@@ -13,12 +12,8 @@ import {
 export const metadata: Metadata = {
   title: "Board packet for the Bundleen pilot",
   description:
-    "A board packet for HOA boards and managers: what Bundleen is, the draft pilot agreement, a sample resident announcement, a sample insurance certificate and the planned reserve share.",
+    "A board packet for HOA boards and managers: what Bundleen is, the terms of the 90-day pilot, a sample resident announcement and a sample insurance certificate.",
 };
-
-function DraftMarker() {
-  return <p className="mt-2 inline-block rounded border border-slate-900 px-2 py-0.5 text-xs font-semibold uppercase tracking-[0.08em] text-slate-900">{BOARD_PACKET_DRAFT_MARKER}</p>;
-}
 
 function Block({ block }: { block: BoardPacketBlock }) {
   switch (block.kind) {
@@ -65,7 +60,7 @@ export default function BoardPacketPage() {
           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">For HOA boards and community managers</p>
           <h1 className="mt-3 text-3xl font-semibold tracking-tight text-slate-900 sm:text-4xl">{boardPacketIntro.title}</h1>
           <p className="mt-4 text-base leading-7 text-slate-600">{boardPacketIntro.description}</p>
-          <p className="mt-3 text-sm leading-6 text-slate-600"><strong className="text-slate-900">{BOARD_PACKET_DRAFT_MARKER}.</strong> {boardPacketIntro.draftNotice}</p>
+          <p className="mt-3 text-sm leading-6 text-slate-600">{boardPacketIntro.agreementNotice}</p>
           <div className="mt-6 flex flex-wrap items-center gap-4">
             {/* A plain anchor: this is a file download, not a client-side navigation. */}
             <a className="inline-flex min-h-11 items-center rounded-lg bg-slate-900 px-5 text-sm font-semibold text-white hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-600" href={BOARD_PACKET_PDF_PATH} download>
@@ -82,7 +77,6 @@ export default function BoardPacketPage() {
         {boardPacketSections.map((section) => (
           <section className="mt-6 rounded-xl border border-slate-200 bg-white/60 p-5 sm:p-7" id={section.id} key={section.id} aria-labelledby={`${section.id}-title`}>
             <h2 className="text-2xl font-semibold tracking-tight text-slate-900" id={`${section.id}-title`}>{section.title}</h2>
-            {section.legalDraft && <DraftMarker />}
             <p className="mt-2 text-sm text-slate-600">{section.summary}</p>
             {section.blocks.map((block, index) => <Block block={block} key={index} />)}
           </section>

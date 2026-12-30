@@ -82,7 +82,7 @@ describe("audience-specific entry points", () => {
     }
     expect(screen.getByRole("main")).not.toHaveTextContent(/start with your address|find communities near|search communities/i);
     const pricingBenefit = screen.getByRole("heading", { name: "A clear shared price" }).parentElement!;
-    expect(pricingBenefit).toHaveTextContent("Compare provider bids and see the agreed price on your community’s request.");
+    expect(pricingBenefit).toHaveTextContent("Compare provider bids and see the group price on your community’s request.");
     expect(pricingBenefit).not.toHaveTextContent(/price before (?:committing|joining)/i);
     expect(document.querySelector("form,input,select")).toBeNull();
   });
@@ -130,9 +130,9 @@ describe("qualified examples and planned terms", () => {
   it.each(AUDIENCES)("labels unavailable payment/guarantee/share terms as planned on the $name page", ({ Page, name }) => {
     render(<Page />);
     const terms = screen.getByRole("heading", { name: "Planned pilot terms" }).parentElement!;
-    expect(terms).toHaveTextContent(/planned/);
+    expect(terms).toHaveTextContent(/planned/i);
     expect(terms).toHaveTextContent(/before|will be/);
-    if (name === "HOA") expect(terms).toHaveTextContent(/Reserve-fund revenue sharing is planned/);
+    if (name === "HOA") { expect(terms).toHaveTextContent(/signs a pilot agreement before any paid pilot begins/); expect(document.body).not.toHaveTextContent(/reserve.fund/i); }
     if (name === "resident") expect(terms).toHaveTextContent(/payments after completed visits and a redo-or-refund policy are planned/);
     if (name === "provider") { expect(terms).toHaveTextContent(/planned with no lead fees and nothing taken out of your price: residents pay Bundleen’s fee on top, so the fee is never deducted from your quoted price/); expect(terms).not.toHaveTextContent(/10% platform fee/); }
   });

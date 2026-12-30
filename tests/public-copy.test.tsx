@@ -5,6 +5,8 @@ import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import InformationPage from "@/app/[info]/page";
 import { AuthShowcase } from "@/components/auth/AuthShowcase";
+import { boardPacketSections } from "@/content/marketing/board-packet";
+import { announcementKitText, buildAnnouncementKit } from "@/lib/announcement-kit";
 
 afterEach(cleanup);
 
@@ -20,12 +22,21 @@ describe("public copy", () => {
     expect(container.textContent).not.toMatch(/555-\d{4}/);
   });
 
-  it("names Bundleen as the company residents pay, on both terms pages", async () => {
+  it("says the provider sells the service and Bundleen charges for it, on both terms pages (#146)", async () => {
     const { container } = render(await InformationPage({ params: Promise.resolve({ info: "terms" }) }));
-    expect(container.textContent).toContain("Bundleen charges you after completed visits and pays the provider");
-    expect(container.textContent).not.toMatch(/provider and customer remain responsible/i);
+    expect(container.textContent).toContain("Your service contract is with the provider.");
+    expect(container.textContent).toContain("Bundleen charges your card for the provider after completed visits");
     const html = readFileSync(resolve(import.meta.dirname, "../public/bundleen-home/terms.html"), "utf8");
-    expect(html).toContain("Residents pay Bundleen");
+    expect(html).toContain("Bundleen charges residents’ cards for the provider");
+    expect(html).toContain("The provider sells the service");
+  });
+
+  it("never says an HOA picks the provider or shares revenue (#146)", () => {
+    const files = ["public/bundleen-home/index.html", "public/bundleen-home/overview.html", "public/bundleen-home/terms.html", "public/bundleen-home/assets/requests.js",
+      "src/components/marketing/HoaHomePage.tsx", "src/app/residents/page.tsx", "src/app/providers/page.tsx", "src/content/marketing/board-packet.ts"];
+    for (const file of files) {
+      expect(readFileSync(resolve(import.meta.dirname, "..", file), "utf8"), file).not.toMatch(/manager (?:compares|selects|chooses|picks|reviews them)|One wins|winning (?:bid|provider)|reserve.fund|pending legal review/i);
+    }
   });
 
   it("lets existing members sign in from both versions", () => {
@@ -33,6 +44,23 @@ describe("public copy", () => {
       const html = readFileSync(resolve(import.meta.dirname, "../public/bundleen-home", file), "utf8");
       const header = html.slice(html.indexOf("<header>"), html.indexOf("</header>"));
       expect(header).toContain('href="/sign-in"');
+    }
+  });
+
+  it("does not call providers licensed, because routine pool care may need no contractor license", () => {
+    const read = (file: string) => readFileSync(resolve(import.meta.dirname, "..", file), "utf8");
+    const kit = JSON.stringify(announcementKitText(buildAnnouncementKit({ communityName: "Example Ranch", serviceKey: "pool_care", signUpUrl: "https://bundleen.com/c/example" })));
+    const claim = /licensed(,| and) insured/i;
+    expect(JSON.stringify(boardPacketSections)).not.toMatch(claim);
+    expect(kit).not.toMatch(claim);
+    for (const file of ["src/app/page.tsx", "public/bundleen-home/index.html", "public/bundleen-home/overview.html"]) expect(read(file)).not.toMatch(claim);
+    // The provider sign-up form still asks a provider for its own credential status.
+    expect(read("public/bundleen-home/assets/requests.js")).not.toMatch(/Licensed, insured/);
+  });
+
+  it("uses Bundleen as a brand name only, because the registered company is BidBundle, Inc.", () => {
+    for (const file of ["src/components/marketing/Footer.tsx", "src/components/marketing/AudienceLanding.tsx"]) {
+      expect(readFileSync(resolve(import.meta.dirname, "..", file), "utf8")).not.toMatch(/Bundleen,? (Inc|Corp)\b/);
     }
   });
 });

@@ -83,7 +83,7 @@ function MarketingFooter() {
         </nav>
         <nav aria-label="Contact"><a href="mailto:hello@bundleen.com">hello@bundleen.com</a><a href="mailto:support@bundleen.com">support@bundleen.com</a></nav>
       </div>
-      <div className="footer-note"><span>© 2026 Bundleen Corp.</span><span>AI-generated scenes are illustrative and do not show actual customers.</span></div>
+      <div className="footer-note"><span>© 2026 Bundleen</span><span>AI-generated scenes are illustrative and do not show actual customers.</span></div>
     </footer>
   );
 }

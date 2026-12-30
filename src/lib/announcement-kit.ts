@@ -99,16 +99,16 @@ export function buildAnnouncementKit(input: { communityName: string; serviceKey:
   const serviceLower = service.charAt(0).toLowerCase() + service.slice(1);
 
   const groupSizes = NEIGHBOR_TIERS.map((tier) => tier.maxHomes === null ? `${tier.minHomes}+ homes` : `${tier.minHomes}–${tier.maxHomes} homes`);
-  const startsAt = `Service starts at ${MIN_GROUP_HOMES} homes.`;
-  const groupPricing = `Neighbors who choose the same service are grouped. A licensed, insured local provider quotes one price for each group size: ${sentenceList(groupSizes)}. When the group reaches the next size band, the price drops for every home in it.`;
-  const planned = "Paying monthly after completed visits is planned. You review the details and maximum price before you join.";
+  const startsAt = `The first homes can start at the ${MIN_GROUP_HOMES}-home price.`;
+  const groupPricing = `Neighbors who choose the same service are grouped. An insured local provider quotes one price for each group size: ${sentenceList(groupSizes)}. When the group reaches the next size band, the price drops for every home in it.`;
+  const planned = "You pay monthly, for completed visits only. You see the provider’s name, the work and the full price before you join.";
   const contact = `Questions go to Bundleen at ${ANNOUNCEMENT_SUPPORT_EMAIL}, not to the HOA or the management company.`;
 
   const email = {
     subject: `An optional ${serviceLower} program for ${community} residents`,
     body: [
       "Dear neighbors,",
-      `Bundleen is offering an optional ${serviceLower} program to ${community} residents. This is an ${NOT_A_VENDOR_CONTRACT}. The association is not hiring a provider and does not handle billing or service questions. If you join, you sign up for your own service directly through Bundleen.`,
+      `Bundleen is offering an optional ${serviceLower} program to ${community} residents. This is an ${NOT_A_VENDOR_CONTRACT}. The association is not hiring a provider and does not handle billing or service questions. If you join, you make your own agreement with the provider, and Bundleen charges your card for the provider.`,
       `What each visit includes: ${sentenceList(template.scope)}. Schedule: ${schedule(template).toLowerCase()}.`,
       `How the group price works: ${groupPricing} ${startsAt}`,
       planned,
@@ -130,7 +130,7 @@ export function buildAnnouncementKit(input: { communityName: string; serviceKey:
     contact,
   };
 
-  const post = `${community} neighbors: Bundleen is offering an optional ${serviceLower} program to residents. It is an ${NOT_A_VENDOR_CONTRACT}. Neighbors who choose it are grouped; service starts at ${MIN_GROUP_HOMES} homes, and the price drops for every home when the group reaches the next size band. Details: ${url}`;
+  const post = `${community} neighbors: Bundleen is offering an optional ${serviceLower} program to residents. It is an ${NOT_A_VENDOR_CONTRACT}. Neighbors who choose it are grouped; the first homes can start at the ${MIN_GROUP_HOMES}-home price, and it drops for every home when the group reaches the next size band. Details: ${url}`;
   if (post.length > ANNOUNCEMENT_POST_MAX_LENGTH) throw new Error("Neighborhood post is too long.");
 
   return { communityName: community, serviceKey: template.serviceKey, serviceName: service, signUpUrl: url, groupSizes, email, flyer, post };

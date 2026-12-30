@@ -3,7 +3,7 @@ import { PRICE_UNIT_SHORT_LABELS } from "@/lib/service-templates/display";
 
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 const day = (iso: string) => new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }).format(new Date(iso));
-const STATUS = { chosen: "Chosen by the HOA", waiting: "Waiting for the HOA", expired: "Prices expired", not_chosen: "Not chosen" } as const;
+const STATUS = { chosen: "Presented to residents", waiting: "Waiting to be presented", expired: "Prices expired", not_chosen: "Not presented" } as const;
 
 export function RateCardList({ rows, truncated }: Readonly<{ rows: AdminRateCardRow[]; truncated: boolean }>) {
   return (

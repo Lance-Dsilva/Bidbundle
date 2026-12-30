@@ -26,9 +26,9 @@ it.each(["awarded", "scheduled", "in_progress"] as const)("a standard service th
   expect(screen.queryByRole("button", { name: "Decline" })).toBeNull();
 });
 
-it.each(["collecting_interest", "open_for_bids", "bidding_closed"] as const)("a standard service that is %s says residents join after a provider is picked", (status) => {
+it.each(["collecting_interest", "open_for_bids", "bidding_closed"] as const)("a standard service that is %s says residents can join when Bundleen has a provider ready (#146)", (status) => {
   show(status);
-  expect(screen.getByText("Residents can join after the HOA picks a provider.")).toBeTruthy();
+  expect(screen.getByText("Bundleen is checking providers for this service. You can choose to join when one is ready.")).toBeTruthy();
   expect(screen.queryByText(/enrollment card/)).toBeNull();
   expect(screen.queryByRole("button", { name: "Join" })).toBeNull();
 });
@@ -36,5 +36,5 @@ it.each(["collecting_interest", "open_for_bids", "bidding_closed"] as const)("a 
 it.each(["completed", "cancelled", "failed"] as const)("a standard service that is %s shows neither", (status) => {
   show(status);
   expect(screen.queryByText(/enrollment card/)).toBeNull();
-  expect(screen.queryByText("Residents can join after the HOA picks a provider.")).toBeNull();
+  expect(screen.queryByText("Bundleen is checking providers for this service. You can choose to join when one is ready.")).toBeNull();
 });

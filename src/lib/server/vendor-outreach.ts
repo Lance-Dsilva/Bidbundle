@@ -53,7 +53,7 @@ export async function dispatchVendorOutreach(invitationId: string, slot: number)
     const bid = `${config.appUrl}/bid/${createVendorBidToken(invitation.id, invitation.tokenNonce)}`;
     const payload: OutreachPayload = { from: config.from, to: [invitation.recipientEmail],
       subject: slot ? "Reminder: community proposal invitation" : "Invitation to quote for a community request",
-      text: `Bundleen invites your business to submit a proposal.\nService: ${summary.serviceTemplate?.displayName ?? summary.category}\nArea: ${summary.areaLabel}\nHomes: ${summary.serviceTemplate ? "residents join after the HOA chooses a provider" : summary.homeCount}\nBid deadline: ${summary.biddingClosesAt}\n\nReview and propose: ${bid}\n\nVerification is required before any award.\n${config.postalAddress}\nUnsubscribe from all provider invitations: ${config.appUrl}/vendor-unsubscribe/${createVendorUnsubscribeToken(invitation.emailDigest)}`,
+      text: `Bundleen invites your business to submit a proposal.\nService: ${summary.serviceTemplate?.displayName ?? summary.category}\nArea: ${summary.areaLabel}\nHomes: ${summary.serviceTemplate ? "residents choose whether to join once Bundleen presents a provider" : summary.homeCount}\nBid deadline: ${summary.biddingClosesAt}\n\nReview and propose: ${bid}\n\nVerification is required before any award.\n${config.postalAddress}\nUnsubscribe from all provider invitations: ${config.appUrl}/vendor-unsubscribe/${createVendorUnsubscribeToken(invitation.emailDigest)}`,
       headers: { "List-Unsubscribe": `<${unsubscribe}>`, "List-Unsubscribe-Post": "List-Unsubscribe=One-Click" } };
     await tx.vendorOutreachMessage.update({ where: { id: message.id }, data: { firstAttemptAt: now, reservationDay: day, payload } });
   });

@@ -116,30 +116,12 @@ describe("manager: standard service requests (#122)", () => {
     createdAt: "2026-12-08T00:00:00Z", serviceTemplateKey: "pool_care", serviceTemplate: pool,
   } as HoaRequestSummary;
 
-  it("lets the manager award a rate card and explains that residents join next", async () => {
+  it("shows the manager the prices but no way to choose the provider (#146)", () => {
     render(<HoaManagerWorkspace dashboard={dashboard([templateRequest], [rateCardBid])} serviceTemplates={templates} />);
     expect(screen.getByText(/Standard service · Weekly pool care · Weekly, year-round/)).toBeInTheDocument();
     expect(screen.getByText("Provider’s rate card (per home per month)")).toBeInTheDocument();
-    expect(screen.queryByText(/legacy/i)).not.toBeInTheDocument();
-    const award = screen.getByRole("button", { name: "Accept bid" });
-    expect(award).toBeEnabled();
-    fireEvent.click(award);
-    expect(await screen.findByText(/Each home pays this provider’s price for the current group size, plus any options and Bundleen’s fee/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Award provider" }));
-    await waitFor(() => expect(state.fetch).toHaveBeenCalled());
-    const [url, init] = state.fetch.mock.calls.at(-1)!;
-    expect(url).toBe("/api/hoa/requests/request-1/award");
-    expect(JSON.parse(init.body as string)).toEqual({ bidId: "bid-a", expectedBidVersion: 2 });
-    expect(await screen.findByText("Provider chosen — residents can join next.")).toBeInTheDocument();
-  });
-
-  it("blocks the award if the rate card changed after the dialog opened", async () => {
-    const { rerender } = render(<HoaManagerWorkspace dashboard={dashboard([templateRequest], [rateCardBid])} serviceTemplates={templates} />);
-    fireEvent.click(screen.getByRole("button", { name: "Accept bid" }));
-    expect(await screen.findByRole("button", { name: "Award provider" })).toBeEnabled();
-    const revised = { ...rateCardBid, rateCard: { ...rateCardBid.rateCard!, adjustmentCents: { pool_size: { large: 9_900 }, spa: { yes: 1_500 } } } } as BidSummary;
-    rerender(<HoaManagerWorkspace dashboard={dashboard([templateRequest], [revised])} serviceTemplates={templates} />);
-    expect(screen.getByRole("button", { name: "Award provider" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Accept bid" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Award provider" })).not.toBeInTheDocument();
   });
 });
 

@@ -58,6 +58,7 @@ import { getHoaProfile } from "@/lib/server/hoa-units";
 import { agreementLapse, assertProviderMayWork, meetsInsurancePolicy } from "@/lib/server/provider-coverage-lapse";
 import {
   findNeighborhoodManager,
+  isBundleenAdmin,
   requireActiveNeighborhoodMember,
   requireCommunityManager,
 } from "@/lib/server/market-auth";
@@ -2203,6 +2204,12 @@ export async function awardBid(
   const authority = await requireCommunityManager(userId, request.communityId);
   const isNeighborhood = request.community.type === "neighborhood";
 
+  // The HOA does not choose a provider for residents (HOA agreement 3.3, #146):
+  // Bundleen presents one it has checked, and each resident decides to join.
+  if (request.serviceTemplateKey && !isNeighborhood && !(await isBundleenAdmin(userId))) {
+    throw new HoaWorkflowError("Bundleen presents the provider for this service. Each resident then chooses whether to join.", 403);
+  }
+
   // Idempotency: the same award request returns the same agreement.
   if (request.agreement) {
     if (request.agreement.bidId === input.bidId) return request.agreement.id;
@@ -2404,8 +2411,13 @@ export async function awardBid(
         userId: user.id,
         email: user.email,
         kind: "award",
-        title: `${request.community.name}: provider selected`,
-        body: `“${request.title}” was awarded to ${bid.provider.providerProfile?.companyName ?? bid.provider.fullName}.`,
+        ...(serviceTemplate ? {
+          title: `${request.community.name}: you can join ${serviceTemplate.displayName}`,
+          body: `${bid.provider.providerProfile?.companyName ?? bid.provider.fullName} offers ${serviceTemplate.displayName} to your community. Read the prices and the contract, then choose if you want to join. If you don’t join, nothing changes for your home.`,
+        } : {
+          title: `${request.community.name}: provider selected`,
+          body: `“${request.title}” was awarded to ${bid.provider.providerProfile?.companyName ?? bid.provider.fullName}.`,
+        }),
         linkPath: awardLinkPath,
         dedupeKey: `award:${request.id}:${user.id}`,
       }));

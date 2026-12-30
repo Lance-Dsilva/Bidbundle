@@ -488,7 +488,7 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
         <p className="mt-2 text-sm text-[#64748b]">
           Choose whether every active home receives the service automatically or residents choose
           to join. When residents choose, collect their interest and confirm participants before bidding,
-          or use a Bundleen standard service where providers bid first and residents join after you choose.
+          or use a Bundleen standard service, where Bundleen presents a checked provider and each resident chooses whether to join.
         </p>
         <form className="mt-5" onSubmit={submitRequest}>
           <RequestDraftPreview communityId={community.id} disabled={requestState.busy} />
@@ -518,7 +518,7 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
             {requestKind === "optional_group" && templateForCategory && (
               <label className="flex min-h-11 items-start gap-2 text-sm text-[#334e68] md:col-span-2">
                 <input aria-controls="standard-service-summary" aria-describedby={templateChosen ? "standard-service-summary" : undefined} checked={useTemplate} name="useTemplate" onChange={(event) => { setUseTemplate(event.target.checked); if (event.target.checked) setPoolEnabled(false); }} type="checkbox" />
-                <span>Use Bundleen’s standard {templateForCategory.displayName} (recommended). Providers quote one price per group size; residents join after you choose a provider.</span>
+                <span>Use Bundleen’s standard {templateForCategory.displayName} (recommended). Providers quote one price per group size; Bundleen presents a checked provider, and each resident chooses whether to join.</span>
               </label>
             )}
             <Field name="startDate" label="First service date" type="date" required={false} />
@@ -753,17 +753,15 @@ function CommunityWorkspace({ community, status, sharingEnabled, revenueShareEna
           onConfirm={async () => {
             if (!validConfirmation || requestState.busy || awardState.busy) return false;
             return confirmation.action === "award" && confirmation.bid
-              ? run(setAwardState, confirmation.bid.pricingBasis === "rate_card" ? "Provider chosen — residents can join next." : "Bid accepted — agreement and visits created.", () => sendJson("POST", `/api/hoa/requests/${confirmation.requestId}/award`, { bidId: confirmation.bid!.id, expectedBidVersion: confirmation.bid!.version }))
+              ? run(setAwardState, "Bid accepted — agreement and visits created.", () => sendJson("POST", `/api/hoa/requests/${confirmation.requestId}/award`, { bidId: confirmation.bid!.id, expectedBidVersion: confirmation.bid!.version }))
               : run(setRequestState, confirmation.action === "complete" ? "Request completed." : "Request cancelled.", () => sendJson("PATCH", `/api/hoa/requests/${confirmation.requestId}`, { action: confirmation.action }));
           }}
           description={confirmation.action === "award" && confirmation.bid ? <>
             <p>Award “{confirmation.title}” to {confirmation.bid.providerCompany ?? confirmation.bid.providerName} (quote version {confirmation.bid.version})?</p>
             {confirmation.poolTemplate && confirmation.bid.poolQuote ? <div className="space-y-1"><p><strong>{money(confirmation.bid.amountCents, confirmation.bid.currency)}</strong> whole-job total for {confirmation.poolTemplate.serviceMonths} calendar months.</p>{confirmation.poolTemplate.tiers.map((tier) => <p key={tier}>{POOL_TIER_LABELS[tier]}: {money(confirmation.bid!.poolQuote!.monthlyCents[tier]!, confirmation.bid!.currency)} /home/month × {confirmation.tierCounts?.[tier] ?? 0} locked homes.</p>)}<p>{confirmation.bid.poolQuote.chemicalsIncluded ? "Chemicals included" : "Chemicals excluded"}; equipment repairs excluded; {confirmation.bid.poolQuote.cancellationNoticeDays} days’ cancellation notice.</p></div> : <BidPrice bid={confirmation.bid} />}
-            {confirmation.bid.pricingBasis === "rate_card" ?
-              <p>Residents can join after you confirm. Each home pays this provider’s price for the current group size, plus any options and Bundleen’s fee. No visits are created until residents join.</p>
-            : <p>Current request scope: {confirmation.joinedCount} {confirmation.joinedCount === 1 ? "joined home" : "joined homes"}; {confirmation.totalOccurrences} {confirmation.totalOccurrences === 1 ? "visit" : "visits"} per home.</p>}
+            <p>Current request scope: {confirmation.joinedCount} {confirmation.joinedCount === 1 ? "joined home" : "joined homes"}; {confirmation.totalOccurrences} {confirmation.totalOccurrences === 1 ? "visit" : "visits"} per home.</p>
             <p>{confirmation.status === "open_for_bids" ? "Awarding now ends bidding immediately. No more quotes can be submitted." : "Bidding is already closed."} This choice cannot be undone here.</p>
-            <p>This accepts this quote, rejects other submitted quotes, and creates the agreement{confirmation.bid.pricingBasis === "rate_card" ? "" : " and service visits"}. The provider, affected residents and other bidders may be notified according to their preferences.</p>
+            <p>This accepts this quote, rejects other submitted quotes, and creates the agreement and service visits. The provider, affected residents and other bidders may be notified according to their preferences.</p>
           </> : confirmation.action === "complete" ? <p>Mark “{confirmation.title}” and its agreement complete? All service cycles must already be closed. You may receive a prompt to review the provider.</p>
             : <p>Cancel “{confirmation.title}”? This ends the request and bidding, and expires submitted quotes. Affected residents and quoting providers may be notified according to their preferences.</p>}
         />
@@ -805,7 +803,7 @@ function RequestCard({
       </div>
       <p className="mt-2 line-clamp-2 text-sm text-[#64748b]">{request.description}</p>
       {request.priceLadder ? <PriceLadder tiers={request.priceLadder.tiers} joinedHomes={request.joinedCount} guaranteedPerHomeCents={request.priceLadder.guaranteedPerHomeCents} enrollment={{ status: request.status, participantsLockedAt: request.participantsLockedAt, enrollmentClosesAt: request.enrollmentClosesAt }} /> : null}
-      {request.serviceTemplate && <p className="mt-2 text-xs text-[#64748b]">Standard service · {request.serviceTemplate.displayName} · {request.serviceTemplate.cadenceLabel} · residents join after you choose a provider</p>}
+      {request.serviceTemplate && <p className="mt-2 text-xs text-[#64748b]">Standard service · {request.serviceTemplate.displayName} · {request.serviceTemplate.cadenceLabel} · residents choose whether to join once Bundleen presents a provider</p>}
       {request.poolTemplate && <p className="mt-2 text-xs text-[#64748b]">Pool template · {request.poolTemplate.serviceMonths} calendar months · {request.poolTemplate.visitsPerMonth} visits/month · {request.poolTemplate.tiers.map((tier) => `${POOL_TIER_LABELS[tier]}: ${request.tierCounts?.[tier] ?? 0} homes`).join(" · ")}</p>}
       <p className="mt-2 text-xs text-[#64748b]">
         {request.kind === "compulsory_recurring"
@@ -882,10 +880,10 @@ function RequestCard({
                     <Badge tone="green">Accepted</Badge>
                   ) : bid.status === "rejected" ? (
                     <Badge tone="gray">Rejected</Badge>
-                  ) : ["open_for_bids", "bidding_closed"].includes(request.status) && !accepted && bid.status === "submitted" ? (
+                  ) : ["open_for_bids", "bidding_closed"].includes(request.status) && !accepted && bid.status === "submitted" && !request.serviceTemplate ? (
                     <button
                       className="min-h-11 rounded-lg bg-[#0f8f83] px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
-                      disabled={busy || (bid.pricingBasis !== "total" && bid.pricingBasis !== "rate_card" && !bid.priceLadder?.length)}
+                      disabled={busy || (bid.pricingBasis !== "total" && !bid.priceLadder?.length)}
                       onClick={() => void onAward(request.id, bid.id)}
                       type="button"
                     >
@@ -898,7 +896,9 @@ function RequestCard({
               </li>
             ))}
           </ul>
-          {request.status === "open_for_bids" && submitted.length > 0 ? (
+          {request.serviceTemplate && submitted.length > 0 ? (
+            <p className="mt-2 text-xs text-[#64748b]">Bundleen checks these providers and presents one to residents.</p>
+          ) : request.status === "open_for_bids" && submitted.length > 0 ? (
             <p className="mt-2 text-xs text-[#64748b]">You can accept a bid now. Awarding ends bidding immediately.</p>
           ) : null}
         </div>

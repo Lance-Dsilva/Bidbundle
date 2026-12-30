@@ -32,10 +32,10 @@ describe("rate-card proposals (#60, #122)",()=>{
  const rateCard={priceUnit:"per_home_per_month" as const,tiers:[{label:"3–5 homes",cents:17000},{label:"6–9 homes",cents:15500},{label:"10–19 homes",cents:13500},{label:"20+ homes",cents:11500}],options:[{label:"Spa: Yes",cents:1500}]};
  const priced=()=>{Object.assign(view.rounds[0].proposals[0],{amountCents:17000,pricingBasis:"rate_card",poolQuote:null,rateCardSummary:rateCard});};
  it("shows voters every group price and never calls one home's price a total",async()=>{priced();await load();for(const price of ["$170.00","$155.00","$135.00","$115.00"])expect(screen.getByText(price)).toBeTruthy();expect(screen.getByText(/Spa: Yes: \+\$15\.00/)).toBeTruthy();expect(screen.getByText(/per home per month/)).toBeTruthy();expect(screen.queryByText(/Whole-job total/)).toBeNull();});
- it("labels the shortlist and the award confirmation with per-home prices",async()=>{
+ it("shows per-home prices in the shortlist and leaves presenting the provider to Bundleen (#146)",async()=>{
   priced();view.canManage=true;view.proposals=structuredClone(view.rounds[0].proposals);const [round]=view.rounds;view.rounds=[];await load();
   expect(screen.getByText(/\$170\.00 \(3–5 homes\) to \$115\.00 \(20\+ homes\) per home per month · version 3/)).toBeTruthy();cleanup();
-  round.votes.push({...round.votes[0],voterUserId:"voter-2",voterName:"李明"});view.rounds=[round];await load();fireEvent.click(screen.getByRole("button",{name:"Confirm award"}));
-  const confirmation=screen.getByRole("region",{name:"Confirm board-approved award"}).textContent;expect(confirmation).toContain("per home per month");expect(confirmation).not.toContain("full service term");
+  round.votes.push({...round.votes[0],voterUserId:"voter-2",voterName:"李明"});view.rounds=[round];await load();
+  expect(screen.queryByRole("button",{name:"Confirm award"})).toBeNull();
  });
 });
