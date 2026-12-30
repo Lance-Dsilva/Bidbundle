@@ -150,7 +150,7 @@ export async function findNeighborhoodManager(
 }
 
 /** True when this account holds Bundleen portal access right now. */
-async function isBundleenAdmin(userId: string): Promise<boolean> {
+export async function isBundleenAdmin(userId: string): Promise<boolean> {
   const user = await db.user.findUnique({
     where: { id: userId },
     select: { role: true, email: true },
@@ -225,7 +225,7 @@ export async function requireCommunityManager(
   throw new HoaWorkflowError(
     community.type === "hoa"
       ? "You do not have active staff access to this HOA."
-      : "Only your neighbourhood's assigned manager can do this.",
+      : "Only your neighborhood's assigned manager can do this.",
     403,
   );
 }
@@ -274,7 +274,7 @@ export async function requireActiveNeighborhoodMember(
   if (!membership) {
     // Same message and status for "not a member" and "membership not active".
     // An outsider probing request ids learns only that they have no access.
-    throw new HoaWorkflowError("You do not have access to this neighbourhood request.", 403);
+    throw new HoaWorkflowError("You do not have access to this neighborhood request.", 403);
   }
   return {
     membershipId: membership.id,

@@ -45,6 +45,13 @@ const nextConfig = {
     }));
     return [...privateRoutes, ...homepageForms];
   },
+  // The board packet moved. Links already sent to boards must keep working.
+  async redirects() {
+    return [
+      { source: "/hoa/pilot", destination: "/hoa/board-packet", permanent: true },
+      { source: "/hoa/pilot/board-packet.pdf", destination: "/hoa/board-packet/board-packet.pdf", permanent: true },
+    ];
+  },
   // pdfkit requires its built-in fonts at runtime. Bundled, it looks for them at
   // the build machine's path, so load it from node_modules (and trace the fonts).
   serverExternalPackages: ["pdfkit"],
@@ -52,7 +59,7 @@ const nextConfig = {
     "/api/board/requests/*/rounds/*/minutes": pdfFiles,
     "/api/hoa/communities/*/revenue-share/statements/*": pdfFiles,
     "/api/admin/communities/*/revenue-share/statements/*": pdfFiles,
-    "/hoa/pilot/board-packet.pdf": pdfFiles,
+    "/hoa/board-packet/board-packet.pdf": pdfFiles,
   },
 };
 

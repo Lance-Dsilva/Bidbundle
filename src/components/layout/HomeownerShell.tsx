@@ -21,7 +21,7 @@ const navigation = [
   { label: "Overview", href: "/app/homeowner/dashboard", icon: "home" as const },
   { label: "My Requests", href: "/app/homeowner/requests", icon: "clipboard" as const },
   { label: "My Bids", href: "/app/homeowner/bids", icon: "bids" as const },
-  { label: "Neighbourhood", href: "/app/homeowner/neighbourhood", icon: "users" as const },
+  { label: "Neighborhood", href: "/app/homeowner/neighbourhood", icon: "users" as const },
   { label: "Messages", href: "/app/homeowner/chat", icon: "chat" as const },
 ];
 

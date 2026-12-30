@@ -286,7 +286,7 @@ export async function updateProviderAdministration(
   if (input.license === "verify" && !provider.licenseNumber) {
     throw new CommunityRuleError(
       "not_found",
-      "This provider has not submitted a licence number to verify.",
+      "This provider has not submitted a license number to verify.",
     );
   }
   if (input.insurance === "verify" && !provider.insuranceProvider) {

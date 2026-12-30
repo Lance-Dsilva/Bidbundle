@@ -120,7 +120,7 @@ export default function HomeownerRequestPage() {
       setEligibility(payload.eligibility);
     } catch {
       setLoadError(
-        "We could not check your neighbourhood. Check your connection and try again.",
+        "We could not check your neighborhood. Check your connection and try again.",
       );
     } finally {
       setLoading(false);
@@ -301,7 +301,7 @@ export default function HomeownerRequestPage() {
       ) : loading ? (
         <section className="p-4" style={cardStyle}>
           <p role="status" className="text-sm text-[var(--ink-600)]">
-            Checking your neighbourhood…
+            Checking your neighborhood…
           </p>
         </section>
       ) : loadError ? (

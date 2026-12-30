@@ -82,7 +82,7 @@ describe("audience-specific entry points", () => {
     }
     expect(screen.getByRole("main")).not.toHaveTextContent(/start with your address|find communities near|search communities/i);
     const pricingBenefit = screen.getByRole("heading", { name: "A clear shared price" }).parentElement!;
-    expect(pricingBenefit).toHaveTextContent("Compare provider bids and see the agreed price on your community’s request.");
+    expect(pricingBenefit).toHaveTextContent("Compare provider bids and see the group price on your community’s request.");
     expect(pricingBenefit).not.toHaveTextContent(/price before (?:committing|joining)/i);
     expect(document.querySelector("form,input,select")).toBeNull();
   });
@@ -127,20 +127,19 @@ describe("qualified examples and planned terms", () => {
     expect(document.body).not.toHaveTextContent(/not guaranteed|opportunity for better pricing/i);
   });
 
-  it.each(AUDIENCES)("labels unavailable payment/guarantee/share terms as planned on the $name page", ({ Page, name }) => {
+  it.each(AUDIENCES)("states the program terms and that they come before paid service on the $name page", ({ Page, name }) => {
     render(<Page />);
-    const terms = screen.getByRole("heading", { name: "Planned pilot terms" }).parentElement!;
-    expect(terms).toHaveTextContent(/planned/);
-    expect(terms).toHaveTextContent(/before|will be/);
-    if (name === "HOA") expect(terms).toHaveTextContent(/Reserve-fund revenue sharing is planned/);
-    if (name === "resident") expect(terms).toHaveTextContent(/payments after completed visits and a redo-or-refund policy are planned/);
-    if (name === "provider") { expect(terms).toHaveTextContent(/planned with no lead fees and nothing taken out of your price: residents pay Bundleen’s fee on top, so the fee is never deducted from your quoted price/); expect(terms).not.toHaveTextContent(/10% platform fee/); }
+    const terms = screen.getByRole("heading", { name: "Program terms" }).parentElement!;
+    expect(terms).toHaveTextContent(/before/);
+    if (name === "HOA") { expect(terms).toHaveTextContent(/signs the Bundleen Community Service Agreement before any paid service begins/); expect(document.body).not.toHaveTextContent(/reserve.fund/i); }
+    if (name === "resident") expect(terms).toHaveTextContent(/charged only after completed visits\. You see the full payment and redo-or-refund terms before you join/);
+    if (name === "provider") { expect(terms).toHaveTextContent(/no lead fees, and nothing is taken out of your price: residents pay Bundleen’s fee on top, so the fee is never deducted from your quoted price/); expect(terms).not.toHaveTextContent(/10% platform fee/); }
   });
 
   it.each(AUDIENCES)("makes no fabricated numeric proof or operational promises on the $name page", ({ Page }) => {
     render(<Page />);
     const example = screen.queryByText("Example · Weekly pool care")?.parentElement;
-    const planned = screen.getByRole("heading", { name: "Planned pilot terms" }).parentElement!;
+    const planned = screen.getByRole("heading", { name: "Program terms" }).parentElement!;
     const text = (document.body.textContent ?? "").replace(example?.textContent ?? "", "").replace(planned.textContent!, "");
     expect(text).not.toMatch(/\d+\s?%|\$\d|\d(?:\.\d)?\s?[★⭐]/);
     for (const phrase of ["guaranteed volume", "zero marketing", "48-hour opt-out", "without lifting a finger", "do almost nothing", "pre-qualified", "auto-enrolled", "background-checked", "vetted providers", "guaranteed savings", "prepaid jobs", "book now", "join for free"]) {
@@ -396,7 +395,7 @@ describe("board packet link (#123)", () => {
     const { container } = render(<HomePage />);
     const faq = [...container.querySelectorAll("details")].find((item) => item.querySelector("summary")?.textContent?.includes("What do we bring to our board?"));
     expect(faq, "Missing board packet FAQ").toBeDefined();
-    expect(within(faq!).getByRole("link", { name: /board packet/i })).toHaveAttribute("href", "/hoa/pilot");
+    expect(within(faq!).getByRole("link", { name: /board packet/i })).toHaveAttribute("href", "/hoa/board-packet");
   });
 
   it("keeps board packet links off the resident and provider FAQs", () => {

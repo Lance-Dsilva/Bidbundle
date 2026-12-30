@@ -515,6 +515,18 @@ export async function revokeHoaBoardInvitation(input: { actorUserId: string; com
   return revokeInvitation({ ...input, role: "hoa_board" });
 }
 
+/** Bundleen staff invite a resident who asked to join and whose home they checked (#146). */
+export function inviteRequestedResident(input: {
+  actorUserId: string;
+  actorEmail: string;
+  communityId: string;
+  email: string;
+  unitId: string;
+  requestUrl: string;
+}) {
+  return createInvitation({ ...input, fullName: null, role: "homeowner" });
+}
+
 /** A scoped HOA manager invites a resident to one specific home. */
 export async function inviteHoaResident(input: {
   actorUserId: string;

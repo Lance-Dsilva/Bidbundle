@@ -50,6 +50,6 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
     // what the transition produced.
     return NextResponse.json({ request: await getNeighborhoodRequest(gate.user.id, requestId) });
   } catch (error) {
-    return hoaErrorResponse("neighbourhood transition", error);
+    return hoaErrorResponse("neighborhood transition", error);
   }
 }

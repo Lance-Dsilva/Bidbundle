@@ -15,7 +15,7 @@ const announce=`Subject: Pool care and gardening for our neighborhood
 
 Our board has approved bringing Bundleen to our HOA at no cost to the association. Participation is optional.
 
-Interested in weekly pool care, gardening every two weeks or both? Sign up through our HOA invitation. Licensed, insured providers bid on each service. One provider is selected per service, and you’ll see the scope and group rate before confirming.
+Interested in weekly pool care, gardening every two weeks or both? Sign up through our HOA invitation. Insured local providers bid on each service. Bundleen presents one provider per service, and you’ll see its name, the scope and the group rate before you decide.
 
 The first homes can start at the 3–5 home rate. As more homes join the same service, everyone on that route can pay less. You pay only after each completed visit, with no extra fees. If something goes wrong, request a redo or refund.
 
@@ -73,7 +73,7 @@ function show(type){
  }else if(type==='services'){
   listServices()
  }else{
-  inside.innerHTML='<form method="dialog" autocomplete="off">'+fields(type)+'<p class="consent"><a href="/terms.html" target="_blank" rel="noopener">Pilot terms</a> · <a href="/privacy.html" target="_blank" rel="noopener">Privacy notice</a></p><button class="btn dark">'+action+'</button><p role="alert" id="feedback"></p></form>'
+  inside.innerHTML='<form method="dialog" autocomplete="off">'+fields(type)+'<p class="consent"><a href="/terms.html" target="_blank" rel="noopener">Website terms</a> · <a href="/privacy.html" target="_blank" rel="noopener">Privacy notice</a></p><button class="btn dark">'+action+'</button><p role="alert" id="feedback"></p></form>'
   const form=inside.querySelector('form')
   if(type==='address'){
    const checked=all('.services input:checked')
@@ -134,7 +134,7 @@ async function submit(e,kind,serviceKey){
  const data=Object.fromEntries(new FormData(form))
  if(Object.values(data).some(value=>!value.trim())){feedback.textContent='Complete each field before submitting.';return}
  const zipCode=data.zip??data.postalCode
- if(zipCode&&(!/^[0-9]{5}$/.test(zipCode)||+zipCode<90001||+zipCode>96162)){feedback.textContent='The pilot is in California. Check your California ZIP code.';return}
+ if(zipCode&&(!/^[0-9]{5}$/.test(zipCode)||+zipCode<90001||+zipCode>96162)){feedback.textContent='Bundleen currently serves California. Check your California ZIP code.';return}
  const label=button.textContent
  button.disabled=true
  button.textContent='Sending…'

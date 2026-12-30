@@ -98,10 +98,12 @@ export async function getRecurringPaymentHistory(actor: string, planId: string) 
   const provider=user.role==="provider"&&plan.providerUserId===actor;
   const charges=await db.recurringCharge.findMany({where:{planId,stripeMode:stripeMode(),...(provider?{providerUserId:actor}:{payerUserId:actor})},orderBy:{createdAt:"desc"},take:100});
   const sellers=await chargeSellers(db,charges);
+  // The provider bills several homes for the same month, so each bill names its home.
+  const homes=provider?await db.communityUnit.findMany({where:{id:{in:charges.map(c=>c.unitId)}},select:{id:true,label:true}}):[];
   return Promise.all(charges.map(async c=>{
     const lines=await db.recurringChargeLine.findMany({where:{chargeId:c.id},orderBy:{localDate:"asc"}});
     const providerNetCents=provider?lines.reduce((sum,l)=>sum+recurringLineRefundBalance(l,l.refundedCents).providerRemainingCents,0):null;
-    return {id:c.id,planId:c.planId,sellerName:sellers.get(c.id)!,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,status:c.status,amountCents:c.amountCents,feeCents:c.platformFeeCents,cashAmountCents:paymentCashCents(c),referralCreditCents:c.referralCreditCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,providerAdvanced:provider&&!!c.providerAdvancedAt&&!!c.stripeTransferId&&!c.paidAt,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&recurringMoneyEnabled()&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
+    return {id:c.id,planId:c.planId,sellerName:sellers.get(c.id)!,sourceKind:c.monthlyBillId?"monthly" as const:"per_visit" as const,localMonth:c.localMonth,homeLabel:homes.find(h=>h.id===c.unitId)?.label,status:c.status,amountCents:c.amountCents,feeCents:c.platformFeeCents,cashAmountCents:paymentCashCents(c),referralCreditCents:c.referralCreditCents,currency:c.currency,refundedCents:c.refundedCents,providerNetCents,providerAdvanced:provider&&!!c.providerAdvancedAt&&!!c.stripeTransferId&&!c.paidAt,receiptAvailable:c.payerUserId===actor&&!!c.stripeChargeId,holdReason:c.reconciliationHoldReason?"billing_review":null,canRecover:c.payerUserId===actor&&recurringMoneyEnabled()&&["failed","requires_action"].includes(c.status)&&!c.paidAt&&c.refundedCents===0&&!c.reconciliationHoldReason,lines:lines.map(l=>({visitId:l.visitId,localDate:l.localDate,grossCents:l.grossCents,refundedCents:l.refundedCents}))};
   }));
 }
 

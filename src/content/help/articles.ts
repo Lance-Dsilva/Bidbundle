@@ -16,12 +16,12 @@ export const HELP_ARTICLES: HelpArticle[] = [
   {
     slug: "how-bidding-works",
     title: "How bidding works",
-    body: `An HOA manager opens a service request for a category of work — lawn care, pest control, snow removal, and similar recurring or one-off jobs. Verified providers in the area submit bids with a price, a scope of work, and a proposed start date. Once bidding closes, the manager (or, for optional group requests, the residents) reviews the bids and awards one. Awarding a bid creates a service agreement with the terms locked in, so a later profile or price change by the provider cannot rewrite what was agreed. Bids can be revised while bidding is open and withdrawn by the provider before an award is made.`,
+    body: `An HOA manager opens a service request for a category of work — lawn care, pest control, snow removal, and similar recurring or one-off jobs. Verified providers in the area submit bids with a price, a scope of work, and a proposed start date. Once bidding closes, the manager (or, for optional group requests, the residents) reviews the bids and awards one. Awarding a bid creates a service agreement with the terms locked in, so a later profile or price change by the provider cannot rewrite what was agreed. For Bundleen standard services, such as pool care, the HOA does not choose: Bundleen checks the providers and presents one, and each resident decides whether to join with that provider. Bids can be revised while bidding is open and withdrawn by the provider before an award is made.`,
   },
   {
     slug: "compulsory-vs-optional-requests",
     title: "Compulsory recurring vs. optional group requests",
-    body: `Bundleen supports two kinds of HOA service requests. A compulsory recurring request covers work the whole community shares, like common-area landscaping — every active resident is automatically part of it. An optional group request is opt-in: residents choose to join or decline, and the request only proceeds to bidding once it has enough participating homes. Group buying works because providers can quote a better per-home price once they know how many homes are committed, which is why participation is locked before bidding closes.`,
+    body: `Bundleen supports two kinds of HOA service requests. A compulsory recurring request covers work the whole community shares, like common-area landscaping — every active resident is automatically part of it. An optional group request is opt-in: residents choose to join or decline, and the request only proceeds to bidding once it has enough participating homes. Standard services work the other way around: providers quote first, and residents join afterwards. Group buying works because providers can quote a better per-home price once they know how many homes are committed, which is why participation is locked before bidding closes.`,
   },
   {
     slug: "hoa-onboarding",

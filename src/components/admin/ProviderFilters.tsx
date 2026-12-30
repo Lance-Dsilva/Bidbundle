@@ -65,7 +65,7 @@ export function ProviderFilters({ query }: { query: ProviderListQuery }) {
         className="h-9 rounded-lg border border-slate-200 bg-white px-3 text-[11px] font-semibold text-slate-700 outline-none focus:border-emerald-500"
       >
         <option value="">Any verification</option>
-        <option value="verified">Licence and insurance verified</option>
+        <option value="verified">License and insurance verified</option>
         <option value="unverified">Missing a verification</option>
       </select>
     </div>

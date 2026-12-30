@@ -4,7 +4,7 @@
  * "Bundleen resident terms" contract document. Any change to it needs a new
  * version, because each sign-up records the version that was accepted.
  */
-export const RESIDENT_TERMS_VERSION = "2026-12-30";
+export const RESIDENT_TERMS_VERSION = "2026-12-30.2";
 export const RESIDENT_TERMS_PATH = "/terms/residents";
 
 export type TermsPart = { title: string; sections: { heading: string; clauses: string[] }[] };
@@ -34,7 +34,7 @@ const PARTS: TermsPart[] = [
         clauses: [
           "A3.1 Your order summary shows one full monthly price. It is the Provider’s price plus Bundleen’s fee and any tax. There are no other mandatory charges.",
           "A3.2 Group price. Your price depends on how many homes in your community have the service. If the group reaches the next size, we tell you the lower price and when it starts. It starts in the first month that begins at least 7 days, and no more than 30 days, after that notice.",
-          "A3.3 No increases during the pilot. After the pilot, your price can rise only up to the maximum in your order summary. You get notice at least 7 and no more than 30 days before it starts, with how to cancel. A price above the maximum needs your new consent.",
+          "A3.3 No increases during your community’s initial 90-day term. After that term, your price can rise only up to the maximum in your order summary. You get notice at least 7 and no more than 30 days before it starts, with how to cancel. A price above the maximum needs your new consent.",
           "A3.4 Bundleen collects your payment for the Provider. When Bundleen receives your payment, you have paid the Provider that amount. The Provider cannot ask you to pay it again, even if Bundleen does not pass it on.",
           "A3.5 You pay only for completed visits."
         ]

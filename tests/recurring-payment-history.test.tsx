@@ -60,3 +60,10 @@ it('links receipts only with server-granted availability and isolates the new ta
  expect(link.getAttribute('href')).toBe('/api/recurring-payments/private-charge-id/receipt');
  expect(link.getAttribute('rel')).toBe('noopener noreferrer');
 });
+
+it('says an unpaid bill is due, not charged, and names the month and home',()=>{
+ render(<RecurringPaymentHistory payments={[{...payment,status:'failed',refundedCents:0,homeLabel:'Unit 4'}]}/>);
+ expect(screen.getByText('Total due').nextSibling?.textContent).toBe('$12.01');
+ expect(screen.queryByText('Total charged')).toBeNull();
+ expect(screen.getByRole('heading',{level:3}).textContent).toBe('Monthly service · November 2026 · Unit 4');
+});

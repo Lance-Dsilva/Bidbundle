@@ -17,7 +17,7 @@ export function BackupProviderList({ services }: Readonly<{ services: Replaceabl
       </header>
       <ol className="bb-card bb-card-pad list-decimal space-y-1 pl-9 text-sm">
         <li>The HOA opens a new request for the same service. Invite the backup provider to quote on it.</li>
-        <li>The HOA chooses that provider, who then sets a first service date.</li>
+        <li>Present that provider on the Present a provider page. It then sets a first service date.</li>
         <li>Move the homes here. Residents get at least 7 days’ notice and can leave at once.</li>
       </ol>
       {services.length === 0 ? <p className="bb-card bb-card-pad text-sm">No monthly service is running.</p> : services.map((service) => <ServiceCard key={service.agreementId} service={service} />)}
@@ -33,7 +33,7 @@ function ServiceCard({ service }: { service: ReplaceableService }) {
         <p className="text-[var(--muted)]">{service.provider} ({service.providerEmail}). {homes(service.homes)} with a saved card.{service.endsOn && !service.replacement ? ` The provider is ending this service on ${day(service.endsOn)}.` : ""}</p>
       </div>
       {service.replacement ? <p className="font-semibold">{service.replacement.provider} takes over on {day(service.replacement.startDate)} for homes that accept.</p>
-        : service.candidates.length === 0 ? <p>No other provider has been chosen for this service in this community yet.</p>
+        : service.candidates.length === 0 ? <p>No other provider has been presented for this service in this community yet.</p>
         : <ul className="space-y-3">{service.candidates.map((candidate) => <Candidate key={candidate.agreementId} service={service} candidate={candidate} />)}</ul>}
     </section>
   );

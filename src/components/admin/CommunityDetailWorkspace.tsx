@@ -185,7 +185,7 @@ export function CommunityDetailWorkspace({ initialDetail, revenueShareEnabled = 
 
       <SectionCard
         title="Boundary and requests to be added"
-        subtitle="Import the community boundary. Homes inside it that are missing from the address list can ask to be added; approve to add them."
+        subtitle="Import the community boundary. Homes inside it that are missing from the address list can ask to be added; approve to add them. Residents can also ask to join from the community’s sign-up page; approving emails them an invitation."
       >
         <CommunityAddressRequestsPanel key={`address-requests-${community.id}`} communityId={community.id} />
       </SectionCard>
@@ -528,8 +528,8 @@ function GeometryEditor({
     >
       <p className="text-[12px]" style={{ color: "var(--muted)" }}>
         {located
-          ? "This neighbourhood has a resolved centre. Enter a new address only to move it."
-          : "This neighbourhood has no resolved centre yet, so nobody is being matched into it."}
+          ? "This neighborhood has a resolved centre. Enter a new address only to move it."
+          : "This neighborhood has no resolved centre yet, so nobody is being matched into it."}
       </p>
 
       <CentreAddressFields onChange={setCentre} value={centre} />

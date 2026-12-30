@@ -52,11 +52,11 @@ const pages: Record<string, InfoPage> = {
   terms: {
     title: "Terms of service",
     eyebrow: "Using Bundleen",
-    intro: "These preview terms summarize the expected use of the platform.",
+    intro: "A short summary of how Bundleen works. The full terms you accept are shown before you join a service.",
     sections: [
-      { heading: "What Bundleen does", body: "Bundleen groups homes that want the same service. Independent providers bid for the group and do the service work." },
+      { heading: "What Bundleen does", body: "Bundleen groups homes that want the same service. Independent providers sell the service and do the work. Bundleen checks them, organizes the group price and handles sign-ups and payments." },
       { heading: "User responsibilities", body: "Users are responsible for accurate information, lawful conduct, account security, and reviewing an offer before accepting it." },
-      { heading: "Service agreements", body: "The scope, price and schedule are shown before you accept. For services paid through Bundleen, Bundleen charges you after completed visits and pays the provider. Contact Bundleen about a charge or a refund." },
+      { heading: "Service agreements", body: "Your service contract is with the provider. You see its name, the scope, price and schedule before you accept. Bundleen charges your card for the provider after completed visits, so your statement shows Bundleen. Contact Bundleen about a charge or a refund." },
     ],
   },
   accessibility: {

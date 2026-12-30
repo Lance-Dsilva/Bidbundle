@@ -1,9 +1,9 @@
 import { auth } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 
-import { addressRequestSchema, MAX_ADDRESS_REQUEST_BODY_BYTES } from "@/lib/community-boundary";
+import { addressRequestSchema, joinRequestSchema, MAX_ADDRESS_REQUEST_BODY_BYTES } from "@/lib/community-boundary";
 import { AddressUnresolvedError } from "@/lib/server/address-verification";
-import { submitAddressRequest } from "@/lib/server/community-address-requests";
+import { submitAddressRequest, submitJoinRequest } from "@/lib/server/community-address-requests";
 import { ADDRESS_REQUEST_UNAVAILABLE, guardAddressRequest } from "@/lib/server/community-interest-guard";
 import { db } from "@/lib/server/db";
 import { HoaWorkflowError } from "@/lib/server/hoa";
@@ -36,6 +36,12 @@ export async function POST(request: Request): Promise<NextResponse> {
     }));
     const body = await readJsonBody(request, MAX_ADDRESS_REQUEST_BODY_BYTES);
     if (!body.ok) return noStore(body.response);
+    // From a community's own sign-up page (#146): the community is known, and approval emails an invitation.
+    if (body.value && typeof body.value === "object" && "communityToken" in body.value) {
+      const join = joinRequestSchema.safeParse(body.value);
+      if (!join.success) return noStore(validationErrorResponse(fieldErrors(join.error)));
+      return noStore(NextResponse.json(await submitJoinRequest(join.data)));
+    }
     const parsed = addressRequestSchema.safeParse(body.value);
     if (!parsed.success) return noStore(validationErrorResponse(fieldErrors(parsed.error)));
     return noStore(NextResponse.json(await submitAddressRequest(parsed.data, await sessionUserId())));

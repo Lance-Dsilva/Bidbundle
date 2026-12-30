@@ -8,6 +8,11 @@ import {
   type ConversationThread,
 } from "@/lib/server/conversations";
 import { getProviderRatingSummary } from "@/lib/server/provider-reviews";
+import { providerVerificationSelect, providerVerificationState } from "@/lib/provider-verification";
+import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
+import { stripeMode } from "@/lib/server/stripe-mode";
+import { stripeProviderIdentity } from "@/lib/server/stripe-identity";
+import type { ProviderSetupStep } from "@/lib/provider-setup";
 
 /**
  * The provider dashboard's aggregate metrics, in one authorized read.
@@ -33,6 +38,9 @@ export type ProviderMonthlyRevenue = { month: string; cents: number };
 export type ProviderOverview = {
   companyName: string | null;
   accountStatus: ProviderAccountStatus;
+
+  /** What is left before this provider can bid and be paid. Payouts are null while payout set-up is switched off. */
+  setup: { license: ProviderSetupStep; insurance: ProviderSetupStep; payouts: ProviderSetupStep | null };
 
   /** Bids still awaiting a decision. */
   activeBids: number;
@@ -122,7 +130,10 @@ export async function getProviderOverview(
     await Promise.all([
       db.providerProfile.findUnique({
         where: { userId: providerUserId },
-        select: { companyName: true, accountStatus: true },
+        select: {
+          companyName: true, accountStatus: true, ...providerVerificationSelect,
+          stripeTestAccountId: true, stripeTestPayoutStatus: true, stripeLiveAccountId: true, stripeLivePayoutStatus: true,
+        },
       }),
       db.serviceBid.groupBy({
         by: ["status"],
@@ -151,6 +162,14 @@ export async function getProviderOverview(
       countUnreadMessages(providerUserId),
       listConversations(providerUserId, { limit: 3 }),
     ]);
+
+  const verified = providerVerificationState(profile, now);
+  const credential = (kind: "license" | "insurance"): ProviderSetupStep => {
+    if (verified[kind]) return "done";
+    const document = kind === "license" ? profile?.licenseDocument : profile?.insuranceDocument;
+    return document?.credentialReviewStatus === "pending" ? "in_review" : "to_do";
+  };
+  const payouts = profile && stripeFeatureEnabled("CONNECT") ? stripeProviderIdentity(profile, stripeMode() === "live" ? "live" : "test") : null;
 
   const bidsByStatus = new Map(bidCounts.map((row) => [row.status, row._count._all]));
   const agreementsByStatus = new Map(
@@ -182,6 +201,11 @@ export async function getProviderOverview(
   return {
     companyName: profile?.companyName ?? null,
     accountStatus: profile?.accountStatus ?? "pending",
+    setup: {
+      license: credential("license"),
+      insurance: credential("insurance"),
+      payouts: payouts && (payouts.accountId && payouts.payoutStatus === "active" ? "done" : "to_do"),
+    },
 
     activeBids: bidsByStatus.get("submitted") ?? 0,
     jobsCompleted: agreementsByStatus.get("completed") ?? 0,

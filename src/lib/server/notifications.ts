@@ -18,6 +18,7 @@ import {
 import { getEmailProvider, type EmailMessage } from "@/lib/server/email";
 import { emailOptOut } from "@/lib/server/email-opt-out";
 import { db } from "@/lib/server/db";
+import { localServiceDate } from "@/lib/server/visit-dates";
 import { resolveVisitReviewPrompt, VISIT_REVIEW_PROMPT_KIND } from "@/lib/server/visit-review-prompts";
 
 /**
@@ -204,8 +205,11 @@ export async function enqueueNotifications(
   if (ops.length > 0) await db.$transaction(ops);
 }
 
+const longDay = (date: string) => new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" }).format(new Date(`${date}T00:00:00Z`));
+
 /**
- * Materializes reminders for scheduled visits due in the next 24 hours.
+ * Materializes reminders for scheduled visits due in the next 24 hours, and
+ * asks the provider to publish a day in the next 3 that has no plan yet.
  * Deterministic keys make the daily safety job safe to retry or overlap.
  */
 export async function enqueueUpcomingServiceReminders(now = new Date()): Promise<number> {
@@ -266,10 +270,42 @@ export async function enqueueUpcomingServiceReminders(now = new Date()): Promise
   });
 
   const intents: NotificationIntent[] = [];
+  // Residents hear about a visit, and photos can be added, only once the day is published.
+  const unplanned = await db.serviceOccurrence.findMany({
+    where: {
+      status: "planned",
+      schedulePublishedAt: null,
+      serviceDate: { gt: new Date(now.getTime() - 24 * 60 * 60 * 1_000), lte: new Date(now.getTime() + 72 * 60 * 60 * 1_000) },
+      agreement: { status: "active" },
+      visits: { some: { status: "unscheduled" } },
+    },
+    select: {
+      id: true,
+      serviceDate: true,
+      movedToDate: true,
+      recurringLocalDate: true,
+      agreement: { select: { provider: { select: { id: true, email: true } }, request: { select: { title: true } }, community: { select: { name: true } } } },
+    },
+  });
+  for (const day of unplanned) {
+    const { provider, request, community } = day.agreement;
+    const date = localServiceDate(day) ?? day.serviceDate.toISOString().slice(0, 10);
+    intents.push({
+      userId: provider.id,
+      email: provider.email,
+      kind: "reminder",
+      emailPolicy: "required",
+      title: `Publish your plan for ${longDay(date)}`,
+      body: `“${request.title}” at ${community.name}: open your schedule, put the homes in order and publish the day. Residents then see their visit, and you can add photos and mark visits complete.`,
+      linkPath: "/app/provider/schedule",
+      dedupeKey: `service-day-unpublished:${day.id}:${date}`,
+    });
+  }
   const occurrenceRecipients = new Set<string>();
   for (const visit of visits) {
     const agreement = visit.occurrence.agreement;
     const dateLabel = visit.scheduledDate?.toISOString().slice(0, 10) ?? "tomorrow";
+    const dayText = visit.scheduledDate ? longDay(dateLabel) : "tomorrow";
     const window =
       visit.windowStart && visit.windowEnd
         ? ` between ${visit.windowStart} and ${visit.windowEnd}`
@@ -290,7 +326,7 @@ export async function enqueueUpcomingServiceReminders(now = new Date()): Promise
         email: resident.email,
         kind: "reminder",
         title: `Upcoming service at ${stopLabel}`,
-        body: `“${agreement.request.title}” is scheduled for ${dateLabel}${window}.`,
+        body: `“${agreement.request.title}” is scheduled for ${dayText}${window}.`,
         linkPath: residentLinkPath,
         dedupeKey: `service-reminder-resident:${visit.id}:${dateLabel}`,
       });
@@ -304,7 +340,7 @@ export async function enqueueUpcomingServiceReminders(now = new Date()): Promise
         email: agreement.provider.email,
         kind: "reminder",
         title: `Upcoming service day for ${agreement.community.name}`,
-        body: `“${agreement.request.title}” is scheduled for ${dateLabel}. Review your route before starting.`,
+        body: `“${agreement.request.title}” is scheduled for ${dayText}. Review your route before starting.`,
         linkPath: "/app/provider/schedule",
         dedupeKey: `service-reminder-provider:${visit.occurrence.id}:${dateLabel}`,
       });
@@ -319,7 +355,7 @@ export async function enqueueUpcomingServiceReminders(now = new Date()): Promise
         email: manager.email,
         kind: "reminder",
         title: `Upcoming service day for ${agreement.community.name}`,
-        body: `“${agreement.request.title}” is scheduled for ${dateLabel}.`,
+        body: `“${agreement.request.title}” is scheduled for ${dayText}.`,
         linkPath:
           agreement.community.type === "neighborhood"
             ? "/app/homeowner/neighbourhood"

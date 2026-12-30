@@ -1,6 +1,5 @@
 import { AnnouncementApproval } from "@/components/hoa/AnnouncementApproval";
 import { CopyTextButton, PrintFlyerButton } from "@/components/hoa/AnnouncementKitActions";
-import { BOARD_PACKET_DRAFT_MARKER } from "@/content/marketing/board-packet";
 import { announcementKitText, type AnnouncementKitResult } from "@/lib/announcement-kit";
 
 /**
@@ -57,7 +56,7 @@ export function AnnouncementKit({ result, communityId }: Readonly<{ result: Anno
     <div className="space-y-6">
       <style>{PRINT_CSS}</style>
       <p role="note" className="rounded-xl border border-[#dce7e4] bg-[#f1faf7] p-4 text-sm text-[#334e68] print:hidden">
-        <strong>{BOARD_PACKET_DRAFT_MARKER}.</strong> Preview of the wording residents will see. Review it before you send it; nothing is
+        <strong>Needs your HOA’s approval.</strong> Preview of the wording residents will see. Review it before you send it; nothing is
         sent from here. Copy the email or post into your own channels, and print the flyer for mailboxes, the clubhouse and the pool area.
       </p>
 

@@ -22,6 +22,6 @@ export async function GET(): Promise<NextResponse> {
   try {
     return NextResponse.json({ hub: await getNeighborhoodHub(gate.user.id) });
   } catch (error) {
-    return hoaErrorResponse("neighbourhood hub", error);
+    return hoaErrorResponse("neighborhood hub", error);
   }
 }

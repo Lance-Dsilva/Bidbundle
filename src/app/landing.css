@@ -302,17 +302,17 @@
 .landing-shell .hero-footnote p+p,.landing-shell .coverage-helper p+p {
   margin-top: 8px;
 }
-.landing-shell .pilot-terms {
+.landing-shell .program-terms {
   margin-top: 25px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
 }
-.landing-shell .pilot-terms h3 {
+.landing-shell .program-terms h3 {
   font-size: 20px;
   line-height: 1.4;
   font-weight: 600;
 }
-.landing-shell .pilot-terms p {
+.landing-shell .program-terms p {
   font-size: 16px;
   line-height: 1.75;
   color: var(--muted);

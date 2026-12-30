@@ -1,9 +1,9 @@
 import {beforeEach, afterEach, expect, it, vi} from 'vitest';
-const db=vi.hoisted(()=>({user:{findUnique:vi.fn(),findMany:async()=>[]},serviceTemplateEnrollment:{findMany:async()=>[{id:'enrollment',sellerName:'Sparkle Pools'}]},recurringPlan:{findUnique:vi.fn()},recurringSubscription:{findFirst:vi.fn(),findMany:async()=>[{id:'subscription',enrollmentId:'enrollment'}]},recurringCharge:{findMany:vi.fn()},recurringChargeLine:{findMany:vi.fn()}}));
+const db=vi.hoisted(()=>({communityUnit:{findMany:async()=>[{id:'unit',label:'Unit 4'}]},user:{findUnique:vi.fn(),findMany:async()=>[]},serviceTemplateEnrollment:{findMany:async()=>[{id:'enrollment',sellerName:'Sparkle Pools'}]},recurringPlan:{findUnique:vi.fn()},recurringSubscription:{findFirst:vi.fn(),findMany:async()=>[{id:'subscription',enrollmentId:'enrollment'}]},recurringCharge:{findMany:vi.fn()},recurringChargeLine:{findMany:vi.fn()}}));
 vi.mock('@/lib/server/db',()=>({db}));
 vi.mock('@/lib/server/hoa',()=>({HoaWorkflowError:class extends Error {constructor(message:string,public status:number){super(message);}}}));
 import {getRecurringPaymentHistory} from '@/lib/server/recurring-payments';
-const charge={id:'charge',subscriptionId:'subscription',planId:'plan',monthlyBillId:'bill',localMonth:'2026-11',status:'partially_refunded',amountCents:1001,currency:'usd',refundedCents:1000,stripeChargeId:'ch_private',customerId:'cus_private',paymentMethodId:'pm_private',providerAccountId:'acct_private',receiptEmail:'private@example.test',reconciliationHoldReason:'private_processor_reason'};
+const charge={id:'charge',subscriptionId:'subscription',planId:'plan',monthlyBillId:'bill',unitId:'unit',localMonth:'2026-11',status:'partially_refunded',amountCents:1001,currency:'usd',refundedCents:1000,stripeChargeId:'ch_private',customerId:'cus_private',paymentMethodId:'pm_private',providerAccountId:'acct_private',receiptEmail:'private@example.test',reconciliationHoldReason:'private_processor_reason'};
 beforeEach(()=>{
  vi.clearAllMocks();
  for(const name of ['RECURRING_PLANS','RECURRING_TEST_PAYMENTS','STRIPE_TEST_PAYMENTS'])vi.stubEnv(name,'1');
@@ -29,6 +29,7 @@ it('keeps historical payments accessible to the original payer after cancellatio
  const rows=await getRecurringPaymentHistory('payer','plan');
  expect(db.recurringCharge.findMany.mock.calls[0][0].where).toEqual({planId:'plan',stripeMode:'test',payerUserId:'payer'});
  expect(rows[0]).toMatchObject({amountCents:1001,refundedCents:1000,providerNetCents:null,holdReason:'billing_review',canRecover:false});
+ expect(rows[0].homeLabel).toBeUndefined();
  for(const secret of ['cus_private','pm_private','acct_private','ch_private','private@example.test','private_processor_reason'])expect(JSON.stringify(rows)).not.toContain(secret);
 });
 it('limits provider history to their own charges and computes net entitlement after settled refunds',async()=>{
@@ -36,6 +37,7 @@ it('limits provider history to their own charges and computes net entitlement af
  const rows=await getRecurringPaymentHistory('provider','plan');
  expect(db.recurringCharge.findMany.mock.calls[0][0].where).toEqual({planId:'plan',stripeMode:'test',providerUserId:'provider'});
  expect(rows[0].providerNetCents).toBe(1);
+ expect(rows[0].homeLabel).toBe('Unit 4');
 });
 it('does not query financial records while the adapter is disabled',async()=>{
  vi.stubEnv('RECURRING_TEST_PAYMENTS','0');

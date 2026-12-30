@@ -58,6 +58,7 @@ import { getHoaProfile } from "@/lib/server/hoa-units";
 import { agreementLapse, assertProviderMayWork, meetsInsurancePolicy } from "@/lib/server/provider-coverage-lapse";
 import {
   findNeighborhoodManager,
+  isBundleenAdmin,
   requireActiveNeighborhoodMember,
   requireCommunityManager,
 } from "@/lib/server/market-auth";
@@ -1877,7 +1878,7 @@ async function submitBidCore(providerUserId: string, requestId: string, input: B
     throw new HoaWorkflowError(
       request.community.type === "hoa"
         ? "This HOA is outside your service area."
-        : "This neighbourhood is outside your service area.",
+        : "This neighborhood is outside your service area.",
       403,
     );
   }
@@ -2158,7 +2159,7 @@ export class MissingParticipantAddressError extends HoaWorkflowError {
 
   constructor(missing: Array<{ userId: string; displayName: string }>) {
     super(
-      `${missing.length} participating ${missing.length === 1 ? "home has" : "homes have"} no verified address yet, so the provider could not be routed to ${missing.length === 1 ? "it" : "them"}. Ask ${missing.length === 1 ? "that neighbour" : "those neighbours"} to complete their profile address, then award again.`,
+      `${missing.length} participating ${missing.length === 1 ? "home has" : "homes have"} no verified address yet, so the provider could not be routed to ${missing.length === 1 ? "it" : "them"}. Ask ${missing.length === 1 ? "that neighbor" : "those neighbors"} to complete their profile address, then award again.`,
       409,
     );
     this.name = "MissingParticipantAddressError";
@@ -2202,6 +2203,12 @@ export async function awardBid(
   if (!request) throw new HoaWorkflowError("That service request does not exist.", 404);
   const authority = await requireCommunityManager(userId, request.communityId);
   const isNeighborhood = request.community.type === "neighborhood";
+
+  // The HOA does not choose a provider for residents (HOA agreement 3.3, #146):
+  // Bundleen presents one it has checked, and each resident decides to join.
+  if (request.serviceTemplateKey && !isNeighborhood && !(await isBundleenAdmin(userId))) {
+    throw new HoaWorkflowError("Bundleen presents the provider for this service. Each resident then chooses whether to join.", 403);
+  }
 
   // Idempotency: the same award request returns the same agreement.
   if (request.agreement) {
@@ -2404,8 +2411,13 @@ export async function awardBid(
         userId: user.id,
         email: user.email,
         kind: "award",
-        title: `${request.community.name}: provider selected`,
-        body: `“${request.title}” was awarded to ${bid.provider.providerProfile?.companyName ?? bid.provider.fullName}.`,
+        ...(serviceTemplate ? {
+          title: `${request.community.name}: you can join ${serviceTemplate.displayName}`,
+          body: `${bid.provider.providerProfile?.companyName ?? bid.provider.fullName} offers ${serviceTemplate.displayName} to your community. Read the prices and the contract, then choose if you want to join. If you don’t join, nothing changes for your home.`,
+        } : {
+          title: `${request.community.name}: provider selected`,
+          body: `“${request.title}” was awarded to ${bid.provider.providerProfile?.companyName ?? bid.provider.fullName}.`,
+        }),
         linkPath: awardLinkPath,
         dedupeKey: `award:${request.id}:${user.id}`,
       }));

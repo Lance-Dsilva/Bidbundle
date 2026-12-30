@@ -24,6 +24,9 @@ const card: CSSProperties = {
   boxShadow: "var(--shadow-warm-sm)",
 };
 
+/** Money already moved is shown to the cent, so it matches Stripe. */
+const exact = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+
 export default function ProviderEarningsPage() {
   const { earnings, loading, error, fmt } = useProviderEarnings();
 
@@ -74,10 +77,11 @@ export default function ProviderEarningsPage() {
           ["Pending transfer", earnings.payments.awaitingTransferCents],
           ["Uncollected provider share", earnings.payments.uncollectedCents],
           ["Bundleen fees (added to resident charges)", earnings.payments.grossFeeCents],
-        ].map(([label, amount]) => <div key={label} className="p-4" style={card}><dt className="text-sm">{label}</dt><dd className="font-semibold">{fmt(Number(amount))}</dd></div>)}</dl>
-        <p className="text-sm">Resident charges: {fmt(earnings.payments.chargedCents)} · Resident refunds: {fmt(earnings.payments.refundedCents)} · Provider transfer reversals: {fmt(earnings.payments.reversedCents)}. Bundleen’s fee is added on top of your price and is never taken from it; fees are shown before refund adjustments.</p>
+        ].map(([label, amount]) => <div key={label} className="p-4" style={card}><dt className="text-sm">{label}</dt><dd className="font-semibold">{exact(Number(amount))}</dd></div>)}</dl>
+        <p className="text-sm">Resident charges: {exact(earnings.payments.chargedCents)} · Resident refunds: {exact(earnings.payments.refundedCents)} · Provider transfer reversals: {exact(earnings.payments.reversedCents)}. Bundleen’s fee is added on top of your price and is never taken from it; fees are shown before refund adjustments.</p>
         {earnings.payments.reviewPaymentCount > 0 && <p className="text-sm text-amber-800">{earnings.payments.reviewPaymentCount} payments need billing review and are excluded from pending transfers.</p>}
         <Link className="inline-flex min-h-11 items-center underline" href="/app/provider/earnings/payments">{paymentCopy(publicPaymentMode()).providerHistoryLink}</Link>
+        <Link className="ml-4 inline-flex min-h-11 items-center underline" href="/app/recurring-plans">Monthly bills by service</Link>
       </section>}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -118,7 +122,7 @@ export default function ProviderEarningsPage() {
                   </p>
                   <p className="text-xs" style={{ color: "var(--ink-400)" }}>
                     {entry.communityName} ·{" "}
-                    {entry.context === "hoa" ? "HOA" : "Neighbourhood"} ·{" "}
+                    {entry.context === "hoa" ? "HOA" : "Neighborhood"} ·{" "}
                     {entry.startDate
                       ? serviceDayLabel(entry.startDate)
                       : "date to be set"}

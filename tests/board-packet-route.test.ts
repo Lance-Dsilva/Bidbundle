@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import * as route from "@/app/hoa/pilot/board-packet.pdf/route";
+import * as route from "@/app/hoa/board-packet/board-packet.pdf/route";
 
-describe("GET /hoa/pilot/board-packet.pdf", () => {
+describe("GET /hoa/board-packet/board-packet.pdf", () => {
   it("serves the public board packet as a downloadable, sandboxed PDF", async () => {
     expect(route.runtime).toBe("nodejs");
     const response = await route.GET();

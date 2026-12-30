@@ -83,7 +83,7 @@ function MarketingFooter() {
         </nav>
         <nav aria-label="Contact"><a href="mailto:hello@bundleen.com">hello@bundleen.com</a><a href="mailto:support@bundleen.com">support@bundleen.com</a></nav>
       </div>
-      <div className="footer-note"><span>© 2026 Bundleen Corp.</span><span>AI-generated scenes are illustrative and do not show actual customers.</span></div>
+      <div className="footer-note"><span>© 2026 Bundleen</span><span>AI-generated scenes are illustrative and do not show actual customers.</span></div>
     </footer>
   );
 }
@@ -137,7 +137,7 @@ export function AudienceLanding(props: AudienceLandingProps) {
             <p className="eyebrow">The community advantage</p>
             <h2 id="shared-title">{props.story.title}</h2>
             {props.story.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-            <div className="pilot-terms"><h3>Planned pilot terms</h3><p>{props.story.plannedTerms}</p></div>
+            <div className="program-terms"><h3>Program terms</h3><p>{props.story.plannedTerms}</p></div>
           </div>
         </section>
 

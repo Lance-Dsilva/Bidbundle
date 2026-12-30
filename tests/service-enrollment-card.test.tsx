@@ -144,7 +144,7 @@ describe("ServiceEnrollmentCard (#122 part 2)", () => {
   it("explains that service starts with fewer than three homes at the 3–5 price", async () => {
     fetchMock.mockResolvedValueOnce(ok(view({ homesJoined: 1, joined: true, joinedByYou: true, answers: large, quote: quote(1, 19_500), quotedAnswers: large })));
     render(<ServiceEnrollmentCard requestId="r1" />);
-    expect(await screen.findByText("Service starts now at the 3–5 homes price.")).toBeTruthy();
+    expect(await screen.findByText("Smaller groups pay the 3–5 homes price too, so you don’t have to wait for more homes.")).toBeTruthy();
     expect(screen.getByText(/1 home has joined/)).toBeTruthy();
   });
 

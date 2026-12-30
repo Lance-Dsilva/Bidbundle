@@ -6,7 +6,6 @@ import {
   announcementKitText,
   buildAnnouncementKit,
 } from "@/lib/announcement-kit";
-import { BOARD_PACKET_DRAFT_MARKER } from "@/content/marketing/board-packet";
 import { SERVICE_TEMPLATES } from "@/lib/service-templates/catalog";
 import { MIN_GROUP_HOMES, NEIGHBOR_TIERS } from "@/lib/service-templates/schema";
 
@@ -26,10 +25,10 @@ describe("buildAnnouncementKit", () => {
     post: kit.post,
   };
 
-  it.each(Object.entries(parts))("the %s names the service, community, group pricing, 3-home start and link", (_name, text) => {
+  it.each(Object.entries(parts))("the %s names the service, community, group pricing, starting price and link", (_name, text) => {
     expect(text).toContain("Oak Ridge Estates");
     expect(text.toLowerCase()).toContain("pool care");
-    expect(text).toContain(`starts at ${MIN_GROUP_HOMES} homes`);
+    expect(text).toContain(`first homes can start at the ${MIN_GROUP_HOMES}-home price`);
     expect(text).toMatch(/next size band/);
     expect(text).toContain(URL);
     expect(text).toContain("optional resident program, not an HOA vendor contract");
@@ -39,8 +38,6 @@ describe("buildAnnouncementKit", () => {
     expect(text).not.toMatch(/[[\]]/);
     expect(text).not.toMatch(NUMERIC_PROOF);
     for (const phrase of BANNED_PHRASES) expect(text.toLowerCase()).not.toContain(phrase);
-    // The draft marker belongs on the manager's preview, never in resident text.
-    expect(text).not.toContain(BOARD_PACKET_DRAFT_MARKER);
     expect(text.toLowerCase()).not.toContain("legal review");
   });
 
@@ -52,9 +49,9 @@ describe("buildAnnouncementKit", () => {
     }
   });
 
-  it("labels anything not live yet as planned and points questions to Bundleen support", () => {
-    expect(kit.email.body).toMatch(/after completed visits is planned/);
-    expect(parts.flyer).toMatch(/after completed visits is planned/);
+  it("says the provider sells the service, Bundleen charges, and questions go to Bundleen (#146)", () => {
+    expect(kit.email.body).toContain("you make your own agreement with the provider, and Bundleen charges your card for the provider");
+    expect(kit.email.body).toContain("The association is not hiring a provider");
     expect(kit.email.body).toContain(ANNOUNCEMENT_SUPPORT_EMAIL);
     expect(parts.flyer).toContain(ANNOUNCEMENT_SUPPORT_EMAIL);
     expect(ANNOUNCEMENT_SUPPORT_EMAIL).toBe("support@bundleen.com");
@@ -73,8 +70,8 @@ describe("buildAnnouncementKit", () => {
     expect(text).not.toMatch(/can now|is open to|now open|contact details|shared before you commit/i);
   });
 
-  it("explains that residents see the details and maximum price before joining", () => {
-    expect(kit.flyer.planned).toBe("Paying monthly after completed visits is planned. You review the details and maximum price before you join.");
+  it("explains that residents see the provider, the work and the full price before joining", () => {
+    expect(kit.flyer.planned).toBe("You pay monthly, for completed visits only. You see the provider’s name, the work and the full price before you join.");
   });
 
   it("labels a resident-chosen cadence (#155)", () => {

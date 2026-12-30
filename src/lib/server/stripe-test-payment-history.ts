@@ -71,10 +71,11 @@ export type ProviderTestPaymentTotals = {
   awaitingTransferCents: number; uncollectedCents: number; grossFeeCents: number;
   paymentCount: number; reviewPaymentCount: number; currency: "usd";
 };
-/** All persisted payments, not only the visible page or the 200 agreement limit. */
+/** All persisted payments, per visit and monthly, not only the visible page or the 200 agreement limit. */
 export async function getProviderTestPaymentTotals(providerUserId: string): Promise<ProviderTestPaymentTotals> {
   requireSandboxStripeStorage();
   enabled();
+  const mode = stripeLivemode() ? "live" : "test";
   const [row] = await db.$queryRaw<Array<Record<Exclude<keyof ProviderTestPaymentTotals, "currency">, bigint>>>`
     SELECT COUNT(*)::bigint AS "paymentCount",
       COUNT(*) FILTER (WHERE "reconciliationHoldReason" IS NOT NULL)::bigint AS "reviewPaymentCount",
@@ -84,9 +85,17 @@ export async function getProviderTestPaymentTotals(providerUserId: string): Prom
       COALESCE(SUM(GREATEST("providerReversedCents", "observedProviderReversedCents")),0)::bigint AS "reversedCents",
       COALESCE(SUM(CASE WHEN "status" IN ('succeeded','partially_refunded') AND "stripeTransferId" IS NULL AND "reconciliationHoldReason" IS NULL
         THEN "providerAmountCents" - FLOOR("providerAmountCents"::numeric * "amountRefundedCents" / "amountCents") ELSE 0 END),0)::bigint AS "awaitingTransferCents",
-      COALESCE(SUM(CASE WHEN "status" IN ('pending','failed','requires_action') THEN "providerAmountCents" ELSE 0 END),0)::bigint AS "uncollectedCents",
+      COALESCE(SUM(CASE WHEN "status" IN ('pending','processing','failed','requires_action') AND "stripeTransferId" IS NULL THEN "providerAmountCents" ELSE 0 END),0)::bigint AS "uncollectedCents",
       COALESCE(SUM(CASE WHEN "status" IN ('succeeded','partially_refunded','refunded','disputed') THEN "platformFeeCents" ELSE 0 END),0)::bigint AS "grossFeeCents"
-    FROM "StripeTestPayment" WHERE "providerUserId" = ${providerUserId} AND "stripeMode" = ${stripeLivemode() ? "live" : "test"}
+    FROM (
+      SELECT "status", "reconciliationHoldReason", "amountCents", "cashAmountCents", "referralCreditCents", "amountRefundedCents", "observedChargeRefundedCents",
+        "providerAmountCents", "platformFeeCents", "stripeTransferId", "transferAmountCents", "providerReversedCents", "observedProviderReversedCents"
+      FROM "StripeTestPayment" WHERE "providerUserId" = ${providerUserId} AND "stripeMode" = ${mode}
+      UNION ALL
+      SELECT "status", "reconciliationHoldReason", "amountCents", "cashAmountCents", "referralCreditCents", "refundedCents", "observedRefundedCents",
+        "providerAmountCents", "platformFeeCents", "stripeTransferId", "transferAmountCents", "providerReversedCents", "observedReversedCents"
+      FROM "RecurringCharge" WHERE "providerUserId" = ${providerUserId} AND "stripeMode" = ${mode}
+    ) AS payments
   `;
   const values = Object.fromEntries(Object.entries(row).map(([key, value]) => {
     const number = Number(value);

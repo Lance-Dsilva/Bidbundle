@@ -1,17 +1,16 @@
 /**
- * Board packet content for `/hoa/pilot` and its PDF (#123).
+ * Board packet content for `/hoa/board-packet` and its PDF (#123).
  *
  * This is the single source for both the public page and the downloadable
  * PDF, so a board reads the same words on screen and in its agenda packet.
- * Every legal section is a placeholder until counsel reviews the final text:
- * keep `legalDraft` set and do not remove the draft marker before that review.
+ * The agreement section summarizes the Bundleen Community Service Agreement (#146).
+ * If that agreement changes, change this summary with it.
  * Do not add customer numbers, quotes, counts, rates or prices here.
  */
 
-export const BOARD_PACKET_PAGE_PATH = "/hoa/pilot";
-export const BOARD_PACKET_PDF_PATH = "/hoa/pilot/board-packet.pdf";
+export const BOARD_PACKET_PAGE_PATH = "/hoa/board-packet";
+export const BOARD_PACKET_PDF_PATH = "/hoa/board-packet/board-packet.pdf";
 export const BOARD_PACKET_PDF_FILENAME = "bundleen-board-packet.pdf";
-export const BOARD_PACKET_DRAFT_MARKER = "Draft — pending legal review";
 
 export type BoardPacketBlock =
   | { kind: "paragraph"; text: string }
@@ -22,38 +21,35 @@ export type BoardPacketBlock =
   | { kind: "quote"; lines: string[] };
 
 export type BoardPacketSection = {
-  id: "overview" | "pilot-agreement" | "resident-announcement" | "insurance-certificate" | "reserve-share";
+  id: "overview" | "service-agreement" | "resident-announcement" | "insurance-certificate";
   title: string;
   summary: string;
-  /** Legal text awaiting counsel's review; shown with the draft marker. */
-  legalDraft: boolean;
   blocks: BoardPacketBlock[];
 };
 
 export const boardPacketIntro = {
-  title: "Board packet for the Bundleen pilot",
+  title: "Bundleen board packet",
   description:
-    "Everything an HOA board or community manager needs for an agenda packet or an attorney’s review: what Bundleen is, the proposed pilot terms, the announcement residents would receive, a sample insurance certificate and the planned reserve share.",
-  draftNotice:
-    "The legal sections are drafts. Final wording will be reviewed by counsel before any pilot agreement is signed, and your association’s terms will be confirmed in writing before a pilot begins.",
+    "What an HOA board or community manager needs for an agenda packet or an attorney’s review: what Bundleen is, the main terms of the agreement, the announcement residents would receive and a sample insurance certificate.",
+  agreementNotice:
+    "This packet is a summary. The signed Bundleen Community Service Agreement controls. Bundleen sends it to your association with your community’s name, dates and details filled in.",
 };
 
 export const boardPacketSections: BoardPacketSection[] = [
   {
     id: "overview",
     title: "One-page overview",
-    summary: "What Bundleen is, and the one thing the HOA is asked to do.",
-    legalDraft: false,
+    summary: "What Bundleen is, and what the HOA is asked to do.",
     blocks: [
-      { kind: "paragraph", text: "Bundleen groups neighbors who want the same recurring home service, such as pool care or a gardener, so one licensed, insured local provider can serve them on the same streets. When the group reaches the next size band, the price drops for every home in it." },
-      { kind: "paragraph", text: "Residents choose the services they want and deal with Bundleen directly. Bringing Bundleen to the community has no cost to the association." },
-      { kind: "list", heading: "What the HOA does", items: ["Approve one announcement to residents. Bundleen prepares it; the board or manager reviews and approves the wording."] },
+      { kind: "paragraph", text: "Bundleen groups neighbors who want the same recurring home service, such as pool care or a gardener, so one insured local provider can serve them on the same streets. When the group reaches the next size band, the price drops for every home in it." },
+      { kind: "paragraph", text: "Residents choose whether to join. The provider sells the service, and Bundleen handles sign-ups, scheduling, card payments and questions. Bringing Bundleen to the community has no cost to the association." },
+      { kind: "list", heading: "What the HOA does", items: ["Approve the agreement, with its initial 90-day term, at a board meeting and name a representative.", "Approve the announcement to residents. Bundleen prepares it; your representative reviews and approves the wording.", "Confirm the community’s access rules for contractors."] },
       {
         kind: "list",
         heading: "What the HOA does not do",
         items: [
-          "Sign a vendor contract. Residents who join contract for their own service.",
-          "Hand Bundleen a full resident roster. Residents sign up from the announcement. During the pilot, the manager can also invite individual residents by email so they can join.",
+          "Choose or hire a provider. Each resident decides whether to join, and contracts with the provider for their own home.",
+          "Hand Bundleen a full resident roster. Residents sign up from the announcement. The manager can also invite individual residents by email so they can join.",
           "Handle billing. Residents pay for the services they choose; the association does not collect or pay for residents’ services.",
           "Handle complaints. Bundleen answers resident questions and service problems.",
         ],
@@ -61,41 +57,57 @@ export const boardPacketSections: BoardPacketSection[] = [
     ],
   },
   {
-    id: "pilot-agreement",
-    title: "Pilot agreement",
-    summary: "The proposed one-page terms for a pilot in your community.",
-    legalDraft: true,
+    id: "service-agreement",
+    title: "Bundleen Community Service Agreement",
+    summary: "The main terms of the agreement between your association and BidBundle, Inc., doing business as Bundleen.",
     blocks: [
-      { kind: "paragraph", text: "Proposed terms between the association and Bundleen. Placeholder text until reviewed by counsel; your association’s own approval requirements still apply." },
       {
         kind: "list",
+        heading: "The initial term",
         items: [
-          "Term: the pilot runs for 90 days from the date the announcement is sent to residents.",
-          "Cost: the pilot is free to the HOA. The association pays no fee and takes on no minimum, volume or purchase commitment.",
-          "Ending the pilot: the association can end the pilot with one email to Bundleen. [Notice period, if any, to be confirmed by counsel.]",
-          "Indemnification: Bundleen indemnifies the association for [scope to be confirmed by counsel].",
-          "Insurance: for the pilot, the association’s provider policy requires general liability insurance naming the HOA as additional insured, and a certificate before service starts in the community. [Coverage limits to be confirmed by counsel.]",
-          "Residents: participation is optional for every resident. The association does not endorse, select or guarantee any provider on a resident’s behalf.",
+          "Term: an initial 90 days from the start date in the agreement. It ends by itself unless both sides sign an extension.",
+          "Cost: the association pays nothing. It promises no minimum number of homes, and it receives no share of revenue and no referral payment.",
+          "Services: routine weekly pool care and routine gardening at individually owned homes. Repairs, construction, tree work, pesticides and common-area work are not part of it.",
+          "Ending early: either side can end the agreement with 15 days’ written notice. Unsafe work, or a lapsed license or insurance, stops at once.",
         ],
       },
+      {
+        kind: "list",
+        heading: "Who is responsible for what",
+        items: [
+          "The provider sells the service and makes its own contract with each resident. Neither the association nor Bundleen is the seller.",
+          "Bundleen checks and presents providers, signs up residents and charges their cards as the provider’s payment agent.",
+          "The association does not choose a provider for residents, award contracts or guarantee services. Each resident decides whether to join with the named provider.",
+          "The association does not give Bundleen a membership list. Residents give their own information.",
+        ],
+      },
+      {
+        kind: "list",
+        heading: "Protection",
+        items: [
+          "Indemnity: each side covers third-party claims to the extent its own negligence, willful misconduct or breach caused them. The agreement sets limits on each side’s liability.",
+          "Provider’s promise: each provider also signs a promise that covers the association for the provider’s own fault. The association can enforce it directly.",
+          "Insurance: each provider carries general liability, workers’ compensation as the law requires, employer’s liability, and commercial auto where vehicles are used. Its general liability policy names the association as an additional insured. The agreement lists the limits.",
+        ],
+      },
+      { kind: "paragraph", text: "The board approves the agreement at a meeting held as the law and your governing documents require, and names a representative. The agreement includes a sample board resolution." },
     ],
   },
   {
     id: "resident-announcement",
     title: "Sample resident announcement",
     summary: "The one announcement the board is asked to approve.",
-    legalDraft: true,
     blocks: [
-      { kind: "paragraph", text: "Sample wording. Bundleen tailors it to your community; nothing is sent until the board or manager approves it." },
+      { kind: "paragraph", text: "Sample wording. Bundleen tailors it to your community; nothing is sent until your representative approves it in writing." },
       {
         kind: "quote",
         lines: [
           "Subject: An optional home services program for [Community name] residents",
           "Dear neighbors,",
           "The board has agreed to let Bundleen tell you about an optional resident program for recurring home services, starting with pool care and a gardener.",
-          "This is an optional resident program, not an HOA vendor contract. The association is not hiring a provider and does not handle billing or service questions. If you join, you sign up and pay for your own service directly through Bundleen.",
-          "Neighbors who choose the same service are grouped, and the price for every home drops when the group reaches the next size band. Licensed, insured local providers quote one price per group size.",
-          "To learn more or sign up, visit [community link]. Questions go to Bundleen at [support contact], not to the HOA or the management company.",
+          "This is an optional resident program, not an HOA vendor contract. The association is not hiring a provider and does not handle billing or service questions. If you join, you make your own agreement with the provider, and Bundleen charges your card for the provider after completed visits.",
+          "Neighbors who choose the same service are grouped, and the price for every home drops when the group reaches the next size band. Insured local providers quote one price per group size.",
+          "You see the provider’s name, the work and the full price before you decide. To learn more or sign up, visit [community link]. Questions go to Bundleen at [support contact], not to the HOA or the management company.",
           "— The [Community name] Board",
         ],
       },
@@ -105,7 +117,6 @@ export const boardPacketSections: BoardPacketSection[] = [
     id: "insurance-certificate",
     title: "Sample insurance certificate",
     summary: "What the board should expect to see from each participating provider.",
-    legalDraft: true,
     blocks: [
       { kind: "paragraph", text: "SAMPLE — not a real certificate. It shows the fields a participating provider’s certificate of insurance will include. No real insurer, policy or provider is named here." },
       {
@@ -123,24 +134,6 @@ export const boardPacketSections: BoardPacketSection[] = [
         ],
       },
       { kind: "paragraph", text: "Bundleen tracks each certificate’s expiry date. The board can ask Bundleen for the current certificate of any participating provider at any time." },
-    ],
-  },
-  {
-    id: "reserve-share",
-    title: "Reserve share note",
-    summary: "Planned, and only if offered to your community.",
-    legalDraft: true,
-    blocks: [
-      { kind: "paragraph", text: "Reserve-fund revenue sharing is planned, subject to your community’s proposal. It applies only if Bundleen offers it to your association in writing; the rate, if any, is set out in that written offer." },
-      {
-        kind: "list",
-        items: [
-          "How it is paid: any reserve share comes out of Bundleen’s own fee. It is never added to residents’ prices and never taken from the provider’s price.",
-          "Who receives it: the association only, paid to an account in the association’s name.",
-          "How it is recorded: Bundleen issues a periodic statement to the association showing the share earned, any refund adjustments and each payment, so the treasurer can record it in the association’s books.",
-          "Who does not: managers and management companies receive nothing — no share, referral fee or other payment from Bundleen.",
-        ],
-      },
     ],
   },
 ];

@@ -79,6 +79,12 @@ const customerItems: NavItem[] = [
     match: (pathname) => pathname.startsWith("/app/admin/missed-visits"),
   },
   {
+    label: "Present a provider",
+    href: "/app/admin/service-offers",
+    icon: "clipboard",
+    match: (pathname) => pathname.startsWith("/app/admin/service-offers"),
+  },
+  {
     label: "Backup providers",
     href: "/app/admin/backup-providers",
     icon: "users",
@@ -316,6 +322,7 @@ const PAGE_TITLES = [
   ["/app/admin/service-interest", "Customers", "Service interest"],
   ["/app/admin/rate-cards", "Customers", "Rate cards"],
   ["/app/admin/missed-visits", "Customers", "Missed visits"],
+  ["/app/admin/service-offers", "Customers", "Present a provider"],
   ["/app/admin/backup-providers", "Customers", "Backup providers"],
   ["/app/admin/failed-payments", "Customers", "Failed payments"],
   ["/app/admin/quality", "Service providers", "Service quality reports"],

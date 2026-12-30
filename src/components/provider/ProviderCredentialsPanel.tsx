@@ -7,9 +7,21 @@ import { coverageLabel } from "./credential-format";
 
 const MAX_BYTES = 4 * 1024 * 1024;
 const kinds = ["license", "insurance"] as const;
-const label = { license: "License", insurance: "Insurance" };
+const label = { license: "Business license or registration", insurance: "Insurance" };
+const help = {
+  license: "Your city or county business license or registration. If your work also needs a contractor license, include it in the same file.",
+  insurance: "Your general liability certificate. It should show at least $1,000,000 in coverage and list the HOA as an additional insured once you are matched with one.",
+};
+const missingClaim = {
+  license: "First add the license number under Edit business details, then upload the document here.",
+  insurance: "First add your insurance company under Edit business details, then upload the certificate here.",
+};
 
-export function ProviderCredentialsPanel({ onUpdated }: { onUpdated: () => void | Promise<unknown> }) {
+export function ProviderCredentialsPanel({ onUpdated, claims = { license: true, insurance: true } }: {
+  onUpdated: () => void | Promise<unknown>;
+  /** Whether the provider has saved the details each document is checked against. The server refuses an upload without them. */
+  claims?: { license: boolean; insurance: boolean };
+}) {
   const [credentials, setCredentials] = useState<ProviderCredentials | null>(null);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState<(typeof kinds)[number] | null>(null);
@@ -85,7 +97,7 @@ export function ProviderCredentialsPanel({ onUpdated }: { onUpdated: () => void 
   }
 
   return (
-    <section className="rounded-[18px] border border-[var(--border-warm)] bg-[var(--bg-card)] p-5" aria-labelledby="credential-documents-title">
+    <section id="credential-documents" className="scroll-mt-6 rounded-[18px] border border-[var(--border-warm)] bg-[var(--bg-card)] p-5" aria-labelledby="credential-documents-title">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="credential-documents-title" className="text-base font-semibold text-[var(--ink-900)]">License &amp; insurance documents</h2>
@@ -104,6 +116,8 @@ export function ProviderCredentialsPanel({ onUpdated }: { onUpdated: () => void 
           return (
             <div key={kind} className="min-w-0 rounded-xl border border-[var(--border-warm)] p-4">
               <h3 className="text-sm font-semibold text-[var(--ink-900)]">{label[kind]}</h3>
+              <p className="mt-1 text-xs leading-5 text-[var(--ink-500)]">{help[kind]}</p>
+              {credentials && !claims[kind] && <p className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{missingClaim[kind]}</p>}
               {document ? <>
                 <p className="mt-2 text-sm">Review: {document.reviewStatus === "pending" ? "Awaiting review" : document.reviewStatus === "approved" ? "Approved document" : "Rejected — replacement needed"}</p>
                 {document.reviewReason && <p className="mt-1 break-words text-sm text-[var(--ink-500)]">Review note: {document.reviewReason}</p>}
@@ -114,9 +128,9 @@ export function ProviderCredentialsPanel({ onUpdated }: { onUpdated: () => void 
               <form className="mt-3 space-y-2" onSubmit={(event) => void upload(event, kind)}>
                 <label className="block text-xs font-semibold">
                   {document ? `Replace ${kind} document` : `Upload ${kind} document`}
-                  <input className="mt-2 block w-full min-w-0 text-xs" type="file" name="file" accept=".pdf,image/jpeg,image/png,image/webp" required disabled={loading || uploading !== null} />
+                  <input className="mt-2 block w-full min-w-0 text-xs" type="file" name="file" accept=".pdf,image/jpeg,image/png,image/webp" required disabled={loading || uploading !== null || !claims[kind]} />
                 </label>
-                <button className="min-h-10 rounded-lg bg-[var(--teal-800)] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" type="submit" disabled={loading || uploading !== null}>{uploading === kind ? "Uploading…" : document ? "Upload replacement for review" : "Upload for review"}</button>
+                <button className="min-h-10 rounded-lg bg-[var(--teal-800)] px-4 py-2 text-xs font-semibold text-white disabled:opacity-50" type="submit" disabled={loading || uploading !== null || !claims[kind]}>{uploading === kind ? "Uploading…" : document ? "Upload replacement for review" : "Upload for review"}</button>
               </form>
             </div>
           );

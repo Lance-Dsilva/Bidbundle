@@ -113,7 +113,7 @@ export default function HomeownerBidsPage() {
           Quotes on requests you opened or joined.
         </p>
         <p className="mt-2 text-sm leading-6" style={{ color: "var(--ink-700)" }}>
-          The neighbourhood manager chooses the provider. If no manager is assigned, Bundleen must assign one before a provider can be chosen. Viewing quotes does not grant permission to award.
+          The neighborhood manager chooses the provider. If no manager is assigned, Bundleen must assign one before a provider can be chosen. Viewing quotes does not grant permission to award.
         </p>
       </header>
 

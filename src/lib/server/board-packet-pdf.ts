@@ -5,7 +5,6 @@ import PDFDocument from "pdfkit";
 import { create, type Font } from "fontkit";
 
 import {
-  BOARD_PACKET_DRAFT_MARKER,
   boardPacketIntro,
   boardPacketSections,
   type BoardPacketBlock,
@@ -18,7 +17,7 @@ const FONT_FILES = ["NotoSans-Regular.ttf", "NotoSansCJKsc-Regular.otf"] as cons
 const INK = "#000000";
 const WIDTH = 516;
 const LEFT = 48;
-const PAGE_MARK = `BUNDLEEN BOARD PACKET  /  ${BOARD_PACKET_DRAFT_MARKER.toUpperCase()}`;
+const PAGE_MARK = "BUNDLEEN BOARD PACKET";
 
 type EmbeddedFont = { name: string; bytes: Buffer; font: Font };
 let fontPromise: Promise<EmbeddedFont[]> | undefined;
@@ -34,7 +33,7 @@ export async function renderBoardPacket(): Promise<Uint8Array> {
   const fonts = await loadFonts();
   const doc = new PDFDocument({ size: "LETTER", margins: { top: 64, bottom: 58, left: LEFT, right: 48 },
     bufferPages: true, autoFirstPage: false, tagged: true, lang: "en-US", displayTitle: true,
-    info: { Title: "Bundleen board packet (draft, pending legal review)", Author: "Bundleen", Creator: "Bundleen" } });
+    info: { Title: "Bundleen board packet", Author: "Bundleen", Creator: "Bundleen" } });
   for (const font of fonts) doc.registerFont(font.name, font.bytes);
   const chunks: Buffer[] = [];
   const output = new Promise<Uint8Array>((resolve, reject) => {
@@ -87,7 +86,7 @@ export async function renderBoardPacket(): Promise<Uint8Array> {
     doc.addPage();
     write(boardPacketIntro.title, 22, { gap: 0.4 });
     write(boardPacketIntro.description, 11);
-    write(`${BOARD_PACKET_DRAFT_MARKER}. ${boardPacketIntro.draftNotice}`, 10);
+    write(boardPacketIntro.agreementNotice, 10);
     write("Contents", 13, { gap: 0.2 });
     boardPacketSections.forEach((section, index) => write(`${index + 1}. ${section.title}`, 10, { gap: 0.2 }));
 
@@ -95,7 +94,6 @@ export async function renderBoardPacket(): Promise<Uint8Array> {
       // Each section starts on its own page so a board can file them separately.
       doc.addPage();
       write(section.title, 17, { gap: 0.2 });
-      if (section.legalDraft) write(BOARD_PACKET_DRAFT_MARKER.toUpperCase(), 10, { gap: 0.2 });
       write(section.summary, 11);
       for (const item of section.blocks) block(item);
     }

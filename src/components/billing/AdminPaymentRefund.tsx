@@ -5,8 +5,8 @@ import { paymentCopy, publicPaymentMode } from "@/lib/payment-mode-copy";
 
 const copy = paymentCopy(publicPaymentMode());
 type Operation = { id: string; state: string; amountCents: number };
-export function AdminPaymentRefund({ visitId, amountCents, refundedCents, operations, eligible }: {
-  visitId: string; amountCents: number; refundedCents: number; operations: Operation[]; eligible: boolean;
+export function AdminPaymentRefund({ visitId, amountCents, refundedCents, operations, eligible, endpoint }: {
+  visitId: string; amountCents: number; refundedCents: number; operations: Operation[]; eligible: boolean; endpoint?: string;
 }) {
   const router = useRouter();
   const remaining = amountCents - refundedCents;
@@ -22,7 +22,7 @@ export function AdminPaymentRefund({ visitId, amountCents, refundedCents, operat
     try {
       requestId.current ??= crypto.randomUUID();
       const body = retryId ? { action: "retry", id: retryId } : { action: "request", id: requestId.current, amountCents: cents, reason: "requested_by_customer", confirmed: true };
-      const response = await fetch(`/api/admin/payments/${encodeURIComponent(visitId)}/refunds`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) });
+      const response = await fetch(endpoint ?? `/api/admin/payments/${encodeURIComponent(visitId)}/refunds`, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Refund unavailable.");
       setMessage(result.message ?? (result.state === "succeeded" ? "Refund and required reversal completed." : result.state === "failed" ? "The processor could not complete this refund." : "Refund saved; processing is pending."));

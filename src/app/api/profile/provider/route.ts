@@ -130,7 +130,7 @@ export async function PATCH(request: Request): Promise<NextResponse> {
                 targetType: "provider",
                 targetId: authorized.user.id,
                 providerUserId: authorized.user.id,
-                metadata: { reason: "The provider changed the underlying licence claim." },
+                metadata: { reason: "The provider changed the underlying license claim." },
               }),
             }),
           ]
@@ -206,7 +206,7 @@ export async function PUT(request: Request): Promise<NextResponse> {
                 targetType: "provider",
                 targetId: authorized.user.id,
                 providerUserId: authorized.user.id,
-                metadata: { reason: "The provider changed the underlying licence claim." },
+                metadata: { reason: "The provider changed the underlying license claim." },
               }),
             }),
           ]

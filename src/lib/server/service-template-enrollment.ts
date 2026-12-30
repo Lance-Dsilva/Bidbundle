@@ -110,7 +110,7 @@ async function load(client: Client, userId: string, requestId: string) {
   const agreement = request.agreement;
   if (["completed", "cancelled", "failed"].includes(request.status)) throw new HoaWorkflowError("This service has ended.", 409);
   if (!SERVICE_ENROLLMENT_STATUSES.includes(request.status) || !agreement || agreement.status !== "active" || !agreement.rateCard) {
-    throw new HoaWorkflowError("You can join once your HOA has chosen a provider.", 409);
+    throw new HoaWorkflowError("You can join once a provider is ready for this service.", 409);
   }
   if (!membership.unitId) throw new HoaWorkflowError("Your membership is not linked to a home. Contact your HOA manager.", 409);
   const rateCard = agreement.rateCard.rateCard as RateCard;

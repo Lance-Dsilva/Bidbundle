@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ guard: vi.fn(), submit: vi.fn(), session: null as string | null }));
+const state = vi.hoisted(() => ({ guard: vi.fn(), submit: vi.fn(), join: vi.fn(), session: null as string | null }));
 vi.mock("@clerk/nextjs/server", () => ({ auth: async () => ({ userId: state.session }) }));
 vi.mock("@/lib/server/db", () => ({ db: { user: { findUnique: async () => ({ id: "user-1" }) } } }));
 vi.mock("@/lib/server/address-verification", () => ({ AddressUnresolvedError: class extends Error { status = 503; } }));
-vi.mock("@/lib/server/community-address-requests", () => ({ submitAddressRequest: state.submit }));
+vi.mock("@/lib/server/community-address-requests", () => ({ submitAddressRequest: state.submit, submitJoinRequest: state.join }));
 vi.mock("@/lib/server/community-interest-guard", async (original) => ({ ...await original<typeof import("@/lib/server/community-interest-guard")>(), guardAddressRequest: state.guard }));
 
 import { POST } from "@/app/api/community-address-requests/route";
@@ -26,6 +26,17 @@ describe("request to be added route", () => {
     state.session = "clerk-1";
     await POST(req(input));
     expect(state.submit).toHaveBeenLastCalledWith({ ...input, unit: null, email: null }, "user-1");
+  });
+
+  it("sends a request from a community's own page to that community, with an email to invite (#146)", async () => {
+    state.join.mockReset().mockResolvedValue({ status: "requested" });
+    const communityToken = "t".repeat(32);
+    expect(await (await POST(req({ ...input, communityToken, email: "A@Example.com" }))).json()).toEqual({ status: "requested" });
+    expect(state.join).toHaveBeenCalledWith({ ...input, unit: null, communityToken, email: "a@example.com" });
+    expect((await POST(req({ ...input, communityToken }))).status).toBe(400);
+    expect((await POST(req({ ...input, communityToken: "c1", email: "a@example.com" }))).status).toBe(400);
+    expect(state.join).toHaveBeenCalledTimes(1);
+    expect(state.submit).not.toHaveBeenCalled();
   });
 
   it("is rate limited before anything is read", async () => {

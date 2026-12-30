@@ -77,7 +77,7 @@ export default function ProviderReviewsPage() {
           <p style={{ margin: 0, color: "var(--ink-500)", fontSize: 14 }}>
             {loading
               ? "Loading reviews…"
-              : `${totalCount} verified review${totalCount !== 1 ? "s" : ""} from Bundleen neighbours`}
+              : `${totalCount} verified review${totalCount !== 1 ? "s" : ""} from Bundleen neighbors`}
           </p>
         </div>
       </div>
@@ -138,7 +138,7 @@ export default function ProviderReviewsPage() {
             <div style={cardPadStyle}>
               <div style={eyebrowStyle}>How reviews work</div>
               <p style={{ margin: "10px 0 0", fontSize: 13, color: "var(--ink-500)", lineHeight: 1.55 }}>
-                Only a neighbour whose visit you completed, or the manager of an
+                Only a neighbor whose visit you completed, or the manager of an
                 agreement you finished, can leave a review — one each. Nothing on
                 this page can be edited or removed by you, which is what makes the
                 rating worth showing to customers.

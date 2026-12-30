@@ -84,7 +84,7 @@ describe("provider reviews page states", () => {
     expect(screen.getAllByText("Loading reviews…").length).toBeGreaterThan(0);
 
     expect(await screen.findByText(/No reviews yet — complete your first job/)).toBeInTheDocument();
-    expect(screen.getByText("0 verified reviews from Bundleen neighbours")).toBeInTheDocument();
+    expect(screen.getByText("0 verified reviews from Bundleen neighbors")).toBeInTheDocument();
     // The four invented testimonials and the invented "mentions" tallies are
     // gone, not merely hidden behind a flag.
     expect(screen.queryByText(/Sarah M\./)).not.toBeInTheDocument();
@@ -100,7 +100,7 @@ describe("provider reviews page states", () => {
     // 4.5 over 2 reviews, from the summary — not an average of the one row
     // this page happens to hold.
     expect(screen.getByText("4.5")).toBeInTheDocument();
-    expect(screen.getByText("2 verified reviews from Bundleen neighbours")).toBeInTheDocument();
+    expect(screen.getByText("2 verified reviews from Bundleen neighbors")).toBeInTheDocument();
   });
 
   it("states a failure once, offers a retry, and does not loop", async () => {

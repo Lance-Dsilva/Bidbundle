@@ -317,7 +317,7 @@ function FeedCard({
             {item.locality ? ` · ${item.locality}` : ""}
             {item.approximateDistanceMi != null ? ` · ~${item.approximateDistanceMi} mi away` : ""}
             {" · "}
-            {item.context === "hoa" ? "HOA" : "Neighbourhood"}
+            {item.context === "hoa" ? "HOA" : "Neighborhood"}
           </p>
         </div>
         <span

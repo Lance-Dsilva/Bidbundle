@@ -898,7 +898,7 @@ async function buildBookingNotificationOps(
     },
     completed: {
       title: `How was ${booking.amenity.name}?`,
-      body: "Your reservation is complete. Leave a review to help your neighbours.",
+      body: "Your reservation is complete. Leave a review to help your neighbors.",
     },
   };
 

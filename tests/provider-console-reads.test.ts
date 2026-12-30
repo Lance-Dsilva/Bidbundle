@@ -118,6 +118,13 @@ beforeEach(() => {
   state.queries = [];
 });
 
+describe("provider set-up steps", () => {
+  it("shows what is missing, what is in review, and leaves payouts out while they are switched off", async () => {
+    state.profile = { ...state.profile, id: "p", licenseDocument: null, insuranceDocument: { credentialReviewStatus: "pending" } } as typeof state.profile;
+    expect((await getProviderOverview(PROVIDER, NOW)).setup).toEqual({ license: "to_do", insurance: "in_review", payouts: null });
+  });
+});
+
 describe("provider overview arithmetic", () => {
   it("derives the win rate from decided bids only", async () => {
     state.bidGroups = [

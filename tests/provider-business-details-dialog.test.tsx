@@ -259,16 +259,16 @@ describe("provider business details editor", () => {
     });
 
     // Verified today, so editing the claim is a consequence worth stating.
-    expect(screen.getByText(/licence verified/i)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Licence number"), { target: { value: "LIC-2" } });
-    expect(screen.getByRole("status")).toHaveTextContent(/return your licence to pending review/i);
+    expect(screen.getByText(/license verified/i)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Business license or registration number"), { target: { value: "LIC-2" } });
+    expect(screen.getByRole("status")).toHaveTextContent(/return your license to pending review/i);
 
     // Only the licence is named: the untouched insurance is not implicated.
     expect(screen.getByRole("status")).not.toHaveTextContent(/insurance to pending/i);
 
     // The user edits before submission; a pending request then locks its draft.
     rerenderSaving(true);
-    expect(screen.getByLabelText("Licence number")).toBeDisabled();
+    expect(screen.getByLabelText("Business license or registration number")).toBeDisabled();
 
     const saveButton = screen.getByRole("button", { name: "Saving…" });
     expect(saveButton).toBeDisabled();

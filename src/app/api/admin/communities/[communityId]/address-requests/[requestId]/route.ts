@@ -19,7 +19,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
   if (!parsed.success) return NextResponse.json({ error: "Choose approve or decline." }, { status: 400 });
   const { communityId, requestId } = await context.params;
   try {
-    return NextResponse.json(await decideAddressRequest(gate.user.id, communityId, requestId, parsed.data.decision));
+    return NextResponse.json(await decideAddressRequest(gate.user, communityId, requestId, parsed.data.decision, request.url));
   } catch (error) {
     return adminErrorResponse("address request decision", error);
   }
