@@ -310,7 +310,18 @@ function SidebarContent(props: Readonly<AdminCrmShellProps & { pathname: string;
   );
 }
 
-function pageContext(pathname: string) {
+const PAGE_TITLES = [
+  ["/app/admin/launch", "Workspace", "Launch dashboard"],
+  ["/app/admin/website-inquiries", "Customers", "Website inquiries"],
+  ["/app/admin/service-interest", "Customers", "Service interest"],
+  ["/app/admin/rate-cards", "Customers", "Rate cards"],
+  ["/app/admin/missed-visits", "Customers", "Missed visits"],
+  ["/app/admin/backup-providers", "Customers", "Backup providers"],
+  ["/app/admin/failed-payments", "Customers", "Failed payments"],
+  ["/app/admin/quality", "Service providers", "Service quality reports"],
+] as const;
+
+export function pageContext(pathname: string) {
   if (pathname === "/app/admin/community-interest") return { section: "Customers", title: "Community interest" };
   if (pathname.startsWith("/app/admin/communities")) return { section: "Customers", title: "Community accounts" };
   if (pathname.startsWith("/app/admin/providers")) return { section: "Service providers", title: "Provider network" };
@@ -320,6 +331,8 @@ function pageContext(pathname: string) {
   if (pathname.startsWith("/app/admin/staff")) return { section: "Governance", title: "Bundleen staff" };
   if (pathname.startsWith("/app/admin/access")) return { section: "Governance", title: "Admin access" };
   if (pathname.startsWith("/app/admin/profile")) return { section: "Account", title: "Your profile" };
+  const titled = PAGE_TITLES.find(([path]) => pathname.startsWith(path));
+  if (titled) return { section: titled[1], title: titled[2] };
   return { section: "Workspace", title: "Operations overview" };
 }
 

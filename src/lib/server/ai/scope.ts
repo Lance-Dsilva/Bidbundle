@@ -101,6 +101,61 @@ export async function resolveCommunityAccess(
   }
 }
 
+/**
+ * The community a tool should use when the model did not name one: the page the
+ * person is on, or else their only HOA. The model is never told community ids,
+ * so requiring one here means a resident can never get an answer.
+ *
+ * Returns the choices instead when there is more than one. Access is always
+ * re-checked by `resolveCommunityAccess`.
+ */
+export async function resolveCallerCommunity(
+  scope: AiCallerScope,
+  communityId?: string,
+): Promise<{ access: CommunityAccess } | { choices: Array<{ id: string; name: string }> }> {
+  const named = communityId ?? scope.context?.communityId;
+  if (named || scope.role === "provider") {
+    return { access: await resolveCommunityAccess(scope, named ?? "") };
+  }
+  if (scope.isAdmin) {
+    throw new AiToolError("Ask which community to look up, then pass its communityId.", 400);
+  }
+
+  const community = { select: { id: true, name: true } } as const;
+  const [managed, lived] = await Promise.all([
+    db.communityStaffAssignment.findMany({
+      where: {
+        userId: scope.userId,
+        role: { in: ["hoa_manager", "hoa_team"] },
+        status: "active",
+        community: { type: "hoa", status: "active" },
+      },
+      select: { community },
+    }),
+    db.communityMembership.findMany({
+      where: { userId: scope.userId, status: "active", community: { type: "hoa", status: "active" } },
+      select: { community },
+    }),
+  ]);
+  const choices = [
+    ...new Map([...managed, ...lived].map((row) => [row.community.id, row.community])).values(),
+  ].map(({ id, name }) => ({ id, name }));
+
+  if (choices.length === 0) {
+    throw new AiToolError(
+      "This account is not in an HOA community yet, so there is nothing to look up. An HOA manager can invite them by email.",
+      404,
+    );
+  }
+  if (choices.length > 1) return { choices };
+  return { access: await resolveCommunityAccess(scope, choices[0].id) };
+}
+
+/** What a tool returns when the caller has to say which community they mean. */
+export function chooseCommunity(choices: Array<{ id: string; name: string }>) {
+  return { data: { chooseCommunity: choices }, sources: [] };
+}
+
 /** Where a human can view this community in-app, given their role and access level. */
 export function communityHref(
   role: AiCallerScope["role"],

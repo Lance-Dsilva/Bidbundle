@@ -132,7 +132,7 @@ export default function HomeownerDashboard() {
           {new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" })}
         </span>
         <h1 style={{ fontSize: 30, lineHeight: 1.1, margin: "6px 0 0", letterSpacing: "-.03em", color: "var(--ink-900)" }}>
-          Good morning, {firstName}
+          Welcome back, {firstName}
         </h1>
         <p style={{ color: "var(--muted)", lineHeight: 1.55, margin: "8px 0 0" }}>
           {liveRequest
@@ -158,7 +158,7 @@ export default function HomeownerDashboard() {
         <article className="bb-card dash-stat-card mint">
           <div className="dash-stat-topline">
             <span className="dash-icon-tile"><Icon name="tag" size={20} /></span>
-            <span className="dash-trend up">↑ new activity</span>
+            <span className="dash-trend">open now</span>
           </div>
           <p className="dash-stat-label">Active Bids</p>
           <strong className="dash-stat-number">{dashboard?.active_bids ?? 0}</strong>

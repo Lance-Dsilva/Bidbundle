@@ -3,14 +3,14 @@ import "server-only";
 import { z } from "zod";
 
 import { db } from "@/lib/server/db";
-import { communityHref, rejectProvider, resolveCommunityAccess } from "@/lib/server/ai/scope";
+import { chooseCommunity, communityHref, rejectProvider, resolveCallerCommunity } from "@/lib/server/ai/scope";
 import type { ToolDefinition } from "@/lib/server/ai/tools/types";
 
 import { requestFilter } from "@/lib/ai-navigation";
 
 const inputSchema = z
   .object({
-    communityId: z.string().trim().min(1).max(64),
+    communityId: z.string().trim().min(1).max(64).optional(),
     status: requestFilter.optional(),
     limit: z.number().int().min(1).max(20).default(10),
   })
@@ -20,21 +20,22 @@ type Input = z.infer<typeof inputSchema>;
 export const getServiceRequests: ToolDefinition<Input> = {
   name: "get_service_requests",
   description:
-    "Lists HOA service requests for one community the caller has access to, most recent first. Optionally filter by status. Returns at most `limit` (default 10, max 20) rows.",
+    "Lists HOA service requests for one community the caller has access to (their own unless `communityId` is given), most recent first. Optionally filter by status. Returns at most `limit` (default 10, max 20) rows.",
   parameters: {
     type: "object",
     properties: {
-      communityId: { type: "string", description: "The Bundleen community id." },
+      communityId: { type: "string", description: "Omit to use the caller's own community. Only pass an id a tool returned." },
       status: { type: "string", enum: requestFilter.options, description: "Optional status filter." },
       limit: { type: "integer", minimum: 1, maximum: 20, description: "Max rows to return." },
     },
-    required: ["communityId"],
     additionalProperties: false,
   },
   inputSchema,
   async run(scope, input) {
     rejectProvider(scope, "get_service_requests");
-    const access = await resolveCommunityAccess(scope, input.communityId);
+    const community = await resolveCallerCommunity(scope, input.communityId);
+    if ("choices" in community) return chooseCommunity(community.choices);
+    const { access } = community;
 
     const rows = await db.hoaServiceRequest.findMany({
       where: {

@@ -64,10 +64,10 @@ vi.mock("@/lib/server/db", () => ({
         );
         return match ? { id: "membership-1", unitId: match.unitId } : null;
       },
-      findMany: async ({ where }: { where: { userId: string; communityId: string; status: string } }) =>
+      findMany: async ({ where }: { where: { userId: string; communityId?: string; status: string } }) =>
         state.memberships
-          .filter((m) => m.userId === where.userId && m.communityId === where.communityId && m.status === "active")
-          .map((m) => ({ unitId: m.unitId })),
+          .filter((m) => m.userId === where.userId && (!where.communityId || m.communityId === where.communityId) && m.status === "active")
+          .map((m) => ({ unitId: m.unitId, community: state.communities[m.communityId] })),
       count: async ({ where }: { where: { communityId: string; status: string } }) =>
         state.memberships.filter((m) => m.communityId === where.communityId && m.status === where.status).length,
     },
@@ -98,6 +98,7 @@ vi.mock("@/lib/server/db", () => ({
         return Array.from(counts, ([status, count]) => ({ status, _count: { _all: count } }));
       },
     },
+    serviceVisit: { findMany: async () => [] },
     serviceBid: {
       findUnique: async ({
         where,
@@ -145,7 +146,7 @@ describe("runTool input validation", () => {
     await expect(runTool("get_hoa_overview", admin, "{not json")).rejects.toThrow(AiToolError);
   });
 
-  it("rejects a call missing a required field", async () => {
+  it("makes an admin say which community", async () => {
     await expect(runTool("get_hoa_overview", admin, "{}")).rejects.toThrow(AiToolError);
   });
 
@@ -207,6 +208,43 @@ describe("get_hoa_overview", () => {
     await expect(
       runTool("get_hoa_overview", provider, JSON.stringify({ communityId: "community-1" })),
     ).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe("a caller who does not name a community", () => {
+  const tools = ["get_hoa_overview", "get_service_requests", "get_service_schedule"];
+
+  it.each(tools)("%s uses the resident's only community", async (tool) => {
+    const result = await runTool(tool, homeowner, "{}");
+    expect(result.data).toMatchObject({ communityId: "community-1" });
+  });
+
+  it.each(tools)("%s says so plainly when the resident has no community", async (tool) => {
+    state.memberships = [];
+    await expect(runTool(tool, homeowner, "{}")).rejects.toMatchObject({
+      status: 404,
+      message: expect.stringContaining("not in an HOA community yet"),
+    });
+  });
+
+  it.each(tools)("%s offers the choices when there are two", async (tool) => {
+    state.communities["community-2"] = { id: "community-2", name: "Other HOA" };
+    state.memberships.push({ userId: "res-1", communityId: "community-2", status: "active", unitId: null });
+    const result = await runTool(tool, homeowner, "{}");
+    expect(result.data).toEqual({
+      chooseCommunity: [{ id: "community-1", name: "Maple Ridge HOA" }, { id: "community-2", name: "Other HOA" }],
+    });
+  });
+
+  it("uses the community on the page, and still checks access to it", async () => {
+    state.communities["community-2"] = { id: "community-2", name: "Other HOA" };
+    await expect(
+      runTool("get_hoa_overview", { ...homeowner, context: { communityId: "community-2" } }, "{}"),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("still refuses a provider", async () => {
+    await expect(runTool("get_hoa_overview", provider, "{}")).rejects.toMatchObject({ status: 403 });
   });
 });
 

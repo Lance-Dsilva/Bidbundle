@@ -71,7 +71,7 @@ export function AvatarField({
             height: size,
             borderRadius: "50%",
             overflow: "hidden",
-            background: "linear-gradient(135deg, var(--orange-500), var(--orange-600))",
+            background: "linear-gradient(135deg, var(--teal-600), var(--navy-700))",
             display: "grid",
             placeItems: "center",
             color: "white",

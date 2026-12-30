@@ -11,6 +11,9 @@ import type {
 import { AdminAccessNotes } from "@/components/admin/AdminAccessNotes";
 import { AmenitiesOnboardingStep } from "@/components/admin/AmenitiesOnboardingStep";
 
+/** The pilot is in California (#121); an HOA elsewhere sets its own. */
+const PILOT_TIME_ZONE = "America/Los_Angeles";
+
 /**
  * Bundleen admin HOA onboarding: legal profile, onboarding pipeline stage,
  * unit inventory with small-batch creation, and idempotent CSV import with a
@@ -185,7 +188,7 @@ export function HoaOnboardingPanel({ communityId }: { communityId: string }) {
         postalCode: text("postalCode"),
         country: text("country") || "US",
         confirmedFormattedAddress: confirmed,
-        timezone: text("timezone") || "America/Chicago",
+        timezone: text("timezone") || PILOT_TIME_ZONE,
         totalHomes: Number(text("totalHomes") || "1"),
         referenceCode: optional("referenceCode"),
         serviceNotes: optional("serviceNotes"),
@@ -448,7 +451,7 @@ export function HoaOnboardingPanel({ communityId }: { communityId: string }) {
           <AdminField name="region" label="State/region" defaultValue={profile?.region} required />
           <AdminField name="postalCode" label="Postal code" defaultValue={profile?.postalCode} required />
           <AdminField name="country" label="Country (2 letters)" defaultValue={profile?.country ?? "US"} required />
-          <AdminField name="timezone" label="Timezone (IANA)" defaultValue={profile?.timezone ?? "America/Chicago"} required />
+          <AdminField name="timezone" label="Timezone (IANA)" defaultValue={profile?.timezone ?? PILOT_TIME_ZONE} required />
           <AdminField name="totalHomes" label="Total homes" type="number" defaultValue={profile?.totalHomes?.toString() ?? ""} required />
           <AdminField name="referenceCode" label="HOA reference code" defaultValue={profile?.referenceCode ?? ""} />
           <AdminField name="serviceNotes" label="Service notes" defaultValue={profile?.serviceNotes ?? ""} />

@@ -8,6 +8,7 @@ import { useProviderMarketplace } from "@/hooks/useProviderMarketplace";
 import { useProviderOverview } from "@/hooks/useProviderOverview";
 import { initialsFromName } from "@/lib/display-name";
 import { serviceCategoryLabel } from "@/lib/service-categories";
+import { serviceDayLabel } from "@/lib/service-day";
 
 const cardStyle: CSSProperties = {
   background: "var(--bg-card)",
@@ -389,7 +390,7 @@ export default function ProviderDashboardPage() {
       <div className="flex flex-col gap-4 px-4 pb-4 pt-6 md:flex-row md:items-end md:justify-between md:px-9 md:pb-5 md:pt-7">
         <div>
           <h1 style={{ fontFamily: "var(--font-display)", fontWeight: 500, fontSize: "clamp(24px, 6vw, 30px)", letterSpacing: "-0.02em", margin: "0 0 4px", color: "var(--ink-900)" }}>
-            Good morning{overview.companyName ? `, ${overview.companyName}` : ""}
+            Welcome back{overview.companyName ? `, ${overview.companyName}` : ""}
           </h1>
           <p style={{ margin: 0, color: "var(--ink-500)", fontSize: 14 }}>
             {liveJobs.length} nearby group job{liveJobs.length !== 1 ? "s" : ""} in your feed · {unreadMessages} unread message{unreadMessages !== 1 ? "s" : ""}
@@ -576,9 +577,9 @@ export default function ProviderDashboardPage() {
                     }}
                   >
                     <div>
-                      <div style={{ ...numeralStyle, fontSize: 16, color: "var(--ink-900)" }}>{formatClock(row.scheduledDate)}</div>
+                      <div style={{ ...numeralStyle, fontSize: 16, color: "var(--ink-900)" }}>{serviceDayLabel(row.scheduledDate, { month: "short", day: "numeric" })}</div>
                       <div style={{ fontSize: 11, color: "var(--ink-500)" }}>
-                        {row.estimatedMinutes ? `${Math.round((row.estimatedMinutes / 60) * 10) / 10}h` : row.windowStart ?? "—"}
+                        {[row.windowStart, row.estimatedMinutes ? `${Math.round((row.estimatedMinutes / 60) * 10) / 10}h` : null].filter(Boolean).join(" · ") || "No time set"}
                       </div>
                     </div>
                     <div style={{ width: 4, height: 36, borderRadius: 2, background: row.status === "completed" ? "var(--sage-500)" : row.status === "scheduled" ? "var(--terracotta-500)" : "var(--gold-500)" }} />

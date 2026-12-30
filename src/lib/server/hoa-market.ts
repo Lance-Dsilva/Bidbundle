@@ -41,6 +41,7 @@ import type {
 } from "@/lib/hoa-types";
 import { distanceMiles, roundDistanceMiles } from "@/lib/geo";
 import { buildAuditEntry } from "@/lib/server/audit";
+import { homeSince, isResidentVisit, residentVisitWhere } from "@/lib/server/resident-visits";
 import { db } from "@/lib/server/db";
 import { circleCoversLocation } from "@/lib/server/provider-coverage";
 import { movableDay, skippableVisit, visitPlans } from "@/lib/server/visit-dates";
@@ -2987,8 +2988,11 @@ export async function createVisitReview(
       status: true,
       unitId: true,
       homeownerUserId: true,
+      billingPayerUserId: true,
+      completedAt: true,
       occurrence: {
         select: {
+          serviceDate: true,
           agreement: {
             select: {
               providerUserId: true,
@@ -3007,7 +3011,10 @@ export async function createVisitReview(
       userId,
       visit.occurrence.agreement.communityId,
     );
-    if (membership.unitId !== visit.unitId) {
+    const since = visit.unitId && membership.unitId === visit.unitId
+      ? await homeSince(userId, visit.occurrence.agreement.communityId, visit.unitId)
+      : null;
+    if (!since || !isResidentVisit(userId, since, visit)) {
       throw new HoaWorkflowError("You can only review visits to your own home.", 403);
     }
   } else {
@@ -3319,13 +3326,14 @@ export async function getResidentHoaHub(userId: string): Promise<ResidentHoaHub>
     // Recurring stops are materialized together, so createdAt cannot tell us
     // which visit just completed or which one is next. Keep the rating/photo
     // handoff visible while bounding each independent slice of the history.
+    // An earlier occupant's visits to this home are not this resident's (#144).
+    const since = membership.unitId ? await homeSince(userId, community.id, membership.unitId) : null;
     const visitScope = {
       unitId: membership.unitId,
-      // Visits billed to an earlier occupant of this home are not this resident's (#144).
-      OR: [{ billingPayerUserId: null }, { billingPayerUserId: userId }],
       occurrence: { agreement: { communityId: community.id } },
+      ...(since ? residentVisitWhere(userId, since) : {}),
     };
-    const visitSlices = membership.unitId ? await Promise.all([
+    const visitSlices = since ? await Promise.all([
       db.serviceVisit.findMany({
         where: { ...visitScope, status: "completed" },
         orderBy: [{ completedAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],

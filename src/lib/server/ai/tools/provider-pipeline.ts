@@ -41,11 +41,12 @@ export const getProviderPipeline: ToolDefinition<Input> = {
       }),
     ]);
 
-    const now = new Date().toISOString();
+    const today = `${new Date().toISOString().slice(0, 10)}T00:00:00.000Z`;
     const visits = Object.values(workspace.occurrencesByAgreement)
-      .flatMap((occurrences) => occurrences.flatMap((occurrence) => occurrence.visits))
-      .filter((visit) => visit.scheduledDate && visit.scheduledDate >= now)
-      .sort((a, b) => a.scheduledDate!.localeCompare(b.scheduledDate!))
+      .flatMap((occurrences) => occurrences.flatMap((occurrence) =>
+        occurrence.visits.map((visit) => ({ ...visit, serviceDate: occurrence.serviceDate }))))
+      .filter((visit) => visit.serviceDate >= today && ["unscheduled", "scheduled", "en_route", "in_progress"].includes(visit.status))
+      .sort((a, b) => a.serviceDate.localeCompare(b.serviceDate))
       .slice(0, 10);
 
     return {
@@ -68,6 +69,7 @@ export const getProviderPipeline: ToolDefinition<Input> = {
         upcomingVisits: visits.map((visit) => ({
           id: visit.id,
           stopLabel: visit.stopLabel,
+          serviceDate: visit.serviceDate,
           scheduledDate: visit.scheduledDate,
           windowStart: visit.windowStart,
           windowEnd: visit.windowEnd,

@@ -11,6 +11,7 @@ import { parsePoolReadings, POOL_READING_HELP } from "@/lib/pool-readings";
 import { apiFetch } from "@/lib/api";
 import type { AgreementSummary, OccurrenceSummary, VisitSummary } from "@/lib/hoa-types";
 import { useProviderMarketplace } from "@/hooks/useProviderMarketplace";
+import { serviceDayLabel } from "@/lib/service-day";
 
 /**
  * Provider schedule: the day plans for agreements this account actually won.
@@ -205,7 +206,7 @@ export default function ProviderSchedulePage() {
             });
           }}
           description={<>
-            <p>“{confirmation.title}” — {confirmation.stopLabel}, service day {new Date(confirmation.serviceDate).toLocaleDateString()}.</p>
+            <p>“{confirmation.title}” — {confirmation.stopLabel}, service day {serviceDayLabel(confirmation.serviceDate)}.</p>
             <p>{confirmation.status === "completed"
               ? "This marks this visit complete. The resident can view its private photos and may receive a completion notice, followed by a review reminder about two hours later, according to their preferences."
               : `This marks this visit ${confirmation.status}. The resident may be notified according to their preferences. It does not automatically schedule another visit.`}</p>
@@ -273,7 +274,7 @@ function OccurrenceBlock({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm font-semibold" style={{ color: "var(--ink-900)" }}>
           Service day {occurrence.sequence} ·{" "}
-          {new Date(occurrence.serviceDate).toLocaleDateString()}
+          {serviceDayLabel(occurrence.serviceDate)}
         </p>
         <Button
           disabled={busy || open.length === 0}

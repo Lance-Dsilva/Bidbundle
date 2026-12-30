@@ -24,6 +24,7 @@ import { POOL_TIER_LABELS, isPoolTier, type PoolTier } from "@/lib/pool-bid-temp
 import type { HoaRequestSummary } from "@/lib/hoa-types";
 import { groupResidentServices, homesSignedUpLabel } from "@/lib/resident-services";
 import { ComingSoonServices } from "@/components/homeowner/ComingSoonServices";
+import { serviceDayLabel } from "@/lib/service-day";
 
 async function post(path: string, body: unknown) {
   const response = await fetch(path, {
@@ -347,7 +348,7 @@ function BidList({ bids, winner }: { bids: BidSummary[]; winner: BidSummary | un
               <div className="mt-1"><VerifiedProviderBadge verified={bid.providerVerified} /></div>
               <p className="mt-1 text-[var(--muted)]">{bid.providerRating == null ? "No published ratings yet" : `${bid.providerRating.toFixed(1)}/5 · ${bid.providerReviewCount ?? 0} published reviews`}</p>
               <BidPrice bid={bid} />
-              {bid.proposedStartDate ? <p className="mt-1 text-[var(--muted)]">Starts {dateLabel(bid.proposedStartDate)}</p> : null}
+              {bid.proposedStartDate ? <p className="mt-1 text-[var(--muted)]">Starts {serviceDayLabel(bid.proposedStartDate)}</p> : null}
             </div>
             {bid.status === "accepted" ? (
               <span className="rounded-full bg-green-100 px-2 py-0.5 text-[10px] font-bold uppercase text-green-700">
@@ -389,7 +390,7 @@ export function ResidentVisitCard({
   return (
     <article id={`visit-${visit.id}`} className="scroll-mt-6 rounded-xl border p-4" style={{ borderColor: "var(--line)" }}>
       <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-semibold text-[var(--ink-900)]">{day ? dateLabel(day) : "Not scheduled yet"}</p>
+        <p className="text-sm font-semibold text-[var(--ink-900)]">{day ? serviceDayLabel(day) : "Not scheduled yet"}</p>
         <span className="rounded-full bg-[var(--teal-50)] px-2 py-1 text-[10px] font-bold uppercase text-[var(--teal-800)]">
           {visit.status.replace("_", " ")}
         </span>
