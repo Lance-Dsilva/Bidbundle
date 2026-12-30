@@ -150,10 +150,10 @@ export async function getPublicCommunity(communityToken: string): Promise<Public
   ]);
   return {
     name: share.community.name,
-    requests: rows.map((row) => {
-      const summary = serialize(row, `/c/${communityToken}/r/${row.publicShare!.token}`, legacyReview.has(row.id));
+    requests: await Promise.all(rows.map(async (row) => {
+      const summary = await withStandardPrice(serialize(row, `/c/${communityToken}/r/${row.publicShare!.token}`, legacyReview.has(row.id)), row.id);
       return { ...summary, progress: serviceProgress({ joinedHomes: summary.joinedHomes, minimumHomes: summary.minimumHomes, tiers: summary.priceLadder?.tiers ?? null, streets: countByStreet(streets.get(row.id) ?? []), pricing: row.poolTemplate ? undefined : { totalOccurrences: row.totalOccurrences, fees: chargeFeeConfig() } }) };
-    }),
+    })),
     comingSoon,
   };
 }
@@ -183,13 +183,17 @@ async function standardPrice(requestId: string, homesJoined: number): Promise<Pr
   return request && name ? pricedService(request, homesJoined, name, readFeeConfig()) : null;
 }
 
+/** Adds the price only while residents can join. */
+async function withStandardPrice(summary: PublicRequestSummary, requestId: string): Promise<PublicRequestSummary> {
+  return summary.enrollmentAvailability === "join_in_account" ? { ...summary, standardPrice: await standardPrice(requestId, summary.joinedHomes) } : summary;
+}
+
 export async function getPublicRequest(communityToken: string, requestToken: string): Promise<PublicRequestSummary | null> {
   if (!publicSharingEnabled() || !validShareToken(communityToken) || !validShareToken(requestToken)) return null;
   const share = await db.requestPublicShare.findFirst({ where: { token: requestToken, enabled: true, request: { kind: "optional_group", status: { in: [...PUBLIC_REQUEST_STATUSES] }, community: { status: "active", type: "hoa", publicShare: { token: communityToken } } } }, select: { request: { select: publicSelect } } });
   if (!share) return null;
   const legacyReview = await legacyBillingReviewRequests([share.request]);
-  const summary = withResidentPrices(serialize(share.request, `/c/${communityToken}/r/${requestToken}`, legacyReview.has(share.request.id)), share.request);
-  return summary.enrollmentAvailability === "join_in_account" ? { ...summary, standardPrice: await standardPrice(share.request.id, summary.joinedHomes) } : summary;
+  return withStandardPrice(withResidentPrices(serialize(share.request, `/c/${communityToken}/r/${requestToken}`, legacyReview.has(share.request.id)), share.request), share.request.id);
 }
 
 export async function getManagedRequestShare(userId: string, requestId: string) {
