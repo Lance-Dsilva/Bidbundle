@@ -19,6 +19,8 @@ export type AdminVendorLead = {
 };
 export type VendorRequestSummary = {
   id: string; category: string; areaLabel: string; homeCount: number; biddingClosesAt: string;
+  /** A standard service (#122): priced with a rate card, and residents join after the award. */
+  serviceTemplate?: import("@/lib/service-templates/display").ServiceTemplateDisplay | null;
   poolTemplate: PoolTemplate | null; tierCounts: PoolTierCounts; requiresAfterPhoto: boolean;
 };
 export type VendorSourcingView = {

@@ -9,6 +9,8 @@ import { VendorSourcingPanel } from "@/components/admin/VendorSourcingPanel";
 import { VendorLeadDirectory } from "@/components/admin/VendorLeadDirectory";
 import { VendorBidProposal } from "@/components/vendors/VendorBidProposal";
 import { VendorUnsubscribe } from "@/components/vendors/VendorUnsubscribe";
+import { getServiceTemplate } from "@/lib/service-templates/catalog";
+import { templateDisplay } from "@/lib/service-templates/display";
 import type { PublicVendorBidSummary, VendorSourcingView } from "@/lib/vendor-sourcing-types";
 
 const fetchMock = vi.fn();
@@ -28,6 +30,22 @@ beforeEach(() => { fetchMock.mockReset(); vi.stubGlobal("fetch", fetchMock); ses
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe("vendor public proposal account boundary", () => {
+  it("prices a standard service with the rate card form from the invitation (#119)", async () => {
+    session.isSignedIn = true;
+    fetchMock.mockImplementation(async (url: string) => Response.json(url.endsWith("/proposal") ? { bid: {} } : { verificationPending: true }));
+    render(<VendorBidProposal token="signed-token-at-least-twenty-characters" summary={{ ...summary, request: { ...summary.request, homeCount: 0, serviceTemplate: templateDisplay(getServiceTemplate("pool_care")!) } }} />);
+    expect(screen.getByText(/Residents join after the HOA chooses a provider/)).toBeInTheDocument();
+    expect(screen.queryByText(/0 participating homes/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue with verified email" }));
+    const form = (await screen.findByRole("button", { name: "Submit rate card" })).closest("form")!;
+    expect(screen.queryByText(/Whole-job total/)).not.toBeInTheDocument();
+    const prices: Record<string, string> = { "tier-3_5": "170", "tier-6_9": "155", "tier-10_19": "135", "tier-20_plus": "115", validUntil: "2099-01-01T12:00" };
+    for (const input of form.querySelectorAll("input")) if (input.type !== "date") fireEvent.change(input, { target: { value: prices[input.name] ?? "15" } });
+    fireEvent.submit(form);
+    expect(await screen.findByText("Your proposal has been received")).toBeInTheDocument();
+    const [, sent] = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/proposal"))!;
+    expect(JSON.parse(sent.body)).toMatchObject({ pricingBasis: "rate_card", rateCard: { serviceKey: "pool_care", tierCents: { "3_5": 17_000, "20_plus": 11_500 } } });
+  });
   it("discards an in-flight claim when the signed-in account changes", async () => {
     session.isSignedIn = true;
     let complete!: (response: Response) => void;
