@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import HomePage, { metadata as hoaMetadata } from "@/app/page";
+import { HoaHomePage as HomePage } from "@/components/marketing/HoaHomePage";
+import { metadata as hoaMetadata } from "@/app/page";
 import ResidentsPage, { metadata as residentMetadata } from "@/app/residents/page";
 import ProvidersPage, { metadata as providerMetadata } from "@/app/providers/page";
 import { installMatchMediaStub } from "./stubs/match-media";
@@ -290,11 +291,11 @@ describe("navigation and mobile menu", () => {
   it("resets and rebinds one set of controls when the shared page changes audience", () => {
     // Calling these pure server page functions keeps AudienceLanding mounted
     // while changing its audience props, matching the component-reuse risk.
-    const view = render(HomePage());
+    const view = render(HomePage({}));
     const original = mobileMenu();
     fireEvent.click(original.button);
     expect(original.menu).not.toHaveAttribute("hidden");
-    for (const page of [ResidentsPage, ProvidersPage, HomePage]) {
+    for (const page of [ResidentsPage, ProvidersPage, () => HomePage({})]) {
       view.rerender(page());
       const current = mobileMenu();
       expect(current.button).toBe(original.button);

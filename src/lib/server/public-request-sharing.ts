@@ -13,7 +13,7 @@ import { HoaWorkflowError } from "@/lib/server/hoa";
 import { normalizeServiceCategory, CATEGORY_LABELS } from "@/lib/service-categories";
 import type { PublicEnrollmentAvailability } from "@/lib/public-enrollment";
 import { countByStreet, serviceProgress, type ServiceProgress } from "@/lib/community-progress";
-import { COMING_SOON_SERVICES } from "@/lib/service-interest";
+import { comingSoonServices } from "@/lib/server/service-status";
 import { serviceTemplateRequestsEnabled } from "@/lib/server/service-template-requests";
 import type { PricedService } from "@/lib/instant-prices";
 import { readFeeConfig } from "@/lib/server/fee-config";
@@ -129,13 +129,14 @@ async function streetCounts(requestIds: readonly string[]) {
 }
 
 async function comingSoonInterest(communityId: string): Promise<PublicComingSoonService[]> {
+  const services = await comingSoonServices();
   const counts = await db.serviceInterest.groupBy({
     by: ["serviceKey"],
-    where: { communityId, serviceKey: { in: COMING_SOON_SERVICES.map((service) => service.key) } },
+    where: { communityId, serviceKey: { in: services.map((service) => service.key) } },
     _count: { _all: true },
   });
   const byKey = new Map(counts.map((row) => [row.serviceKey, row._count._all]));
-  return COMING_SOON_SERVICES.map((service) => ({ key: service.key, name: service.name, interested: byKey.get(service.key) ?? 0 }));
+  return services.map((service) => ({ key: service.key, name: service.name, interested: byKey.get(service.key) ?? 0 }));
 }
 
 export async function getPublicCommunity(communityToken: string): Promise<PublicCommunity | null> {

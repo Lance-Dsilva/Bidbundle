@@ -6,11 +6,11 @@ import { addressMatchKey } from "@/lib/address-match";
 import { db } from "@/lib/server/db";
 import { effectiveHomeAddressSelect, matchesHomeAddress, zip5 } from "@/lib/server/effective-home-address";
 import { absoluteAppUrl, buildPreferenceAwareNotificationOps, scheduleOutboxDrain } from "@/lib/server/notifications";
+import { currentServices } from "@/lib/server/service-status";
 import { serviceTemplateRequestsEnabled } from "@/lib/server/service-template-requests";
 import { SERVICE_ENROLLMENT_STATUSES } from "@/lib/service-templates/display";
 import type { HoaRequestStatus } from "@/generated/prisma/client";
 import {
-  catalogService,
   type ServiceInterestSummaryRow,
   type VisitorServiceInterestInput,
 } from "@/lib/service-interest";
@@ -158,13 +158,14 @@ export async function listServiceInterestSummary(): Promise<ServiceInterestSumma
   const names = new Map(communities.map((community) => [community.id, community.name]));
   const waitingCounts = new Map(waiting.map((row) => [`${row.serviceKey}|${row.communityId}`, row._count._all]));
 
+  const services = await currentServices();
   return totals
     .map((row) => {
-      const service = catalogService(row.serviceKey);
+      const service = services.find((candidate) => candidate.key === row.serviceKey);
       return {
         serviceKey: row.serviceKey,
         serviceName: service?.name ?? row.serviceKey,
-        comingSoon: service?.comingSoon ?? false,
+        comingSoon: service?.status === "coming_soon",
         communityId: row.communityId,
         communityName: row.communityId ? names.get(row.communityId) ?? null : null,
         launchRequests: launchRequests.filter(request => request.communityId === row.communityId && availableLaunch(request, row.serviceKey)).map(({id, title}) => ({id, title})),
@@ -187,10 +188,10 @@ const LAUNCH_NOTICE_BATCH = 500;
  * nothing twice.
  */
 export async function sendServiceLaunchNotices(serviceKey: string, communityId: string, requestId: string): Promise<{ notified: number; remaining: number }> {
-  const service = catalogService(serviceKey);
+  const service = (await currentServices()).find((candidate) => candidate.key === serviceKey);
   if (!service) throw new ServiceInterestError("That service does not exist.", 404);
-  if (service.comingSoon) {
-    throw new ServiceInterestError("This service has not launched yet. Mark it live in the service catalog first.", 409);
+  if (service.status === "coming_soon") {
+    throw new ServiceInterestError("This service has not launched yet. Change its homepage status first.", 409);
   }
 
   const community = await db.community.findFirst({ where: { id: communityId, status: "active", type: "hoa" }, select: { id: true, name: true } });

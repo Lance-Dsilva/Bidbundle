@@ -102,6 +102,7 @@ enum AdminAuditAction {
   hoa_unit_updated
   hoa_unit_removed
   hoa_unit_access_notes_viewed
+  service_status_changed
   hoa_units_imported
   hoa_participants_locked
   hoa_bid_awarded
@@ -144,6 +145,7 @@ enum AdminAuditAction {
 }
 
 enum AdminAuditTargetType {
+  catalog_service
   vendor_lead
   vendor_invitation
   community
@@ -346,6 +348,7 @@ enum PayoutStatus {
 }
 
 model User {
+  serviceCatalogStatuses ServiceCatalogStatus[]
   announcementApprovals CommunityAnnouncementApproval[] @relation("announcementApprover")
   productAnalyticsConsent ProductAnalyticsConsent?
   /// Stripe sandbox customer, scoped to the original payer.
@@ -3830,4 +3833,14 @@ model CommunityAddressRequest {
 
   @@unique([communityId, addressKey])
   @@index([communityId, status, createdAt])
+}
+
+/// Homepage launch status of a service, chosen by an administrator (#135).
+/// Without a row the service keeps its status from service-catalog.json.
+model ServiceCatalogStatus {
+  serviceKey      String   @id
+  status          String
+  updatedByUserId String
+  updatedBy       User     @relation(fields: [updatedByUserId], references: [id], onDelete: Restrict)
+  updatedAt       DateTime @default(now())
 }

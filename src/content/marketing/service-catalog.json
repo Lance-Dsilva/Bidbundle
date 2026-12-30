@@ -22,6 +22,8 @@
     {
       "key": "pest_control",
       "name": "Pest & mosquito control",
+      "cadence": "Each home chooses how often",
+      "summary": "Ants, spiders and other common pests, with mosquito treatment if you add it.",
       "status": "coming_soon"
     },
     {

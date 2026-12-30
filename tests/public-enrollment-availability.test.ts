@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ request: vi.fn(), community: vi.fn(), counts: vi.fn(), streets: vi.fn(), enrollments: vi.fn(), interest: vi.fn(), priced: vi.fn() }));
-vi.mock("@/lib/server/db", () => ({ db: { hoaServiceRequest: { findUnique: m.priced }, requestPublicShare: { findFirst: m.request }, communityPublicShare: { findFirst: m.community }, hoaRequestParticipation: { groupBy: m.counts, findMany: m.streets }, serviceTemplateEnrollment: { findMany: m.enrollments }, serviceInterest: { groupBy: m.interest } } }));
+vi.mock("@/lib/server/db", () => ({ db: { serviceCatalogStatus: { findMany: async () => [] }, hoaServiceRequest: { findUnique: m.priced }, requestPublicShare: { findFirst: m.request }, communityPublicShare: { findFirst: m.community }, hoaRequestParticipation: { groupBy: m.counts, findMany: m.streets }, serviceTemplateEnrollment: { findMany: m.enrollments }, serviceInterest: { groupBy: m.interest } } }));
 import { getPublicRequest, getPublicCommunity } from "@/lib/server/public-request-sharing";
 import { templateHash } from "@/lib/server/service-template-requests";
 import { getServiceTemplate } from "@/lib/service-templates/catalog";

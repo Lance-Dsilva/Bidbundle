@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@/lib/server/db", () => ({
   db: {
+    serviceCatalogStatus: { findMany: async () => [] },
     hoaServiceRequest: { findMany: async () => state.requestOptions, findFirst: async () => state.request },
     communityMembership: { findFirst: async () => state.membership },
     communityUnit: { findMany: async () => state.units.map(unit => ({postalCode:"92618",community:{type:"hoa",hoaProfile:null},...unit})) },
@@ -66,9 +67,9 @@ beforeEach(() => {
 });
 
 describe("validation", () => {
-  it("takes interest only in coming-soon catalog services", () => {
+  it("accepts only services in the catalog; the routes check the current status", () => {
     expect(residentServiceInterestSchema.safeParse({ serviceKey: "solar_cleaning" }).success).toBe(true);
-    expect(residentServiceInterestSchema.safeParse({ serviceKey: "pool_care" }).success).toBe(false);
+    expect(residentServiceInterestSchema.safeParse({ serviceKey: "pool_care" }).success).toBe(true);
     expect(residentServiceInterestSchema.safeParse({ serviceKey: "nope" }).success).toBe(false);
     expect(residentServiceInterestSchema.safeParse({ serviceKey: "solar_cleaning", userId: "someone" }).success).toBe(false);
   });

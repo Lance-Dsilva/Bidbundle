@@ -1,11 +1,11 @@
 import "server-only";
 
-import catalog from "@/content/marketing/service-catalog.json";
 import type { HoaRequestStatus } from "@/generated/prisma/client";
 import { addressMatchKey, unitFromLabel } from "@/lib/address-match";
 import type { InstantPriceLookup, InstantPriceResult, InstantPriceService, PricedService } from "@/lib/instant-prices";
 import type { FeeConfig } from "@/lib/resident-price";
 import { db } from "@/lib/server/db";
+import { currentServices } from "@/lib/server/service-status";
 import { readFeeConfig } from "@/lib/server/fee-config";
 import { HoaWorkflowError } from "@/lib/server/hoa";
 import { requestTemplate } from "@/lib/server/service-template-requests";
@@ -19,9 +19,6 @@ import { MIN_GROUP_HOMES, NEIGHBOR_TIERS, type RateCard } from "@/lib/service-te
  * Prices come only from rate cards frozen on an active agreement in that
  * community (#122), with Bundleen's fee on top (#137). Nothing is stored.
  */
-
-type CatalogService = { key: string; name: string; status: string };
-const SERVICES = catalog.services as CatalogService[];
 
 /** Most homes share a ZIP code with few others; bounds the scan if not. */
 const MAX_POSTAL_CODE_CANDIDATES = 5_000;
@@ -123,7 +120,7 @@ export async function instantPricesForAddress(input: InstantPriceLookup): Promis
   }) : [];
   const joined = new Map(counts.map((row) => [row.agreementId, row._count._all]));
 
-  const services: InstantPriceService[] = SERVICES.map((service) => {
+  const services: InstantPriceService[] = (await currentServices()).map((service) => {
     // The newest awarded request for the service that prices cleanly.
     for (const request of requests.filter((candidate) => candidate.serviceTemplateKey === service.key)) {
       const priced = pricedService(request, joined.get(request.agreement!.id) ?? 0, service.name, fees);

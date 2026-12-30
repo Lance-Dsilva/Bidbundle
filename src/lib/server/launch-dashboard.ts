@@ -2,7 +2,7 @@ import "server-only";
 
 import { db } from "@/lib/server/db";
 import { serviceCategoryLabel } from "@/lib/service-categories";
-import { catalogService } from "@/lib/service-interest";
+import { catalogServiceName } from "@/lib/service-interest";
 import { getServiceTemplate } from "@/lib/service-templates/catalog";
 import { sortByClosestToStart, summarizeLaunchCommunity, type LaunchApproval, type LaunchCommunity, type LaunchInterest } from "@/lib/launch-dashboard";
 
@@ -57,7 +57,7 @@ export async function getLaunchDashboard(): Promise<{ communities: LaunchCommuni
   for (const row of interestRows) {
     if (!row.communityId) continue;
     const entries = interestByCommunity.get(row.communityId) ?? [];
-    entries.push({ serviceKey: row.serviceKey, serviceName: catalogService(row.serviceKey)?.name ?? row.serviceKey, count: row._count._all });
+    entries.push({ serviceKey: row.serviceKey, serviceName: catalogServiceName(row.serviceKey) ?? row.serviceKey, count: row._count._all });
     interestByCommunity.set(row.communityId, entries);
   }
 

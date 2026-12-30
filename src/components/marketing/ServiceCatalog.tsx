@@ -1,9 +1,9 @@
 import catalog from "@/content/marketing/service-catalog.json";
+import type { CatalogService } from "@/lib/service-interest";
 
 import { ServiceInterestButton } from "./ServiceInterestButton";
 
 type Status = keyof typeof catalog.statuses;
-type Service = { key: string; name: string; status: string; cadence?: string; summary?: string };
 
 /** Fails the build and tests on a status typo instead of rendering an empty label. */
 export function catalogStatus(status: string): Status {
@@ -17,7 +17,7 @@ export function catalogStatus(status: string): Status {
  * their name and status until they have a template (#121), with an "I'm
  * interested" button (#127).
  */
-export function ServiceCatalog() {
+export function ServiceCatalog({ services }: { services: CatalogService[] }) {
   return (
     <section className="catalog shell" id="services" aria-labelledby="catalog-title">
       <div className="section-heading">
@@ -28,7 +28,7 @@ export function ServiceCatalog() {
         <p>We start in California with pool care and a gardener. More services follow as residents ask for them.</p>
       </div>
       <ul className="catalog-list" role="list">
-        {(catalog.services as Service[]).map((service) => {
+        {services.map((service) => {
           const status = catalogStatus(service.status);
           return (
             <li className={`catalog-item status-${status}`} key={service.key}>
