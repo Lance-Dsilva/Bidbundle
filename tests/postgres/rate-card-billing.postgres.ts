@@ -50,7 +50,7 @@ vi.mock("@/lib/server/notifications", async (original) => ({ ...await original<o
 import { moveOutOfHome, setHomeResidency } from "@/lib/server/home-residency";
 import { getResidentHoaHub } from "@/lib/server/hoa-market";
 import { createNeighborInvite, getInviteStatus } from "@/lib/server/neighbor-invites";
-import { getPublicRequest, setRequestSharing } from "@/lib/server/public-request-sharing";
+import { getPublicCommunity, getPublicRequest, setRequestSharing } from "@/lib/server/public-request-sharing";
 import { sweepMinimumHomes } from "@/lib/server/minimum-homes";
 import { setServicePause } from "@/lib/server/service-pause";
 import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus } from "@/lib/server/hoa-market";
@@ -1016,6 +1016,8 @@ it("counts the homes that joined from a resident's invite link (#120)", async ()
     const link = new URL(invite.url);
     const [, , communityToken, , requestToken] = link.pathname.split("/");
     expect((await getPublicRequest(communityToken, requestToken))?.standardPrice).toMatchObject({ fromCents: 18_700, homesJoined: 1, homesToNextTier: 5, nextTierCents: 17_050 });
+    // The community page shows the same price (#129).
+    expect((await getPublicCommunity(communityToken))?.requests[0]?.standardPrice).toMatchObject({ fromCents: 18_700, nextTierCents: 17_050 });
 
     const code = link.searchParams.get("ref")!;
     await join(f, 1, plain, code);

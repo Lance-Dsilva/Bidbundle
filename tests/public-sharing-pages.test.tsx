@@ -61,6 +61,15 @@ it("shows live progress by street, the current tier price and coming-soon intere
   expect(html).toContain("I&#x27;m interested");
 });
 
+it("shows a standard service's own name and current price on the community page (#129)", async () => {
+  m.community.mockResolvedValue({ name: "Maple Ridge HOA", comingSoon: [], requests: [{ ...summary(), service: "Lawn care", priceLadder: null, status: "awarded", joinedHomes: 4, enrollmentAvailability: "join_in_account", progress: noProgress,
+    standardPrice: { status: "priced", serviceKey: "gardener", name: "Gardener", priceUnit: "per_home_per_month", cadenceLabel: "Every 2 weeks", basePriceFor: ["Lawn size: Small"], fromCents: 18_700, tiers: [], homesJoined: 4, homesToNextTier: 2, nextTierCents: 17_000 } }] });
+  const html = renderToStaticMarkup(await CommunityPage({ params }));
+  expect(html).toContain("Gardener"); expect(html).not.toContain("Lawn care");
+  expect(html).toContain("Now from $187 a month per home · 2 more homes lower it to $170");
+  expect(html).toContain("For a standard home (Lawn size: Small). Includes Bundleen’s fee.");
+});
+
 it("sends residents to their account to join a standard service, without a card step", async () => {
   m.request.mockResolvedValue({ ...summary(), priceLadder: null, status: "awarded", joinedHomes: 5, enrollmentAvailability: "join_in_account" });
   const html = renderToStaticMarkup(await RequestPage({ params }));
