@@ -186,7 +186,7 @@ describe("eligibility", () => {
     });
   });
 
-  it("sends an HOA resident to their manager rather than to a form", async () => {
+  it("sends an HOA resident to their community page rather than to a form", async () => {
     state.memberships = [hoaMember()];
     const { getRequestEligibility } = await import("@/lib/server/homeowner-requests");
     const eligibility = await getRequestEligibility(homeowner);
@@ -195,7 +195,7 @@ describe("eligibility", () => {
     if (eligibility.canCreate) return;
     expect(eligibility.reason).toBe("hoa_resident");
     expect(eligibility.actionPath).toBe("/app/homeowner/community");
-    expect(eligibility.message).toMatch(/HOA manager/i);
+    expect(eligibility.message).toMatch(/You choose which ones to join/);
   });
 
   it("treats HOA residency as decisive even alongside a neighbourhood row", async () => {

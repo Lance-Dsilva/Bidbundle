@@ -182,6 +182,9 @@ export type HoaResidentInvitationCreateInput = z.infer<typeof hoaResidentInvitat
 
 /* ── Service requests ────────────────────────────────────────────────────── */
 
+/** Residents choose whether to join every service, so no new request may cover homes that did not. */
+export const RESIDENTS_CHOOSE = "Residents choose whether to join each service. Create an optional service instead.";
+
 export const hoaRequestCreateSchema = z
   .object({
     title: z.string().trim().min(1, "Enter a request title.").max(MAX_HOA_TITLE_LENGTH),

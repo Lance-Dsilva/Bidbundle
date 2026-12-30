@@ -28,7 +28,6 @@ function choosePoolOptional() {
   change("Request title", "Pool care for Willow Creek");
   const category = screen.getByRole("combobox", { name: "Service category" });
   fireEvent.change(category, { target: { value: (within(category).getByRole("option", { name: "Pool care" }) as HTMLOptionElement).value } });
-  change("Request type", "optional_group");
   change(/Scope shown to residents and providers|Notes for residents and providers/, "Weekly pool care for every home that joins.");
 }
 
@@ -100,16 +99,15 @@ describe("manager: standard service requests (#122)", () => {
     expect(screen.getByLabelText(/Use Bundleen’s standard Weekly pool care/)).toBeChecked();
   });
 
-  it("starts on residents choosing to join when Bundleen has a standard service, and leaves other categories alone (#146)", () => {
+  it("starts on the standard service when Bundleen has one, and leaves other categories alone (#146)", () => {
     render(<HoaManagerWorkspace dashboard={dashboard()} serviceTemplates={templates} />);
     const pick = (name: string) => {
       const category = screen.getByRole("combobox", { name: "Service category" });
       fireEvent.change(category, { target: { value: (within(category).getByRole("option", { name }) as HTMLOptionElement).value } });
     };
     pick("Roofing");
-    expect(screen.getByLabelText("Request type")).toHaveValue("compulsory_recurring");
+    expect(screen.queryByLabelText(/Use Bundleen’s standard/)).not.toBeInTheDocument();
     pick("Pool care");
-    expect(screen.getByLabelText("Request type")).toHaveValue("optional_group");
     expect(screen.getByLabelText(/Use Bundleen’s standard Weekly pool care/)).toBeChecked();
   });
 

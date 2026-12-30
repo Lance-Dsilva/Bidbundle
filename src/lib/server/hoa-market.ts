@@ -81,7 +81,7 @@ import {
   contentHash,
   type NotificationIntent,
 } from "@/lib/server/notifications";
-import { MAX_BID_AMOUNT_CENTS } from "@/lib/validation/hoa";
+import { MAX_BID_AMOUNT_CENTS, RESIDENTS_CHOOSE } from "@/lib/validation/hoa";
 import type {
   AwardInput,
   BidSubmitInput,
@@ -843,31 +843,25 @@ export async function transitionHoaRequest(
       if (request.status !== "draft") {
         throw new HoaWorkflowError("Only a draft request can be published.");
       }
-      const isCompulsory = request.kind === "compulsory_recurring";
+      if (request.kind === "compulsory_recurring") throw new HoaWorkflowError(RESIDENTS_CHOOSE, 400);
       // #122: template services go straight to bidding; residents join after the award.
       const isTemplate = Boolean(request.serviceTemplateKey);
       // Checks the flag and the frozen snapshot before anyone is notified.
       if (isTemplate) requestTemplate(request);
-      const opensForBids = isCompulsory || isTemplate;
+      const opensForBids = isTemplate;
       if (opensForBids && !request.biddingClosesAt && !input.biddingClosesAt) {
         throw new HoaWorkflowError("Set the bidding deadline before publishing.", 400);
       }
       if (!opensForBids && !request.enrollmentClosesAt) {
         throw new HoaWorkflowError("Set the enrollment deadline before publishing.", 400);
       }
-      const audience = isCompulsory ? await compulsoryAudience(request.communityId) : [];
-      if (isCompulsory && audience.length === 0) {
-        throw new HoaWorkflowError("Add homes to the HOA before publishing a compulsory service.");
-      }
       const intents = await activeResidentIntents(request.communityId, userId, (user) => ({
         userId: user.id,
         email: user.email,
         kind: "request",
-        title: isCompulsory
-          ? `${community.name}: new community service out for bids`
-          : isTemplate
-            ? `${community.name}: new service out for bids — join once a provider is chosen`
-            : `${community.name}: optional service — join by the deadline`,
+        title: isTemplate
+          ? `${community.name}: new service out for bids — join once a provider is chosen`
+          : `${community.name}: optional service — join by the deadline`,
         body: request.title,
         linkPath: residentLinkPath,
         dedupeKey: `request-open:${request.id}:${user.id}`,
@@ -906,20 +900,6 @@ export async function transitionHoaRequest(
               ...(input.biddingClosesAt ? { biddingClosesAt: new Date(input.biddingClosesAt) } : {}),
             },
           }),
-          ...(isCompulsory
-            ? [
-                db.hoaRequestParticipation.createMany({
-                  data: audience.map((unit) => ({
-                    id: randomUUID(),
-                    requestId: request.id,
-                    unitId: unit.id,
-                    userId: unit.memberships[0]?.userId ?? null,
-                    response: "joined" as const,
-                  })),
-                  skipDuplicates: true,
-                }),
-              ]
-            : []),
           audit(opensForBids ? "open_for_bids" : "collecting_interest"),
           ...(await buildPreferenceAwareNotificationOps([...intents, ...providerIntents])),
         ]);

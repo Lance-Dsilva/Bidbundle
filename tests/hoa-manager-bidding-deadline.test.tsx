@@ -47,7 +47,6 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 describe("HOA manager bidding deadlines", () => {
   it("keeps a blank optional creation deadline null and explains that the seven days start on opening", async () => {
     render(<HoaManagerWorkspace dashboard={dashboard([])} />);
-    fireEvent.change(screen.getByRole("combobox", { name: "Request type" }), { target: { value: "optional_group" } });
     expect(screen.getByText(/leave blank for a 7-day bidding period starting when you open bidding/i)).toBeInTheDocument();
     const deadline = screen.getByLabelText(/bidding deadline/i);
     expect(deadline).not.toBeRequired();

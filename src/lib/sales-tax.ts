@@ -33,4 +33,7 @@ export function salesTaxRule(region: string | null | undefined, serviceKey: stri
   return (serviceKey && rules && Object.hasOwn(rules, serviceKey) && rules[serviceKey]) || null;
 }
 
+/** Whether any state has a rule for this service. Without one, no provider can be presented anywhere. */
+export const servicePresentable = (serviceKey: string) => Object.keys(RULES).some((state) => salesTaxRule(state, serviceKey) !== null);
+
 export const NO_TAX_RULE = "Sales tax for this service is not set up in this HOA’s state yet, so no provider can be presented.";

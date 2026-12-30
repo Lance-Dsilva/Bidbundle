@@ -113,7 +113,7 @@ export default function HomeownerBidsPage() {
           Quotes on requests you opened or joined.
         </p>
         <p className="mt-2 text-sm leading-6" style={{ color: "var(--ink-700)" }}>
-          The neighborhood manager chooses the provider. If no manager is assigned, Bundleen must assign one before a provider can be chosen. Viewing quotes does not grant permission to award.
+          For Bundleen standard services, Bundleen presents a checked provider and you choose whether to join. For other neighborhood requests, the neighborhood manager chooses from the quotes.
         </p>
       </header>
 
@@ -154,8 +154,8 @@ export default function HomeownerBidsPage() {
 
       {visible.length === 0 ? (
         <EmptyState
-          ctaHref="/app/homeowner/request"
-          ctaLabel="Open a request"
+          ctaHref="/app/homeowner/requests"
+          ctaLabel="See my requests"
           hint="When providers quote on a request you opened or joined, their bids appear here side by side."
           icon={<span aria-hidden>💬</span>}
           title="No quotes yet"

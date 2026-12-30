@@ -550,7 +550,7 @@ export default function ProviderProfilePage() {
               <div style={{ borderTop: "1px solid var(--border-warm)", marginTop: 18, paddingTop: 14, display: "flex", flexDirection: "column", gap: 8, fontSize: 13 }}>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <span style={{ color: "var(--ink-500)" }}>Completed jobs</span>
-                  <span style={{ fontWeight: 600, color: "var(--ink-900)" }}>{acceptedBids.length}</span>
+                  <span style={{ fontWeight: 600, color: "var(--ink-900)" }}>{earnings?.completedJobs ?? 0}</span>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <span style={{ color: "var(--ink-500)" }}>Gross earnings</span>
@@ -576,7 +576,7 @@ export default function ProviderProfilePage() {
             <div style={cardPadStyle}>
               <div style={eyebrowStyle}>Verification status</div>
               <p style={{ margin: "8px 0 0", fontSize: 11, color: "var(--ink-400)", lineHeight: 1.5 }}>
-                Reviewed by our team. Adding a number here submits it for checking.
+                Our team verifies these from the documents you upload.
               </p>
               <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 12 }}>
                 {[
@@ -586,7 +586,7 @@ export default function ProviderProfilePage() {
                     detail: provider.isLicenseVerified
                       ? `Verified${provider.licenseNumber ? ` · ${provider.licenseNumber}` : ""}`
                       : provider.licenseNumber
-                        ? `Submitted · ${provider.licenseNumber}`
+                        ? `Not verified yet · ${provider.licenseNumber}`
                         : "Not submitted",
                   },
                   {
@@ -595,7 +595,7 @@ export default function ProviderProfilePage() {
                     detail: provider.isInsuranceVerified
                       ? `Verified${provider.insuranceProvider ? ` · ${provider.insuranceProvider}` : ""}`
                       : provider.insuranceProvider
-                        ? `Submitted · ${provider.insuranceProvider}`
+                        ? `Not verified yet · ${provider.insuranceProvider}`
                         : "Not submitted",
                   },
                   {
@@ -618,7 +618,7 @@ export default function ProviderProfilePage() {
                         placeItems: "center",
                       }}
                     >
-                      <IconCheck />
+                      {row.verified ? <IconCheck /> : "–"}
                     </span>
                     <div style={{ flex: 1 }}>
                       <div style={{ fontWeight: 600, fontSize: 13, color: "var(--ink-900)" }}>{row.label}</div>

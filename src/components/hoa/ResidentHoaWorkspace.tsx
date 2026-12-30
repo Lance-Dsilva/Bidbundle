@@ -182,7 +182,7 @@ export function ResidentHoaWorkspace({ hub, qualityReportingEnabled = false }: {
                           : null
                     ) : request.kind === "compulsory_recurring" ? (
                       <p className="mt-3 rounded-lg bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-800">
-                        HOA compulsory · {request.recurrenceLabel} · every eligible home is included
+                        Set up for every home · {request.recurrenceLabel}
                       </p>
                     ) : request.poolTemplate ? <PoolParticipation key={`${request.id}:${request.viewerPoolTier ?? "none"}:${request.viewerResponse}`} request={request} joinOpen={joinOpen} busy={busy !== null} onRespond={(response, poolTier) => void run(`pool-${request.id}`, () => post(`/api/hoa/requests/${request.id}/join`, { response, ...(response === "joined" ? { poolTier } : {}) }), response === "joined" ? "Your pool tier is saved. Prices will come from provider bids." : "Your response is saved.")} /> : (
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">

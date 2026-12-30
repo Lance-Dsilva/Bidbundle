@@ -35,7 +35,9 @@ const POPULAR_SERVICES: { label: string; icon: "cleaning" | "plumbing" | "electr
 
 export default function HomeownerDashboard() {
   const { dashboard, user, loading } = useHomeownerDashboard();
-  const { requests, refresh: refreshRequests } = useHomeownerRequests();
+  const { requests, eligibility, refresh: refreshRequests } = useHomeownerRequests();
+  // HOA residents join community services; they cannot open a request of their own.
+  const inHoa = eligibility?.canCreate === false && eligibility.reason === "hoa_resident";
   // The real neighbourhood, from `/api/homeowner/neighbourhood`. The previous
   // hook called `/neighbourhood/requests`, which had no Route Handler behind
   // it, so this panel had nothing to show even when neighbours were active.
@@ -137,12 +139,12 @@ export default function HomeownerDashboard() {
         <p style={{ color: "var(--muted)", lineHeight: 1.55, margin: "8px 0 0" }}>
           {liveRequest
             ? `${liveRequest.title} · ${liveRequest.bidCount} bid${liveRequest.bidCount !== 1 ? "s" : ""} in · ${liveRequest.communityName}`
-            : "Bundle your home-service request with nearby neighbors and unlock better group pricing."}
+            : inHoa ? "Join the services open in your community and pay less together." : "Bundle your home-service request with nearby neighbors and unlock better group pricing."}
         </p>
 
         <div style={{ display: "flex", gap: 10, flexWrap: "wrap", marginTop: 18 }}>
-          <Link href={liveRequest ? "/app/homeowner/bids" : "/app/homeowner/request"} className="bb-btn bb-btn-primary">
-            <Icon name="plus" size={18} /> {liveRequest ? "Review bids" : "New request"}
+          <Link href={liveRequest ? "/app/homeowner/bids" : inHoa ? "/app/homeowner/community" : "/app/homeowner/request"} className="bb-btn bb-btn-primary">
+            <Icon name={inHoa && !liveRequest ? "users" : "plus"} size={18} /> {liveRequest ? "Review bids" : inHoa ? "See community services" : "New request"}
           </Link>
         </div>
 
@@ -261,6 +263,14 @@ export default function HomeownerDashboard() {
               View my services
             </Link>
           </div>
+        ) : openRequests.length === 0 && inHoa ? (
+          <div className="bb-empty-state">
+            <h3>No services joined yet</h3>
+            <p>You choose which services to join. Open ones are on your community page.</p>
+            <Link href="/app/homeowner/community" className="bb-btn bb-btn-primary bb-btn-block">
+              See community services
+            </Link>
+          </div>
         ) : openRequests.length === 0 ? (
           <div className="bb-empty-state">
             <img src="/creative/illustrations/post-request.svg" alt="Empty request clipboard" />
@@ -332,7 +342,7 @@ export default function HomeownerDashboard() {
             No active groups yet
           </h2>
           <p style={{ color: "rgba(250,246,240,0.65)", fontSize: 14, lineHeight: 1.5, margin: 0 }}>
-            Post a request to start receiving bids
+            {inHoa ? "Join a service in your community to get started" : "Post a request to start receiving bids"}
           </p>
           <img
             src="/creative/illustrations/join-bundle.svg"
@@ -351,13 +361,13 @@ export default function HomeownerDashboard() {
               <Icon name="users" size={18} />
             </div>
             <span style={{ fontSize: 13, color: "rgba(250,246,240,0.8)", lineHeight: 1.4 }}>
-              Post a request and neighbors can join your group
+              {inHoa ? "The price drops when more neighbors join" : "Post a request and neighbors can join your group"}
             </span>
           </div>
 
           <div style={{ display: "flex", gap: 10, marginTop: 16, flexWrap: "wrap" }}>
-            <Link href="/app/homeowner/request" className="bb-btn bb-btn-orange">
-              Post a request <Icon name="arrow-right" size={18} />
+            <Link href={inHoa ? "/app/homeowner/community" : "/app/homeowner/request"} className="bb-btn bb-btn-orange">
+              {inHoa ? "See community services" : "Post a request"} <Icon name="arrow-right" size={18} />
             </Link>
           </div>
         </article>
@@ -443,7 +453,8 @@ export default function HomeownerDashboard() {
         </article>
       ) : null}
 
-      {/* Popular services */}
+      {/* Popular services: each one opens a request, which HOA residents cannot do. */}
+      {inHoa ? null : <>
       <div className="bb-section-label">Popular services</div>
       <article className="bb-card bb-card-pad">
         <div className="dash-service-grid">
@@ -461,6 +472,7 @@ export default function HomeownerDashboard() {
           ))}
         </div>
       </article>
+      </>}
 
       <ComingSoonServices />
     </>
