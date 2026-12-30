@@ -1,6 +1,7 @@
 import { POOL_READING_HELP, readingInRange } from "@/lib/pool-readings";
 import { z } from "zod";
 
+import { getServiceTemplate } from "@/lib/service-templates/catalog";
 import { normalizeServiceCategory, SERVICE_CATEGORIES } from "@/lib/service-categories";
 import { POOL_TIERS, poolTemplateSchema, poolQuoteSchema } from "@/lib/pool-bid-template";
 
@@ -509,14 +510,18 @@ export type ReviewCreateInput = z.infer<typeof reviewCreateSchema>;
 
 export const emptyMutationSchema = z.object({}).strict();
 
-/** A resident's own access notes (#142). Blank clears them. */
+const accessNotesText = z
+  .union([z.string().trim().max(MAX_ACCESS_NOTES_LENGTH, `Keep access notes under ${MAX_ACCESS_NOTES_LENGTH} characters.`), z.null()])
+  .optional()
+  .transform((value) => value || null);
+
+/** A resident's own access notes (#142). Blank clears them; a service left out keeps its notes. */
 export const residentAccessNotesSchema = z
   .object({
-    accessNotes: z
-      .union([z.string().trim().max(MAX_ACCESS_NOTES_LENGTH, `Keep access notes under ${MAX_ACCESS_NOTES_LENGTH} characters.`), z.null()])
-      .optional()
-      .transform((value) => value || null),
+    accessNotes: accessNotesText,
+    serviceNotes: z.record(z.string().refine((key) => Boolean(getServiceTemplate(key)), "That service is not known."), accessNotesText).optional(),
   })
   .strict();
 
-export const MAX_ACCESS_NOTES_BODY_BYTES = 4 * 1024;
+/** Room for the home's notes and one box per standard service. */
+export const MAX_ACCESS_NOTES_BODY_BYTES = 16 * 1024;

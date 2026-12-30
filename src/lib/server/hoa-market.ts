@@ -1684,6 +1684,7 @@ export async function getProviderHoaWorkspace(userId: string): Promise<ProviderH
       include: { visits: { where: { OR: [{ recurringSubscriptionId: null }, { status: { not: "cancelled" } }] }, include: visitInclude } },
     });
     const plans = await visitPlans(occurrences.map((occurrence) => occurrence.recurringPlanId));
+    const serviceKeys = new Map(agreements.map((agreement) => [agreement.id, agreement.request.serviceTemplateKey]));
     const templateAgreements = new Set(agreements.filter((agreement) => agreement.request.serviceTemplateKey).map((agreement) => agreement.id));
     const enrollments = templateAgreements.size ? await db.serviceTemplateEnrollment.findMany({
       where: { agreementId: { in: [...templateAgreements] }, status: "active" },
@@ -1698,6 +1699,7 @@ export async function getProviderHoaWorkspace(userId: string): Promise<ProviderH
       (occurrencesByAgreement[occurrence.agreementId] ??= []).push(
         { ...serializeOccurrence(occurrence, true, {
           includeAccessNotes: activeAgreementIds.has(occurrence.agreementId),
+          accessNotesService: serviceKeys.get(occurrence.agreementId),
           canReadVisitNotes: (visit) => visit.status !== "cancelled" && (!templateAgreements.has(occurrence.agreementId) || Boolean(visit.unitId && enrolledHomes.has(`${occurrence.agreementId}:${visit.unitId}`))),
         }), ...movableDay(occurrence, plans) },
       );

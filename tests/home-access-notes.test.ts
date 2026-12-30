@@ -12,6 +12,8 @@ const state = vi.hoisted(() => ({
   unitUpdates: [] as Array<Record<string, unknown>>,
   updateMany: [] as Array<Record<string, unknown>>,
   maintenance: [] as string[],
+  enrolled: [] as string[],
+  saveCounts: [] as number[],
   legacy: [] as Array<{ id: string; accessNotes: string }>,
 }));
 
@@ -31,15 +33,20 @@ vi.mock("@/lib/server/db", () => ({
       findFirst: async (args: { where: unknown }) => { state.membershipWhere = args.where; return state.membership; },
     },
     communityUnit: {
-      update: async (args: Record<string, unknown>) => { state.unitUpdates.push(args); return {}; },
-      updateMany: async (args: Record<string, unknown>) => { state.updateMany.push(args); return { count: 1 }; },
+      updateMany: async (args: Record<string, unknown>) => {
+        state.updateMany.push(args);
+        state.unitUpdates.push(args);
+        return { count: state.saveCounts.shift() ?? 1 };
+      },
       findMany: async () => state.legacy,
     },
+    serviceTemplateEnrollment: { findMany: async () => state.enrolled.map((serviceTemplateKey) => ({ agreement: { request: { serviceTemplateKey } } })) },
   },
 }));
 
 import { accessNotesKey, openAccessNotes, sealAccessNotes, AccessNotesUnavailableError } from "@/lib/server/access-notes-crypto";
 import { getResidentAccessNotes, purgeStaleAccessNotes, saveResidentAccessNotes, sealLegacyAccessNotes } from "@/lib/server/access-notes";
+import { accessNotesForService, formatAccessNotes, parseAccessNotes } from "@/lib/access-notes-document";
 import * as route from "@/app/api/homeowner/access-notes/route";
 import { unitCreateSchema, unitUpdateSchema } from "@/lib/validation/hoa";
 
@@ -58,6 +65,8 @@ beforeEach(() => {
   state.updateMany = [];
   state.legacy = [];
   state.maintenance = [];
+  state.enrolled = [];
+  state.saveCounts = [];
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -96,14 +105,14 @@ describe("encryption at rest", () => {
 describe("resident notes", () => {
   it("reads the resident's own home from their active membership", async () => {
     state.membership = { unit: { id: "unit-1", label: "12 Maple Ct", accessNotes: sealAccessNotes("Gate 4417", "unit-1") } };
-    expect(await getResidentAccessNotes("user-1")).toEqual({ home: { label: "12 Maple Ct", accessNotes: "Gate 4417" }, available: true });
+    expect(await getResidentAccessNotes("user-1")).toEqual({ home: { label: "12 Maple Ct", accessNotes: "Gate 4417", services: [] }, available: true });
     expect(state.membershipWhere).toMatchObject({ userId: "user-1", status: "active", unitId: { not: null } });
   });
 
   it("stores sealed notes on that home only", async () => {
     expect(await saveResidentAccessNotes("user-1", "Side gate")).toBe("saved");
     const [update] = state.unitUpdates as Array<{ where: { id: string }; data: { accessNotes: string } }>;
-    expect(update.where).toEqual({ id: "unit-1" });
+    expect(update.where).toEqual({ id: "unit-1", accessNotes: null });
     expect(openAccessNotes(update.data.accessNotes, "unit-1")).toBe("Side gate");
   });
 
@@ -111,6 +120,54 @@ describe("resident notes", () => {
     state.membership = null;
     expect(await saveResidentAccessNotes("user-1", "x")).toBe("no_home");
     expect(state.unitUpdates).toHaveLength(0);
+  });
+});
+
+describe("notes for one service", () => {
+  const stored = () => (state.unitUpdates.at(-1) as { data: { accessNotes: string } }).data.accessNotes;
+  const own = (accessNotes: string | null) => { state.membership = { unit: { id: "unit-1", label: "12 Maple Ct", accessNotes } }; };
+
+  it("shows each provider the home notes and its own, never another service's", async () => {
+    await saveResidentAccessNotes("user-1", "Gate 4417", { pool_care: "Pump by the shed", gardener: "Skip the roses" });
+    expect(stored()).toMatch(/^enc:v1:/);
+    const document = parseAccessNotes(openAccessNotes(stored(), "unit-1"));
+    expect(accessNotesForService(document, "pool_care")).toBe("Gate 4417\nPump by the shed");
+    expect(accessNotesForService(document, "gardener")).toBe("Gate 4417\nSkip the roses");
+    expect(accessNotesForService(document, null)).toBe("Gate 4417");
+    expect(accessNotesForService(document, "constructor")).toBe("Gate 4417");
+  });
+
+  it("offers a box per enrolled service and keeps the notes of a service left out", async () => {
+    await saveResidentAccessNotes("user-1", "Gate 4417", { pool_care: "Pump by the shed" });
+    own(stored());
+    state.enrolled = ["gardener"];
+    expect((await getResidentAccessNotes("user-1")).home!.services.map(({ serviceKey, notes }) => [serviceKey, notes]).sort()).toEqual([["gardener", null], ["pool_care", "Pump by the shed"]]);
+    await saveResidentAccessNotes("user-1", "New gate");
+    expect(parseAccessNotes(openAccessNotes(stored(), "unit-1"))).toEqual({ home: "New gate", services: { pool_care: "Pump by the shed" } });
+    own(stored());
+    await saveResidentAccessNotes("user-1", null, { pool_care: null });
+    expect(stored()).toBeNull();
+  });
+
+  it("reads again when the notes changed during a save, and won't overwrite notes it can't read", async () => {
+    state.saveCounts = [0, 1];
+    expect(await saveResidentAccessNotes("user-1", "Gate 1")).toBe("saved");
+    expect(state.unitUpdates).toHaveLength(2);
+    own(sealAccessNotes("Gate 1", "unit-1"));
+    vi.stubEnv("ACCESS_NOTES_ENCRYPTION_KEY", "");
+    await expect(saveResidentAccessNotes("user-1", null)).rejects.toThrow(AccessNotesUnavailableError);
+  });
+
+  it("shows nothing from a damaged document and keeps odd plain text", () => {
+    expect(parseAccessNotes('bundleen-notes:v1:{"home":"a","services":{"gardener":"secr')).toEqual({ home: null, services: {} });
+    const odd = "bundleen-notes:v1: hello";
+    expect(parseAccessNotes(formatAccessNotes({ home: odd, services: {} }))).toEqual({ home: odd, services: {} });
+  });
+
+  it("accepts known services only", async () => {
+    expect((await route.PUT(put({ accessNotes: "Gate", serviceNotes: { pool_care: "Pump" } }))).status).toBe(200);
+    expect((await route.PUT(put({ accessNotes: "Gate", serviceNotes: { made_up: "x" } }))).status).toBe(400);
+    expect((await route.PUT(put({ accessNotes: "Gate", serviceNotes: { pool_care: "x".repeat(501) } }))).status).toBe(400);
   });
 });
 

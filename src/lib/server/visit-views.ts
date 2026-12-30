@@ -2,6 +2,7 @@ import "server-only";
 
 import type { OccurrenceSummary, VisitSummary } from "@/lib/hoa-types";
 import type { Prisma } from "@/generated/prisma/client";
+import { accessNotesForService, parseAccessNotes } from "@/lib/access-notes-document";
 import { openAccessNotes } from "@/lib/server/access-notes-crypto";
 import { visitPhotoRef } from "@/lib/server/visit-photos";
 
@@ -78,11 +79,13 @@ export const visitViewInclude = {
  * and lost, who gets the schedule and the label and no coordinates.
  * @param options.includeAccessNotes Stricter still: gate codes and pet
  * warnings reach only the resident and the provider doing the work.
+ * @param options.accessNotesService The standard service of this visit. Its own
+ * notes are added; notes for the home's other services are never shown.
  */
 export function serializeVisitForViewer(
   row: VisitViewRow,
   includeLocation: boolean,
-  options?: { includeAccessNotes?: boolean; viewerUserId?: string; canConsent?: boolean; canReview?: boolean },
+  options?: { includeAccessNotes?: boolean; accessNotesService?: string | null; viewerUserId?: string; canConsent?: boolean; canReview?: boolean },
 ): VisitSummary {
   const isUnit = row.unitId !== null;
   // The label is itself location data. A neighbourhood stop's label *is* the
@@ -124,7 +127,7 @@ export function serializeVisitForViewer(
     accessNotes:
       includeLocation && options?.includeAccessNotes
         ? isUnit
-          ? openAccessNotes(row.unit?.accessNotes, row.unitId)
+          ? accessNotesForService(parseAccessNotes(openAccessNotes(row.unit?.accessNotes, row.unitId)), options.accessNotesService)
           : row.serviceAccessNotes
         : null,
     stopRank: row.stopRank,
@@ -157,7 +160,7 @@ export type OccurrenceViewRow = {
 export function serializeOccurrenceForViewer(
   row: OccurrenceViewRow,
   includeLocation: boolean,
-  options?: { includeAccessNotes?: boolean; canReadVisitNotes?: (visit: VisitViewRow) => boolean },
+  options?: { includeAccessNotes?: boolean; accessNotesService?: string | null; canReadVisitNotes?: (visit: VisitViewRow) => boolean },
 ): OccurrenceSummary {
   return {
     id: row.id,

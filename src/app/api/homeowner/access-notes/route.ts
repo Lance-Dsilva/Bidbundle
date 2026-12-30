@@ -35,7 +35,7 @@ export async function PUT(request: Request): Promise<NextResponse> {
   const parsed = residentAccessNotesSchema.safeParse(body.value);
   if (!parsed.success) return validationErrorResponse(fieldErrors(parsed.error));
   try {
-    const outcome = await saveResidentAccessNotes(authorized.user.id, parsed.data.accessNotes);
+    const outcome = await saveResidentAccessNotes(authorized.user.id, parsed.data.accessNotes, parsed.data.serviceNotes);
     if (outcome === "no_home") {
       return NextResponse.json({ error: "Access notes are for homes in a Bundleen community." }, { status: 404 });
     }

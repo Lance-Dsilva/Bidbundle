@@ -323,7 +323,7 @@ function OccurrenceBlock({
                   </p>
                 ) : null}
                 {visit.accessNotes ? (
-                  <p className="text-xs" style={{ color: "var(--ink-700)" }}>
+                  <p className="whitespace-pre-line text-xs" style={{ color: "var(--ink-700)" }}>
                     Access: {visit.accessNotes}
                   </p>
                 ) : null}
