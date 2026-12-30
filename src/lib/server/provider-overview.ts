@@ -13,6 +13,7 @@ import { stripeFeatureEnabled } from "@/lib/server/stripe-feature-enabled";
 import { stripeMode } from "@/lib/server/stripe-mode";
 import { stripeProviderIdentity } from "@/lib/server/stripe-identity";
 import type { ProviderSetupStep } from "@/lib/provider-setup";
+import { dateKey } from "@/lib/signed-papers";
 
 /**
  * The provider dashboard's aggregate metrics, in one authorized read.
@@ -40,7 +41,7 @@ export type ProviderOverview = {
   accountStatus: ProviderAccountStatus;
 
   /** What is left before this provider can bid and be paid. Payouts are null while payout set-up is switched off. */
-  setup: { license: ProviderSetupStep; insurance: ProviderSetupStep; payouts: ProviderSetupStep | null };
+  setup: { license: ProviderSetupStep; insurance: ProviderSetupStep; papers: ProviderSetupStep; payouts: ProviderSetupStep | null };
 
   /** Bids still awaiting a decision. */
   activeBids: number;
@@ -126,7 +127,7 @@ export async function getProviderOverview(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - (TREND_MONTHS - 1), 1),
   );
 
-  const [profile, bidCounts, agreementCounts, totals, recent, ratings, unreadMessages, inbox] =
+  const [profile, bidCounts, agreementCounts, totals, recent, ratings, unreadMessages, inbox, papers] =
     await Promise.all([
       db.providerProfile.findUnique({
         where: { userId: providerUserId },
@@ -161,6 +162,7 @@ export async function getProviderOverview(
       getProviderRatingSummary(providerUserId),
       countUnreadMessages(providerUserId),
       listConversations(providerUserId, { limit: 3 }),
+      db.signedPaper.groupBy({ by: ["kind"], where: { providerUserId, withdrawnAt: null, kind: { in: ["provider_agreement", "workers_comp", "w9"] }, OR: [{ endsOn: null }, { endsOn: { gte: new Date(`${dateKey(now)}T00:00:00Z`) } }] } }),
     ]);
 
   const verified = providerVerificationState(profile, now);
@@ -204,6 +206,7 @@ export async function getProviderOverview(
     setup: {
       license: credential("license"),
       insurance: credential("insurance"),
+      papers: papers.length === 3 ? "done" : "to_do",
       payouts: payouts && (payouts.accountId && payouts.payoutStatus === "active" ? "done" : "to_do"),
     },
 

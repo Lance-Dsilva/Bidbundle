@@ -1,6 +1,7 @@
 import { sweepMinimumHomes } from "@/lib/server/minimum-homes";
 import { sweepMissedVisits } from "@/lib/server/missed-visits";
 import { sweepServiceNotices } from "@/lib/server/service-notices";
+import { sweepSignedPapers } from "@/lib/server/signed-papers";
 import { purgeExpiredAnonymousAnalytics } from "@/lib/server/anonymous-analytics";
 import { purgeStaleAccessNotes, sealLegacyAccessNotes } from "@/lib/server/access-notes";
 import { deliverOptionalProductAnalytics } from "@/lib/server/product-analytics";
@@ -64,6 +65,8 @@ async function drain(request: Request): Promise<NextResponse> {
     try { minimumHomes = await sweepMinimumHomes(); } catch { minimumHomes = null; }
     let serviceNotices = 0, serviceNoticesFailed = false;
     try { serviceNotices = await sweepServiceNotices(); } catch { serviceNoticesFailed = true; }
+    let signedPapersFailed = false;
+    try { await sweepSignedPapers(); } catch { signedPapersFailed = true; }
     const result = await deliverPendingOutbox(100);
     // Sandbox failures must not turn successful unrelated notification delivery into a failed job.
     let stripeTest: Awaited<ReturnType<typeof reconcileStripeTestPayments>> | null = null;
@@ -84,7 +87,7 @@ async function drain(request: Request): Promise<NextResponse> {
     let accessNotesFailed = false;
     try { await sealLegacyAccessNotes(); await purgeStaleAccessNotes(); } catch { accessNotesFailed = true; }
     const analytics = await deliverOptionalProductAnalytics();
-    return NextResponse.json({ accessNotesFailed, analyticsCleanupFailed, analytics, recurringPlans, recurringFinancial, hoaStatements, hoaStatementsFailed, qualityResolutionsFailed, ...result, missedVisits, missedVisitsFailed: missedVisits === null, minimumHomes, minimumHomesFailed: minimumHomes === null || minimumHomes.failed > 0, serviceNotices, serviceNoticesFailed, remindersQueued, reconciled, credentials, stripeTest, stripeRefundsFailed });
+    return NextResponse.json({ accessNotesFailed, analyticsCleanupFailed, analytics, recurringPlans, recurringFinancial, hoaStatements, hoaStatementsFailed, qualityResolutionsFailed, ...result, missedVisits, missedVisitsFailed: missedVisits === null, minimumHomes, minimumHomesFailed: minimumHomes === null || minimumHomes.failed > 0, serviceNotices, serviceNoticesFailed, signedPapersFailed, remindersQueued, reconciled, credentials, stripeTest, stripeRefundsFailed });
   } catch (error) {
     console.error("[outbox] drain failed", {
       name: error instanceof Error ? error.name : "UnknownError",

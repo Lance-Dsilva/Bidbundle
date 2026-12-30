@@ -10,6 +10,7 @@ export function ProviderSetupCard({ accountStatus, setup }: Pick<ProviderOvervie
   const steps = [
     { key: "license", title: "Upload your business license or registration", status: setup.license, href: "/app/provider/profile#credential-documents", action: "Add license" },
     { key: "insurance", title: "Upload your liability insurance certificate", status: setup.insurance, href: "/app/provider/profile#credential-documents", action: "Add insurance" },
+    { key: "papers", title: "Sign the provider agreement, and send your workers’ compensation certificate and Form W-9", status: setup.papers, href: null, action: null },
     ...(setup.payouts ? [{ key: "payouts", title: "Connect a bank account to be paid", status: setup.payouts, href: "/app/provider/profile#payout-setup", action: "Set up payouts" }] : []),
   ];
   const documentsDone = setup.license === "done" && setup.insurance === "done";
@@ -19,7 +20,7 @@ export function ProviderSetupCard({ accountStatus, setup }: Pick<ProviderOvervie
       <h2 id="provider-setup-title" className="text-base font-semibold text-[var(--ink-900)]">Get ready to work with communities</h2>
       <p className="mt-1 text-sm leading-6 text-[var(--ink-500)]">
         {accountStatus === "active" && documentsDone
-          ? "You can bid now. Finish this last step so Bundleen can present you to residents and pay you after completed visits."
+          ? "You can bid now. Finish the steps below so Bundleen can present you to residents and pay you after completed visits."
           : "Bundleen reviews your documents and activates your account. You can bid after that."}
       </p>
       <ul className="mt-3 divide-y divide-[var(--border-warm)]">
@@ -27,9 +28,9 @@ export function ProviderSetupCard({ accountStatus, setup }: Pick<ProviderOvervie
           <li key={step.key} className="flex flex-wrap items-center justify-between gap-2 py-3">
             <div>
               <p className="text-sm font-semibold text-[var(--ink-900)]">{step.title}</p>
-              <p className="text-xs text-[var(--ink-500)]">{STATUS[step.status]}</p>
+              <p className="text-xs text-[var(--ink-500)]">{step.href || step.status === "done" ? STATUS[step.status] : "Bundleen sends you the agreement by email. You can ask at support@bundleen.com."}</p>
             </div>
-            {step.status === "to_do" && <Link className="inline-flex min-h-11 items-center rounded-lg bg-[var(--teal-800)] px-4 text-sm font-semibold text-white" href={step.href}>{step.action}</Link>}
+            {step.status === "to_do" && step.href && <Link className="inline-flex min-h-11 items-center rounded-lg bg-[var(--teal-800)] px-4 text-sm font-semibold text-white" href={step.href}>{step.action}</Link>}
           </li>
         ))}
       </ul>

@@ -1,9 +1,11 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import type { ServiceOffer, ServiceOfferRequest } from "@/lib/server/service-offers";
+import { PAPERS } from "@/lib/signed-papers";
 
 const money = (cents: number) => new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
 const PROBLEM: Record<NonNullable<ServiceOffer["problem"]>, string> = {
@@ -66,7 +68,14 @@ function Offer({ request, offer, onPresented }: { request: ServiceOfferRequest; 
       <p className="font-semibold">{offer.provider}</p>
       <p className="text-[var(--muted)]">{offer.prices.tiers.map((tier) => `${tier.label}: ${money(tier.cents)}`).join(" · ")}</p>
       {offer.prices.options.length ? <p className="text-[var(--muted)]">{offer.prices.options.map((option) => `${option.label}: +${money(option.cents)}`).join(" · ")}</p> : null}
-      {offer.problem ? <p>{PROBLEM[offer.problem]}</p> : confirming ? (
+      {offer.problem ? <p>{PROBLEM[offer.problem]}</p> : null}
+      {offer.missingPapers.length ? (
+        <div className="mt-1">
+          <p>Record these signed papers first:</p>
+          <ul className="list-disc pl-5">{offer.missingPapers.map((kind) => <li key={kind}><Link className="font-semibold text-[var(--teal-800)] underline" href={kind === "hoa_agreement" ? `/app/admin/communities/${encodeURIComponent(request.communityId)}` : `/app/admin/providers/${encodeURIComponent(offer.providerUserId)}`}>{PAPERS[kind].title}</Link></li>)}</ul>
+        </div>
+      ) : null}
+      {offer.problem || offer.missingPapers.length ? null : confirming ? (
         <div className="mt-2 space-y-2">
           <p>Residents are told that they can join with {offer.provider}. Other providers’ prices for this service are turned down. This can’t be undone.</p>
           <button type="button" className={`${button} bg-[var(--teal-800)] text-white`} disabled={busy} onClick={() => void present()}>{busy ? "Saving…" : "Yes, present this provider"}</button>

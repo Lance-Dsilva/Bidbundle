@@ -581,6 +581,13 @@ describe("rate-card proposals (#122)",()=>{
     await run(first,()=>castBoardVote(voters[1].id,roundId,{bidId:bid.id,decision:"approve"}));
     // The HOA does not choose a provider for residents (#146).
     await expect(run(first,()=>awardBid(f.manager.id,requestId,input))).rejects.toMatchObject({status:403});
+    // The HOA's and the provider's signed papers come first (#146).
+    await expect(run(first,()=>awardBid(f.admin.id,requestId,input))).rejects.toThrow("Record these signed papers first");
+    const paper=(kind:string,data:object)=>first.signedPaper.create({data:{id:randomUUID(),kind,party:"Fixture",startsOn:new Date("2026-01-01"),recordedByUserId:f.admin.id,recordedByName:"Admin",...data}});
+    await paper("hoa_agreement",{communityId:f.community.id,endsOn:new Date("2099-12-31")});
+    await paper("provider_agreement",{providerUserId:p.id});
+    await paper("hoa_promise",{providerUserId:p.id,communityId:f.community.id});
+    await paper("workers_comp",{providerUserId:p.id,endsOn:new Date("2099-12-31")});
     await run(first,()=>awardBid(f.admin.id,requestId,input));
     expect(await first.boardReviewRound.findUniqueOrThrow({where:{id:roundId}})).toMatchObject({status:"awarded",awardedBidId:bid.id});
   });

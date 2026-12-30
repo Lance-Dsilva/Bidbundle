@@ -477,6 +477,9 @@ model User {
   serviceInterests ServiceInterest[]
   addressRequests         CommunityAddressRequest[] @relation("AddressRequestRequester")
   reviewedAddressRequests CommunityAddressRequest[] @relation("AddressRequestReviewer")
+  signedPapers          SignedPaper[] @relation("SignedPaperProvider")
+  signedPapersRecorded  SignedPaper[] @relation("SignedPaperRecorder")
+  signedPapersWithdrawn SignedPaper[] @relation("SignedPaperWithdrawer")
 }
 
 /// Email allow-list for the private Bundleen operations portal.
@@ -592,6 +595,7 @@ model Community {
   boardAuditEvents BoardAuditEvent[]
   serviceInterests ServiceInterest[]
   addressRequests  CommunityAddressRequest[]
+  signedPapers     SignedPaper[]
 }
 
 /// Legal and onboarding detail for one official HOA. Exactly one row per
@@ -3847,4 +3851,31 @@ model ServiceCatalogStatus {
   updatedByUserId String
   updatedBy       User     @relation(fields: [updatedByUserId], references: [id], onDelete: Restrict)
   updatedAt       DateTime @default(now())
+}
+
+/// A paper signed outside the app, recorded by an administrator (#146). A record
+/// is permanent; a mistake is withdrawn (SignedPaper guard in the migration).
+model SignedPaper {
+  id                String     @id
+  /// hoa_agreement | provider_agreement | hoa_promise | workers_comp | w9
+  kind              String
+  providerUserId    String?
+  provider          User?      @relation("SignedPaperProvider", fields: [providerUserId], references: [id], onDelete: Cascade)
+  communityId       String?
+  community         Community? @relation(fields: [communityId], references: [id], onDelete: Cascade)
+  /// Who signed for the other side, or the insurer for workers' compensation.
+  party             String
+  startsOn          DateTime   @db.Date
+  endsOn            DateTime?  @db.Date
+  recordedByUserId  String?
+  recordedBy        User?      @relation("SignedPaperRecorder", fields: [recordedByUserId], references: [id], onDelete: SetNull)
+  recordedByName    String
+  recordedAt        DateTime   @default(now())
+  withdrawnByUserId String?
+  withdrawnBy       User?      @relation("SignedPaperWithdrawer", fields: [withdrawnByUserId], references: [id], onDelete: SetNull)
+  withdrawnAt       DateTime?
+
+  @@index([providerUserId, kind])
+  @@index([communityId, kind])
+  @@index([endsOn])
 }

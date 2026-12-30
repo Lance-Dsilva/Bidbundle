@@ -2,9 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { ProviderAdminControls } from "@/components/admin/ProviderAdminControls";
+import { SignedPapers } from "@/components/admin/SignedPapers";
 import { AppPageHeader } from "@/components/layout/AppPageHeader";
 import { requireRole } from "@/lib/server/auth";
+import { db } from "@/lib/server/db";
 import { getProviderDetail } from "@/lib/server/providers-admin";
+import { listSignedPapers } from "@/lib/server/signed-papers";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +21,10 @@ export default async function AdminProviderDetailPage({ params }: PageProps) {
   // document references or the controls reserved for credential reviewers.
   const provider = await getProviderDetail(userId, { includeCredentials: !user.adminIsStaffAccount });
   if (!provider) notFound();
+  const [papers, communities] = user.adminIsStaffAccount ? [null, []] : await Promise.all([
+    listSignedPapers({ providerUserId: userId }),
+    db.community.findMany({ where: { type: "hoa", status: "active" }, orderBy: { name: "asc" }, take: 500, select: { id: true, name: true } }),
+  ]);
 
   return (
     <div className="flex flex-col">
@@ -37,6 +44,7 @@ export default async function AdminProviderDetailPage({ params }: PageProps) {
 
       <div className="mx-auto w-full max-w-[1400px] px-4 py-6 md:px-6 xl:px-8">
         <ProviderAdminControls initialProvider={provider} />
+        {papers ? <div className="mt-5"><SignedPapers owner={{ providerUserId: userId, communities }} papers={papers} /></div> : null}
       </div>
     </div>
   );
