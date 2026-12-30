@@ -196,6 +196,7 @@ const ACTION_SUMMARIES: Record<AdminAuditAction, string> = {
   hoa_unit_created: "added an HOA home/unit",
   hoa_unit_updated: "updated an HOA home/unit",
   hoa_unit_removed: "removed an unused HOA home/unit",
+  hoa_unit_access_notes_viewed: "viewed one home's access notes",
   hoa_units_imported: "imported HOA homes/units",
   hoa_participants_locked: "locked request participants",
   hoa_bid_awarded: "awarded a service bid",

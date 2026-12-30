@@ -8,6 +8,7 @@ import type {
   UnitImportResult,
   UnitSummary,
 } from "@/lib/hoa-types";
+import { AdminAccessNotes } from "@/components/admin/AdminAccessNotes";
 import { AmenitiesOnboardingStep } from "@/components/admin/AmenitiesOnboardingStep";
 
 /**
@@ -575,6 +576,7 @@ export function HoaOnboardingPanel({ communityId }: { communityId: string }) {
                               </button>
                             </div>
                           </form>
+                          <AdminAccessNotes communityId={communityId} unitId={unit.id} />
                         </td>
                       </tr>
                     ) : null}

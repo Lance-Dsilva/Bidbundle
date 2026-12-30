@@ -101,6 +101,7 @@ enum AdminAuditAction {
   hoa_unit_created
   hoa_unit_updated
   hoa_unit_removed
+  hoa_unit_access_notes_viewed
   hoa_units_imported
   hoa_participants_locked
   hoa_bid_awarded
