@@ -82,13 +82,23 @@ export function staleAccessNotesWhere(cutoff: Date) {
 }
 
 /**
+ * Deletion is on for the live site, as the product owner decided. Previews share
+ * the live database, so there and elsewhere it stays off unless set to "true".
+ * Setting it to anything else, such as "false", turns it off on the live site.
+ */
+export function accessNotesRetentionEnabled(): boolean {
+  const setting = process.env.ACCESS_NOTES_RETENTION_ENABLED?.trim();
+  return setting ? setting === "true" : process.env.VERCEL_ENV === "production";
+}
+
+/**
  * Purge at most 200 homes. Short-lived lifecycle locks make the eligibility
  * check and deletion atomic with resident edits and service starts/changes,
  * including existing writers that do not use serializable transactions.
  * Contention fails closed: the outbox records failure and retries next run.
  */
 export async function purgeStaleAccessNotes(now = new Date()): Promise<number> {
-  if (process.env.ACCESS_NOTES_RETENTION_ENABLED !== "true") return 0;
+  if (!accessNotesRetentionEnabled()) return 0;
   const cutoff = new Date(now.getTime() - ACCESS_NOTES_RETENTION_DAYS * 24 * 60 * 60 * 1000);
   return db.$transaction(async (tx) => {
     await tx.$executeRawUnsafe("SET LOCAL lock_timeout = '100ms'");

@@ -16,7 +16,7 @@ Two additive migrations from the source PRs remain in this branch: service inter
 
 Before production release, provision `ACCESS_NOTES_ENCRYPTION_KEY` as a secret containing 32 random bytes in canonical base64. Never include the key in a PR, command argument or chat. Environments sharing the same database must use the same key. Do not replace an existing key without a ciphertext migration plan. The production build rejects absent or malformed keys before running migrations; that format check cannot prove cross-environment key identity.
 
-`ACCESS_NOTES_RETENTION_ENABLED` remains unset/off. Enabling it is a separate maintenance activation after the retention checks and operational lock limits have been reviewed. No live notifications, cleanup activation or production deployment is performed by this implementation task.
+(Superseded on December 30, 2026: deletion is now on for production; see `ISSUE_142.md`.) `ACCESS_NOTES_RETENTION_ENABLED` remains unset/off. Enabling it is a separate maintenance activation after the retention checks and operational lock limits have been reviewed. No live notifications, cleanup activation or production deployment is performed by this implementation task.
 
 ## Acceptance still open
 
