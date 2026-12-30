@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { visitorServiceInterestSchema } from "@/lib/service-interest";
 import { websiteInquirySchema } from "@/lib/validation/website-inquiry";
 
 const source = (path: string) =>
@@ -157,5 +158,41 @@ describe.each(["index.html", "overview.html"])("%s forms", page => {
     vi.advanceTimersByTime(3000);
     expect(panel.open).toBe(true);
     expect(panel.querySelector("form")).not.toBeNull();
+  });
+
+  it("lists the services with their current status and takes interest in a coming-soon one (#135)", async () => {
+    const services = [
+      { key: "pool_care", name: "Pool care", status: "live", statusLabel: "Live", cadence: "Weekly", summary: "Clean water." },
+      { key: "pet_waste", name: "Pet <b>waste</b>", status: "coming_soon", statusLabel: "Coming soon" },
+    ];
+    fetchSpy.mockImplementationOnce(async () => Response.json({ services }));
+    document.querySelector<HTMLAnchorElement>('a[href="#services"]')!.click();
+    await settle();
+    expect(fetchSpy.mock.calls[0][0]).toBe("/api/service-interest");
+    const rows = [...panel.querySelectorAll("li")];
+    expect(rows.map((row) => row.querySelector("span")!.textContent)).toEqual(["Live", "Coming soon"]);
+    expect(rows[0]).toHaveTextContent("Weekly. Clean water.");
+    expect(rows[0].querySelector("button")).toBeNull();
+    expect(rows[1].querySelector("b")!.textContent).toBe("Pet <b>waste</b>");
+    rows[1].querySelector("button")!.click();
+    const form = panel.querySelector("form")!;
+    for (const [name, value] of Object.entries({ addressLine1: "100 Sample St", postalCode: "10001", email: "resident@example.org" })) (form.elements.namedItem(name) as HTMLInputElement).value = value;
+    form.requestSubmit();
+    expect(panel).toHaveTextContent("California ZIP code");
+    (form.elements.namedItem("postalCode") as HTMLInputElement).value = "92614";
+    form.requestSubmit();
+    await settle();
+    expect(fetchSpy.mock.calls[1][0]).toBe("/api/service-interest");
+    const sent = JSON.parse(String(fetchSpy.mock.calls[1][1].body));
+    expect(sent).toEqual({ serviceKey: "pet_waste", addressLine1: "100 Sample St", postalCode: "92614", email: "resident@example.org" });
+    expect(visitorServiceInterestSchema.safeParse(sent).success).toBe(true);
+    expect(title()).toHaveTextContent(/^Done$/);
+  });
+
+  it("says so when the services cannot be loaded", async () => {
+    fetchSpy.mockImplementationOnce(async () => answer(503));
+    document.querySelector<HTMLAnchorElement>('a[href="#services"]')!.click();
+    await settle();
+    expect(panel).toHaveTextContent("could not load the services");
   });
 });

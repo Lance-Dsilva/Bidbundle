@@ -3,8 +3,8 @@ import { NextResponse } from "next/server";
 import { guardServiceInterest, SERVICE_INTEREST_UNAVAILABLE } from "@/lib/server/community-interest-guard";
 import { readJsonBody, validationErrorResponse } from "@/lib/server/profile";
 import { submitVisitorInterest } from "@/lib/server/service-interest";
-import { comingSoonServices } from "@/lib/server/service-status";
-import { NOT_COMING_SOON, MAX_SERVICE_INTEREST_BODY_BYTES, visitorServiceInterestSchema } from "@/lib/service-interest";
+import { comingSoonServices, currentServices } from "@/lib/server/service-status";
+import { SERVICE_STATUS_LABELS, NOT_COMING_SOON, MAX_SERVICE_INTEREST_BODY_BYTES, visitorServiceInterestSchema } from "@/lib/service-interest";
 import { fieldErrors } from "@/lib/validation/profile";
 
 export const runtime = "nodejs";
@@ -13,6 +13,17 @@ export const dynamic = "force-dynamic";
 function noStore(response: NextResponse): NextResponse {
   response.headers.set("Cache-Control", "no-store");
   return response;
+}
+
+/** The public services and their current status, for the 3D homepage (#135). A change shows within a minute. */
+export async function GET(): Promise<NextResponse> {
+  try {
+    const services = (await currentServices()).map((service) => ({ ...service, statusLabel: SERVICE_STATUS_LABELS[service.status] }));
+    return NextResponse.json({ services }, { headers: { "Cache-Control": "public, max-age=0, s-maxage=60" } });
+  } catch (error) {
+    console.error("[service-status] could not list services", error);
+    return noStore(NextResponse.json({ error: "We could not load the services." }, { status: 503 }));
+  }
 }
 
 /** A visitor's "I'm interested": email and address, never an account change. */

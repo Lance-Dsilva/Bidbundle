@@ -33,7 +33,7 @@ export function ServiceStatusList({ services }: { services: Row[] }) {
     <section className="space-y-4">
       <header>
         <h2 className="text-2xl font-semibold text-slate-900">Homepage status</h2>
-        <p className="mt-1 text-sm text-slate-500">What visitors see for each service. Changing it sends no messages. A service can open once its scope and price questions are set up.</p>
+        <p className="mt-1 text-sm text-slate-500">What visitors see for each service under "See all services". A change can take a minute to appear. Changing it sends no messages. A service can open once its scope and price questions are set up.</p>
       </header>
       {message ? <p role={message.error ? "alert" : "status"} className={`rounded-xl px-4 py-3 text-sm font-medium ${message.error ? "bg-red-50 text-red-700" : "bg-green-50 text-green-700"}`}>{message.text}</p> : null}
       <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
