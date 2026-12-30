@@ -52,6 +52,7 @@ import { getResidentHoaHub } from "@/lib/server/hoa-market";
 import { createNeighborInvite, getInviteStatus } from "@/lib/server/neighbor-invites";
 import { getPublicCommunity, getPublicRequest, setRequestSharing } from "@/lib/server/public-request-sharing";
 import { sweepMinimumHomes } from "@/lib/server/minimum-homes";
+import { saveResidentAccessNotes, viewAccessNotesAsAdmin } from "@/lib/server/access-notes";
 import { listServiceInterestSummary, sendServiceLaunchNotices } from "@/lib/server/service-interest";
 import { setServicePause } from "@/lib/server/service-pause";
 import { awardBid, createHoaRequest, saveDayPlan, submitBid, updateVisitStatus } from "@/lib/server/hoa-market";
@@ -991,6 +992,18 @@ it("tells residents first, and the provider after 30 days, that a service is bel
   expect(await db.recurringPlan.findUniqueOrThrow({ where: { id: planId } })).toMatchObject({ status: "ending" });
   await on(addDaysToDateKey(again, 31));
   expect(await told(f.provider)).toHaveLength(1);
+});
+
+it("records each time an admin opens one home's access notes (#142)", async () => {
+  const f = await award(5, "pool_care", POOL, "pool_care");
+  vi.stubEnv("ACCESS_NOTES_ENCRYPTION_KEY", Buffer.alloc(32, 7).toString("base64"));
+  await saveResidentAccessNotes(f.residents[0], "Gate 4417");
+  const { unitId } = await db.communityMembership.findFirstOrThrow({ where: { userId: f.residents[0], communityId: f.communityId } });
+  expect(await viewAccessNotesAsAdmin(f.manager, f.communityId, unitId!)).toBe("Gate 4417");
+  await expect(viewAccessNotesAsAdmin(f.manager, "another-community", unitId!)).rejects.toMatchObject({ status: 404 });
+  const looks = await db.adminAuditLog.findMany({ where: { action: "hoa_unit_access_notes_viewed", targetId: unitId! } });
+  expect(looks).toMatchObject([{ actorUserId: f.manager, communityId: f.communityId }]);
+  expect(JSON.stringify(looks)).not.toContain("4417");
 });
 
 it("tells interested neighbors once when residents can join a standard service (#127)", async () => {
