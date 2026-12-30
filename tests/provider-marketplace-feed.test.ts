@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   areas: [] as Row[],
   requests: [] as Row[],
   bids: [] as Row[],
-  agreements: [] as Row[],
+  agreements: [] as Row[], coverage: null as unknown,
   occurrences: [] as Row[],
   enrollments: [] as Row[],
   reviewStats: [] as Array<{ providerUserId: string; _avg: { rating: number }; _count: { rating: number } }>,
@@ -31,7 +31,7 @@ vi.mock("@/lib/server/db", () => ({
     providerServiceArea: { findMany: async () => state.areas },
     hoaServiceRequest: { findMany: async () => state.requests },
     serviceBid: { findMany: async () => state.bids },
-    serviceAgreement: { findMany: async () => state.agreements },
+    serviceAgreement: { findMany: async () => state.agreements, findUnique: async () => state.coverage },
     serviceOccurrence: { findMany: async () => state.occurrences },
     serviceTemplateEnrollment: { findMany: async ({where}: any) => state.enrollments.filter((e) => e.status === where.status && where.agreementId.in.includes(e.agreementId)) },
     review: { groupBy: vi.fn(async () => state.reviewStats) },
@@ -396,7 +396,9 @@ describe("what the feed withholds", () => {
 
 
 describe("provider home-note enrollment privacy", () => {
+  const covered = (change: object = {}) => ({ community: { type: "neighborhood", hoaProfile: null }, provider: { providerProfile: { accountStatus: "active", ...approvedProviderVerification(), ...change } } });
   beforeEach(() => {
+    state.coverage = covered();
     state.agreements = [{ id: "agreement", requestId: "request", request: { title: "Pool", serviceTemplateKey: "pool" }, community: {name: "HOA"}, provider: {fullName: "Provider"}, createdAt: new Date(), status: "active" }];
     state.occurrences = [{ id: "occurrence", agreementId: "agreement", sequence: 1, serviceDate: new Date(), status: "planned", schedulePublishedAt: null, visits: [{
       id: "visit", occurrenceId: "occurrence", unitId: "home", homeownerUserId: null, status: "scheduled", stopRank: 1, scheduledDate: null, completedAt: null,
@@ -413,6 +415,11 @@ describe("provider home-note enrollment privacy", () => {
     const result = await getProviderHoaWorkspace("provider-1");
     expect(result.occurrencesByAgreement.agreement[0].visits[0].accessNotes).toBe("Gate 1234");
     state.agreements[0].status = "completed";
+    expect((await getProviderHoaWorkspace("provider-1")).occurrencesByAgreement.agreement[0].visits[0].accessNotes).toBeNull();
+  });
+  it("hides notes while the provider's license or insurance has lapsed (#146)", async () => {
+    state.enrollments = [{ agreementId: "agreement", unitId: "home", status: "active" }];
+    state.coverage = covered({ insuranceExpiresAt: new Date("2020-01-01") });
     expect((await getProviderHoaWorkspace("provider-1")).occurrencesByAgreement.agreement[0].visits[0].accessNotes).toBeNull();
   });
   it("does not disclose notes for another enrolled home or a cancelled visit", async () => {

@@ -331,6 +331,38 @@ it("gives each gardening home its own frequency and per-visit price", async () =
   expect(Math.ceil(Number(second[0]) / 7)).toBe(1);
 });
 
+it("puts visits, sign-ups and cards on hold while the provider's insurance has lapsed (#146)", async () => {
+  const f = await award(3, "pool_care", POOL, "pool_care");
+  const month = monthKey(2);
+  await expect(expireInsurance(f, () => setFirstServiceDate(f.provider, f.agreementId, `${month}-05`))).rejects.toThrow("insurance is missing, expired");
+  const { id: planId } = await setFirstServiceDate(f.provider, f.agreementId, `${month}-05`);
+  await join(f, 0);
+  const sub = await saveCard(f, 0);
+  await travel(`${month}-01`);
+  await generateRecurringMonth(planId, month);
+  await join(f, 1);
+  await expect(expireInsurance(f, () => join(f, 2))).rejects.toThrow("on hold");
+  await expect(expireInsurance(f, () => saveCard(f, 1))).rejects.toThrow("on hold");
+  const [first, second] = await visits(sub, month);
+  await travel(first.date);
+  const plan = (visit: typeof first) => saveDayPlan(f.provider, visit.occurrenceId, { publish: true, stops: [{ visitId: visit.id, stopRank: 1, windowStart: "10:00", windowEnd: "11:00" }] });
+  await expect(expireInsurance(f, () => plan(first))).rejects.toThrow("insurance is missing, expired");
+  await plan(first);
+  await plan(second);
+  await expect(expireInsurance(f, () => updateVisitStatus(f.provider, first.id, { status: "in_progress", completionNote: null }))).rejects.toThrow("insurance is missing, expired");
+  await updateVisitStatus(f.provider, first.id, { status: "in_progress", completionNote: null });
+  // Work under way can still be finished, and a visit can still be called off.
+  await expireInsurance(f, () => finish(f, first.id));
+  await expireInsurance(f, () => updateVisitStatus(f.provider, second.id, { status: "blocked", completionNote: "No insurance today" }));
+  expect((await visits(sub, month)).slice(0, 2).map((visit) => visit.status)).toEqual(["completed", "blocked"]);
+});
+async function expireInsurance<T>(f: Fixture, run: () => Promise<T>): Promise<T> {
+  const where = { userId: f.provider };
+  const { insuranceExpiresAt } = await db.providerProfile.findUniqueOrThrow({ where, select: { insuranceExpiresAt: true } });
+  await db.providerProfile.update({ where, data: { insuranceExpiresAt: new Date("2000-01-01") } });
+  try { return await run(); } finally { await db.providerProfile.update({ where, data: { insuranceExpiresAt } }); }
+}
+
 it("lets the provider end with 30 days' notice, taking no new homes meanwhile", async () => {
   const f = await award(2, "pool_care", POOL, "pool_care");
   const month = monthKey(2);

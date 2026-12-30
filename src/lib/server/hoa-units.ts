@@ -1,5 +1,6 @@
 import "server-only";
 
+import { NEW_HOA_INSURANCE } from "@/lib/server/provider-coverage-lapse";
 import { captureProductEvent } from "@/lib/server/product-analytics";
 
 import { randomUUID } from "node:crypto";
@@ -227,7 +228,7 @@ export async function upsertHoaProfile(
   const [profile] = await db.$transaction([
     db.hoaProfile.upsert({
       where: { communityId: community.id },
-      create: { id: profileId, communityId: community.id, ...data },
+      create: { id: profileId, communityId: community.id, ...NEW_HOA_INSURANCE, ...data },
       update: data,
     }),
     db.adminAuditLog.create({

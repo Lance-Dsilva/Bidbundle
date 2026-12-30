@@ -86,7 +86,7 @@ export function ProviderPolicyEditor({ communityId, onSaved }: { communityId: st
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-[var(--ink-900)]" id={`provider-policy-${communityId}`}>Provider insurance requirements</h2>
-          <p className="mt-1 text-sm leading-6 text-[var(--muted)]">These requirements apply to new provider awards for this HOA. Changes are recorded in the audit log.</p>
+          <p className="mt-1 text-sm leading-6 text-[var(--muted)]">These requirements apply to every provider serving this HOA. Raising them puts visits on hold for a current provider whose certificate doesn’t meet them. Changes are recorded in the audit log.</p>
         </div>
         <button type="button" disabled={loading || saving} className="min-h-10 rounded-lg border px-3 py-2 text-xs font-semibold disabled:opacity-50" onClick={() => void load()}>Reload requirements</button>
       </div>

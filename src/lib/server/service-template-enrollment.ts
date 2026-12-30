@@ -13,6 +13,7 @@ import { db } from "@/lib/server/db";
 import { HoaWorkflowError, requireActiveResident } from "@/lib/server/hoa";
 import { FeeConfigError, readFeeConfig } from "@/lib/server/fee-config";
 import { recordInviteJoin } from "@/lib/server/neighbor-invite-joins";
+import { assertServiceTakesResidents } from "@/lib/server/provider-coverage-lapse";
 import { requireHomeResidency } from "@/lib/server/home-residency";
 import { leaveReplacement } from "@/lib/server/rate-card-months";
 import { requestTemplate } from "@/lib/server/service-template-requests";
@@ -182,6 +183,7 @@ export async function joinServiceEnrollment(userId: string, requestId: string, i
     const loaded = await load(tx, userId, requestId);
     if (loaded.mine) throw new HoaWorkflowError("Your home has already joined this service.", 409);
     await requireHomeResidency(tx, loaded.membership.id);
+    await assertServiceTakesResidents(tx, loaded.agreement.id);
     if (rateCardBillingEnabled()) await assertPlanTakesHomes(tx, loaded.agreement.id, userId);
     // One fee setting for the price shown and the price recorded (#118).
     const fees = feeConfig();

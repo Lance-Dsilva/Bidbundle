@@ -18,7 +18,7 @@ export async function sweepProviderCredentialExpirations(now = new Date(), limit
         { credentialExpiresAt: { lte: new Date(today.getTime() + 30 * DAY) }, credentialReminder30At: null },
         { credentialExpiresAt: { lte: new Date(today.getTime() + 7 * DAY) }, credentialReminder7At: null },
       ] },
-    include: { providerProfile: { select: { ...providerWriteSnapshotSelect, userId: true, user: { select: { email: true } } } } },
+    include: { providerProfile: { select: { ...providerWriteSnapshotSelect, userId: true, companyName: true, user: { select: { email: true } } } } },
     orderBy: [{ credentialExpiresAt: "asc" }, { id: "asc" }], take: Math.min(500, Math.max(1, limit)),
   });
   const processedProviders = new Set<string>();
@@ -28,7 +28,7 @@ export async function sweepProviderCredentialExpirations(now = new Date(), limit
     let profile = doc.providerProfile;
     if (!profile) continue;
     if (processedProviders.has(profile.id)) profile = await db.providerProfile.findUnique({ where: { id: profile.id },
-      select: { ...providerWriteSnapshotSelect, userId: true, user: { select: { email: true } } } });
+      select: { ...providerWriteSnapshotSelect, userId: true, companyName: true, user: { select: { email: true } } } });
     if (!profile) continue;
     processedProviders.add(profile.id);
     const kind = doc.purpose === "provider_license" ? "license" : "insurance";
@@ -43,10 +43,17 @@ export async function sweepProviderCredentialExpirations(now = new Date(), limit
           ? { licenseVerifiedAt: null, licenseVerifiedByUserId: null, licenseVerifiedDocumentChecksum: null, licenseExpiresAt: null }
           : { insuranceVerifiedAt: null, insuranceVerifiedByUserId: null, insuranceVerifiedDocumentChecksum: null,
             insuranceExpiresAt: null, insuranceCoverageCents: null, insuranceAdditionalInsured: false };
+        const services = await db.serviceAgreement.count({ where: { providerUserId: profile.userId, status: "active" } });
+        const admins = services ? await db.user.findMany({ where: { role: "admin", adminAccess: { status: "active" } }, select: { id: true, email: true } }) : [];
+        const company = profile.companyName ?? "A provider";
         const notices = await buildPreferenceAwareNotificationOps([{ userId: profile.userId, email: profile.user.email,
           emailPolicy: "required", kind: "account", title: `Your ${kind} verification expired`,
-          body: `Upload current ${kind} evidence for review. Existing work remains visible; new awards need current approved documents.`,
-          linkPath: "/app/provider/profile", dedupeKey: `credential-expired:${doc.id}:${expiresOn}` }]);
+          body: `Upload a current ${kind} document for review. Until it is approved, you can’t start visits, plan service days or bid.`,
+          linkPath: "/app/provider/profile", dedupeKey: `credential-expired:${doc.id}:${expiresOn}` },
+          ...admins.map((admin) => ({ userId: admin.id, email: admin.email, emailPolicy: "required" as const, kind: "account" as const,
+            title: `${company}’s ${kind} expired`,
+            body: `Visits are on hold for ${services === 1 ? "1 active service" : `${services} active services`} until you approve a current document. If it takes long, move the homes to a backup provider.`,
+            linkPath: "/app/admin/backup-providers", dedupeKey: `credential-expired:${doc.id}:${expiresOn}:${admin.id}` }))]);
         await db.$transaction([
           db.providerProfile.update({ where: { userId: profile.userId, ...providerWriteSnapshotWhere(profile) },
             data: { ...cleared, updatedAt: nextProviderUpdatedAt(profile) } }),

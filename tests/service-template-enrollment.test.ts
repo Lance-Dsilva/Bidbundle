@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   request: vi.fn(), count: vi.fn(), mine: vi.fn(), create: vi.fn(), update: vi.fn(), lock: vi.fn(), resident: vi.fn(),
-  details: vi.fn(), saveDetail: vi.fn(), fees: vi.fn(), residency: vi.fn(),
+  details: vi.fn(), saveDetail: vi.fn(), fees: vi.fn(), residency: vi.fn(), covered: vi.fn(),
 }));
 vi.mock("@/lib/server/hoa", () => ({
   HoaWorkflowError: class extends Error { constructor(message: string, readonly status = 400) { super(message); } },
@@ -19,6 +19,7 @@ vi.mock("@/lib/server/db", () => {
     hoaServiceRequest: { findUnique: m.request },
     serviceTemplateEnrollment: { count: m.count, findFirst: m.mine, create: m.create, update: m.update },
     communityUnitHomeDetail: { findMany: m.details },
+    serviceAgreement: { findUnique: m.covered },
     homeResidency: { findFirst: m.residency },
     serviceReplacement: { findUnique: async () => null },
     $executeRaw: m.saveDetail,
@@ -27,6 +28,7 @@ vi.mock("@/lib/server/db", () => {
 });
 
 import { cancelServiceEnrollment, getServiceEnrollment, joinServiceEnrollment } from "@/lib/server/service-template-enrollment";
+import { approvedProviderVerification } from "./fixtures/provider-verification";
 import { templateHash } from "@/lib/server/service-template-requests";
 import { SERVICE_TEMPLATES, getServiceTemplate } from "@/lib/service-templates/catalog";
 import { residentQuote } from "@/lib/service-templates/resident-quote";
@@ -38,6 +40,7 @@ const awarded = () => ({
   id: "request-1", communityId: "hoa-1", status: "awarded", serviceTemplateKey: "pool_care", serviceTemplateSnapshot: pool, serviceTemplateHash: hash,
   agreement: { id: "agreement-1", status: "active", rateCard: { rateCard: card, templateHash: hash } },
 });
+const provider = (change: object = {}) => ({ community: { type: "hoa", hoaProfile: { minimumInsuranceCoverageCents: 100_000_000, requiresAdditionalInsured: true } }, provider: { providerProfile: { accountStatus: "active", ...approvedProviderVerification(), ...change } } });
 const large = { pool_size: "large", spa: "no" };
 
 afterEach(() => vi.unstubAllEnvs());
@@ -53,12 +56,19 @@ beforeEach(() => {
   m.create.mockImplementation(async ({ data }) => data);
   m.details.mockResolvedValue([]);
   m.residency.mockResolvedValue({ residency: "rent" });
+  m.covered.mockResolvedValue(provider());
 });
 
 describe("standard service enrollment (#122 part 2)", () => {
   it("does not join a home until the resident says whether they own or rent it (#144)", async () => {
     m.residency.mockResolvedValue(null);
     await expect(joinServiceEnrollment("resident-1", "request-1", { answers: { pool_size: "standard", spa: "no" }, expectedTotalCents: 18_700 })).rejects.toMatchObject({ status: 409 });
+    expect(m.create).not.toHaveBeenCalled();
+  });
+
+  it("does not join a home while the provider's insurance has lapsed, and says nothing about the documents (#146)", async () => {
+    m.covered.mockResolvedValue(provider({ insuranceExpiresAt: new Date("2020-01-01") }));
+    await expect(joinServiceEnrollment("resident-1", "request-1", { answers: { pool_size: "standard", spa: "no" }, expectedTotalCents: 18_700 })).rejects.toMatchObject({ status: 409, message: expect.stringContaining("on hold") });
     expect(m.create).not.toHaveBeenCalled();
   });
 
