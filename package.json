@@ -29,7 +29,7 @@
     "clsx": "2.1.1",
     "fontkit": "2.0.4",
     "leaflet": "^1.9.4",
-    "next": "15.5.22",
+    "next": "15.5.31",
     "openai": "^7.5.0",
     "pdf-lib": "^1.17.1",
     "qrcode": "^1.5.4",
@@ -37,11 +37,11 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "server-only": "^0.0.1",
-    "sharp": "0.35.3",
+    "sharp": "0.35.6",
     "svix": "2.10.0",
     "stripe": "^23.1.0",
     "tailwind-merge": "2.5.5",
-    "zod": "^4.4.3"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.1",
