@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { authorizeRequest } from "@/lib/server/auth";
+import { guardAccountMutation, guardFailureResponse } from "@/lib/server/auth-guard";
 import { AccessNotesUnavailableError, getResidentAccessNotes, saveResidentAccessNotes } from "@/lib/server/access-notes";
 import { logUnexpectedFailure } from "@/lib/server/errors";
 import { readJsonBody, validationErrorResponse } from "@/lib/server/profile";
@@ -30,6 +31,9 @@ export async function GET(): Promise<NextResponse> {
 export async function PUT(request: Request): Promise<NextResponse> {
   const authorized = await authorizeRequest(["homeowner"]);
   if (!authorized.ok) return authorized.response;
+
+  const limited = await guardAccountMutation(authorized.user.id);
+  if (limited) return guardFailureResponse(limited);
   const body = await readJsonBody(request, MAX_ACCESS_NOTES_BODY_BYTES);
   if (!body.ok) return body.response;
   const parsed = residentAccessNotesSchema.safeParse(body.value);

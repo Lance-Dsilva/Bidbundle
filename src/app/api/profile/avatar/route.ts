@@ -6,6 +6,7 @@ import { authorizeRequest } from "@/lib/server/auth";
 import { guardAvatarUpload, guardFailureResponse } from "@/lib/server/auth-guard";
 import { buildAvatarPath, inspectAvatarUpload, isOwnedAvatarPath } from "@/lib/server/avatar";
 import { db } from "@/lib/server/db";
+import { normalizeUpload } from "@/lib/server/media";
 import { internalErrorResponse } from "@/lib/server/profile";
 import { MAX_AVATAR_BYTES } from "@/lib/validation/profile";
 
@@ -85,7 +86,8 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: "Could not read the uploaded file." }, { status: 400 });
   }
 
-  const inspection = await inspectAvatarUpload(form.get("file"));
+  const file = form.get("file");
+  const inspection = await inspectAvatarUpload(file);
   if (!inspection.ok) {
     return NextResponse.json(
       { error: inspection.rejection.message },
@@ -93,15 +95,23 @@ export async function POST(request: Request): Promise<NextResponse> {
     );
   }
 
+  // Re-encoded rather than stored as sent: the stored object is public, and a
+  // phone photo carries metadata such as where it was taken.
+  const normalized = await normalizeUpload(file);
+  if (!normalized.ok) {
+    return NextResponse.json({ error: normalized.rejection.message }, { status: 400 });
+  }
+  const { image } = normalized;
+
   const userId = authorized.user.id;
   // A fresh path per upload rather than a fixed name: the Blob CDN caches
   // aggressively, and reusing a path leaves the old photo on screen.
-  const path = buildAvatarPath(userId, inspection.extension, crypto.randomUUID());
+  const path = buildAvatarPath(userId, image.extension, crypto.randomUUID());
 
   try {
-    const uploaded = await put(path, Buffer.from(inspection.bytes), {
+    const uploaded = await put(path, image.bytes, {
       access: "public",
-      contentType: inspection.contentType,
+      contentType: image.contentType,
       // The path already carries a random segment; a second one would make the
       // stored path unpredictable and break ownership checks.
       addRandomSuffix: false,

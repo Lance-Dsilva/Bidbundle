@@ -380,6 +380,8 @@ export function toMediaRef(asset: {
 
 export type MediaAccess = {
   communityId: string;
+  /** Who added the photo: the only resident who may delete it. */
+  uploaderUserId: string;
   purpose: "amenity_gallery" | "amenity_review" | "amenity_issue";
   amenityId: string | null;
   reviewId: string | null;
@@ -399,6 +401,7 @@ export async function loadMediaForAccess(mediaId: string): Promise<MediaAccess |
     where: { id: mediaId, status: "active", purpose: { in: ["amenity_gallery", "amenity_review", "amenity_issue"] } },
     select: {
       communityId: true,
+      uploaderUserId: true,
       purpose: true,
       amenityId: true,
       reviewId: true,
@@ -414,6 +417,7 @@ export async function loadMediaForAccess(mediaId: string): Promise<MediaAccess |
 
   return {
     communityId: asset.communityId,
+    uploaderUserId: asset.uploaderUserId,
     purpose: asset.purpose as MediaAccess["purpose"],
     amenityId: asset.amenityId,
     reviewId: asset.reviewId,
@@ -456,6 +460,17 @@ export function canViewMedia(
   if (asset.amenityStatus !== "published" && !viewer.canManage) return false;
 
   return true;
+}
+
+/**
+ * Deleting is narrower than viewing: the person who added the photo, or staff
+ * who manage that HOA. Seeing a photo never grants the right to remove it.
+ */
+export function canDeleteMedia(
+  asset: MediaAccess,
+  viewer: { communityId: string; userId: string; canManage: boolean },
+): boolean {
+  return canViewMedia(asset, viewer) && (viewer.canManage || asset.uploaderUserId === viewer.userId);
 }
 
 /**

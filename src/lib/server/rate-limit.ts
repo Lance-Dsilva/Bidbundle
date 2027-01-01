@@ -30,6 +30,12 @@ export const RATE_LIMITS = {
   onboardingCoverage: { attempts: 20, window: "5 m" },
   /** Per-account profile completion. Allows ordinary retries during onboarding. */
   register: { attempts: 20, window: "15 m" },
+  /**
+   * Per-account saves of the user's own settings: profile, access notes,
+   * service interest and notification state. Shared across those routes, and
+   * generous because dismissing notifications one by one is ordinary use.
+   */
+  accountMutation: { attempts: 120, window: "5 m" },
   /** Per-user profile photo uploads. */
   avatarUpload: { attempts: 10, window: "1 h" },
   /**

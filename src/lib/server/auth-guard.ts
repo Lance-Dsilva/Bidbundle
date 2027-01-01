@@ -187,6 +187,11 @@ export async function guardSupportAi(
   return applyLimiter("supportAi", ["support-ai", adminUserId, ticketId]);
 }
 
+/** Applies a per-account limiter to saves of the user's own settings. */
+export async function guardAccountMutation(userId: string): Promise<GuardFailure | null> {
+  return applyLimiter("accountMutation", ["account-mutation", userId]);
+}
+
 /** Applies a per-account limiter to HOA amenity reads and writes. */
 export async function guardAmenityMutation(userId: string): Promise<GuardFailure | null> {
   return applyLimiter("amenityMutation", ["amenity-mutation", userId]);

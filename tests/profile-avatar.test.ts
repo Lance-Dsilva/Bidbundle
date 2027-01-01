@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -128,11 +129,14 @@ describe("avatar paths", () => {
 
 /* ── Route handler ───────────────────────────────────────────────────────── */
 
+/** The route decodes the image, so these tests need a real one. */
+const REAL_PNG = new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: "teal" } }).png().toBuffer());
+
 const state = vi.hoisted(() => ({
   clerkUserId: "clerk_1" as string | null,
   blobToken: "vercel_blob_rw_test" as string | undefined,
   previousPath: null as string | null,
-  put: [] as Array<{ path: string; contentType?: string }>,
+  put: [] as Array<{ path: string; contentType?: string; body: Buffer }>,
   del: [] as string[],
   deleteFailure: false,
   guardFailure: null as null | { kind: "rate-limited"; retryAfterSeconds: number } | { kind: "unavailable" },
@@ -149,8 +153,8 @@ vi.mock("@/lib/server/auth-guard", async (importOriginal) => {
 });
 
 vi.mock("@vercel/blob", () => ({
-  put: async (path: string, _body: unknown, options: { contentType?: string }) => {
-    state.put.push({ path, contentType: options.contentType });
+  put: async (path: string, body: Buffer, options: { contentType?: string }) => {
+    state.put.push({ path, contentType: options.contentType, body });
     return { url: `https://blob.example/${path}` };
   },
   del: async (path: string) => {
@@ -213,7 +217,7 @@ afterEach(() => {
 
 describe("POST /api/profile/avatar", () => {
   it("stores the image under the caller's own id and saves only its metadata", async () => {
-    const response = await avatarRoute.POST(uploadRequest(fileOf(PNG(), "image/png")));
+    const response = await avatarRoute.POST(uploadRequest(fileOf(REAL_PNG, "image/png")));
     expect(response.status).toBe(200);
 
     expect(state.put[0].path.startsWith("avatars/user_1/")).toBe(true);
@@ -224,28 +228,52 @@ describe("POST /api/profile/avatar", () => {
     expect(JSON.stringify(saved)).not.toContain("vercel_blob_rw_test");
   });
 
+  it("stores the photo without its location or camera metadata", async () => {
+    const photo = await sharp({ create: { width: 40, height: 20, channels: 3, background: "red" } })
+      .withExif({
+        IFD0: { Make: "TestCam" },
+        IFD3: { GPSLatitudeRef: "N", GPSLatitude: "30/1 16/1 0/1", GPSLongitudeRef: "W", GPSLongitude: "97/1 44/1 0/1" },
+      })
+      .jpeg()
+      .toBuffer();
+    expect((await sharp(photo).metadata()).exif).toBeDefined();
+
+    const response = await avatarRoute.POST(uploadRequest(fileOf(new Uint8Array(photo), "image/jpeg", "home.jpg")));
+    expect(response.status).toBe(200);
+    const stored = await sharp(state.put[0].body).metadata();
+    expect(stored).toMatchObject({ format: "jpeg", width: 40, height: 20 });
+    expect(stored.exif).toBeUndefined();
+    expect(state.put[0].body.includes("TestCam")).toBe(false);
+  });
+
+  it("rejects bytes that only start like an image", async () => {
+    const response = await avatarRoute.POST(uploadRequest(fileOf(JPEG(), "image/jpeg", "fake.jpg")));
+    expect(response.status).toBe(400);
+    expect(state.put).toEqual([]);
+  });
+
   it("never returns the Blob token to the client", async () => {
-    const body = await (await avatarRoute.POST(uploadRequest(fileOf(PNG(), "image/png")))).json();
+    const body = await (await avatarRoute.POST(uploadRequest(fileOf(REAL_PNG, "image/png")))).json();
     expect(JSON.stringify(body)).not.toContain("vercel_blob_rw_test");
     expect(body).not.toHaveProperty("avatarPath");
   });
 
   it("removes the previous image after the new one is recorded", async () => {
     state.previousPath = "avatars/user_1/old.png";
-    await avatarRoute.POST(uploadRequest(fileOf(PNG(), "image/png")));
+    await avatarRoute.POST(uploadRequest(fileOf(REAL_PNG, "image/png")));
     expect(state.del).toEqual(["avatars/user_1/old.png"]);
   });
 
   it("does not delete an object that is not the caller's", async () => {
     // A row somehow pointing elsewhere must not become a delete primitive.
     state.previousPath = "avatars/user_2/victim.png";
-    await avatarRoute.POST(uploadRequest(fileOf(PNG(), "image/png")));
+    await avatarRoute.POST(uploadRequest(fileOf(REAL_PNG, "image/png")));
     expect(state.del).toEqual([]);
   });
 
   it("rejects an unauthenticated upload before touching storage", async () => {
     state.clerkUserId = null;
-    const response = await avatarRoute.POST(uploadRequest(fileOf(PNG(), "image/png")));
+    const response = await avatarRoute.POST(uploadRequest(fileOf(REAL_PNG, "image/png")));
     expect(response.status).toBe(401);
     expect(state.put).toEqual([]);
   });
@@ -270,14 +298,14 @@ describe("POST /api/profile/avatar", () => {
 
   it("answers 503 without naming the missing variable when Blob is not configured", async () => {
     vi.stubEnv("BLOB_READ_WRITE_TOKEN", "");
-    const response = await avatarRoute.POST(uploadRequest(fileOf(PNG(), "image/png")));
+    const response = await avatarRoute.POST(uploadRequest(fileOf(REAL_PNG, "image/png")));
     expect(response.status).toBe(503);
     expect((await response.json()).error).not.toContain("BLOB_READ_WRITE_TOKEN");
   });
 
   it("returns 429 before touching Blob when the account exceeds its upload budget", async () => {
     state.guardFailure = { kind: "rate-limited", retryAfterSeconds: 60 };
-    const response = await avatarRoute.POST(uploadRequest(fileOf(PNG(), "image/png")));
+    const response = await avatarRoute.POST(uploadRequest(fileOf(REAL_PNG, "image/png")));
     expect(response.status).toBe(429);
     expect(response.headers.get("Retry-After")).toBe("60");
     expect(state.put).toEqual([]);

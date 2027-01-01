@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { authorizeRequest } from "@/lib/server/auth";
+import { guardAccountMutation, guardFailureResponse } from "@/lib/server/auth-guard";
 import { syncNeighborhoodMembership } from "@/lib/server/communities";
 import { db } from "@/lib/server/db";
 import {
@@ -49,6 +50,9 @@ export async function GET(): Promise<NextResponse> {
 export async function PATCH(request: Request): Promise<NextResponse> {
   const authorized = await authorizeRequest();
   if (!authorized.ok) return authorized.response;
+
+  const limited = await guardAccountMutation(authorized.user.id);
+  if (limited) return guardFailureResponse(limited);
 
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;

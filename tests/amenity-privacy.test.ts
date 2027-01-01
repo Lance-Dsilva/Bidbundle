@@ -132,6 +132,7 @@ describe("issue thread visibility", () => {
 function asset(overrides: Partial<MediaAccess> = {}): MediaAccess {
   return {
     communityId: "hoa-1",
+    uploaderUserId: "user-uploader",
     purpose: "amenity_gallery",
     amenityId: "amenity-1",
     reviewId: null,
