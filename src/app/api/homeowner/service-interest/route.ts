@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { authorizeRequest } from "@/lib/server/auth";
+import { guardAccountMutation, guardFailureResponse } from "@/lib/server/auth-guard";
 import { logUnexpectedFailure } from "@/lib/server/errors";
 import { readJsonBody, validationErrorResponse } from "@/lib/server/profile";
 import {
@@ -38,6 +39,9 @@ export async function GET(): Promise<NextResponse> {
 async function change(request: Request, action: (userId: string, serviceKey: string) => Promise<void>) {
   const authorized = await authorizeRequest(["homeowner"]);
   if (!authorized.ok) return authorized.response;
+
+  const limited = await guardAccountMutation(authorized.user.id);
+  if (limited) return guardFailureResponse(limited);
   const body = await readJsonBody(request, MAX_SERVICE_INTEREST_BODY_BYTES);
   if (!body.ok) return body.response;
   const parsed = residentServiceInterestSchema.safeParse(body.value);

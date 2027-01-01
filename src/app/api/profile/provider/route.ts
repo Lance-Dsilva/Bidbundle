@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { authorizeRequest } from "@/lib/server/auth";
+import { guardAccountMutation, guardFailureResponse } from "@/lib/server/auth-guard";
 import { CommunityRuleError } from "@/lib/community-rules";
 import { buildAuditEntry } from "@/lib/server/audit";
 import { db } from "@/lib/server/db";
@@ -83,6 +84,9 @@ export async function GET(): Promise<NextResponse> {
 export async function PATCH(request: Request): Promise<NextResponse> {
   const authorized = await authorizeRequest(ALLOWED_ROLES);
   if (!authorized.ok) return authorized.response;
+
+  const limited = await guardAccountMutation(authorized.user.id);
+  if (limited) return guardFailureResponse(limited);
 
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;
@@ -167,6 +171,9 @@ export async function PATCH(request: Request): Promise<NextResponse> {
 export async function PUT(request: Request): Promise<NextResponse> {
   const authorized = await authorizeRequest(ALLOWED_ROLES);
   if (!authorized.ok) return authorized.response;
+
+  const limited = await guardAccountMutation(authorized.user.id);
+  if (limited) return guardFailureResponse(limited);
 
   const body = await readJsonBody(request);
   if (!body.ok) return body.response;

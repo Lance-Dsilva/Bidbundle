@@ -25,6 +25,7 @@ import { buildVisitReviewPromptData, VISIT_REVIEW_DELAY_MS } from "@/lib/server/
 /** A private file must not gain access through an unrelated media endpoint. */
 const amenityAsset: MediaAccess = {
   communityId: "same-community",
+  uploaderUserId: "uploader",
   purpose: "amenity_gallery",
   amenityId: "amenity",
   reviewId: null,

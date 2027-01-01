@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { authorizeRequest } from "@/lib/server/auth";
+import { guardAccountMutation, guardFailureResponse } from "@/lib/server/auth-guard";
 import {
   dismissNotification,
   markNotificationRead,
@@ -18,6 +19,9 @@ function validId(value: string): boolean {
 export async function POST(_request: Request, context: RouteContext): Promise<NextResponse> {
   const authorized = await authorizeRequest();
   if (!authorized.ok) return authorized.response;
+
+  const limited = await guardAccountMutation(authorized.user.id);
+  if (limited) return guardFailureResponse(limited);
 
   const { notificationId } = await context.params;
   if (!validId(notificationId)) {
@@ -38,6 +42,9 @@ export async function POST(_request: Request, context: RouteContext): Promise<Ne
 export async function DELETE(_request: Request, context: RouteContext): Promise<NextResponse> {
   const authorized = await authorizeRequest();
   if (!authorized.ok) return authorized.response;
+
+  const limited = await guardAccountMutation(authorized.user.id);
+  if (limited) return guardFailureResponse(limited);
 
   const { notificationId } = await context.params;
   if (!validId(notificationId)) {

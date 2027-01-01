@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { authorizeRequest } from "@/lib/server/auth";
+import { guardAccountMutation, guardFailureResponse } from "@/lib/server/auth-guard";
 import { listNotifications, markNotificationsRead } from "@/lib/server/notifications";
 
 export const runtime = "nodejs";
@@ -29,6 +30,9 @@ export async function GET(): Promise<NextResponse> {
 export async function POST(): Promise<NextResponse> {
   const authorized = await authorizeRequest();
   if (!authorized.ok) return authorized.response;
+
+  const limited = await guardAccountMutation(authorized.user.id);
+  if (limited) return guardFailureResponse(limited);
 
   try {
     await markNotificationsRead(authorized.user.id);

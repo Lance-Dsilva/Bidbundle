@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { amenityErrorResponse, requireViewerScope } from "@/lib/server/amenity-api";
 import {
+  canDeleteMedia,
   canViewMedia,
   loadMediaForAccess,
   readMediaBytes,
@@ -79,7 +80,7 @@ export async function DELETE(_request: Request, context: RouteContext): Promise<
   if (!gate.ok) return gate.response;
 
   if (
-    !canViewMedia(asset, {
+    !canDeleteMedia(asset, {
       communityId: gate.scope.communityId,
       userId: gate.scope.userId,
       canManage: gate.scope.canManage,
