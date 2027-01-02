@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   rows: new Map<string, { avatarPath: string | null; avatarUrl: string | null }>(),
   blobs: new Map<string, Buffer>(),
   level: "owner" as string | null,
+  staff: false,
   failDelete: new Set<string>(),
   beforeUpdate: null as null | (() => void),
   updateThrows: null as null | "before" | "after",
@@ -54,7 +55,7 @@ vi.mock("@/lib/server/db", () => ({
 vi.mock("@/lib/server/auth", () => ({
   authorizeRequest: async () =>
     state.level
-      ? { ok: true, user: { id: "admin_1", role: "admin", adminAccessLevel: state.level, adminPermissions: [] } }
+      ? { ok: true, user: { id: "admin_1", role: "admin", adminAccessLevel: state.level, adminIsStaffAccount: state.staff, adminPermissions: [] } }
       : { ok: false, response: Response.json({ error: "Authentication required." }, { status: 401 }) },
 }));
 vi.mock("@/lib/server/auth-guard", async (importOriginal) => ({
@@ -83,6 +84,7 @@ beforeEach(() => {
   state.blobs.clear();
   state.failDelete.clear();
   state.level = "owner";
+  state.staff = false;
   state.beforeUpdate = null;
   state.updateThrows = null;
   vi.stubEnv("BLOB_READ_WRITE_TOKEN", "token");
@@ -175,11 +177,12 @@ describe("POST /api/admin/maintenance/profile-photos", () => {
       body: JSON.stringify(body),
     }));
 
-  it("is limited to the primary owner", async () => {
+  it("refuses signed-out callers and operations staff", async () => {
     addUser("u1", tagged);
     state.level = null;
     expect((await post({ mode: "apply" })).status).toBe(401);
     state.level = "admin";
+    state.staff = true;
     expect((await post({ mode: "apply" })).status).toBe(403);
     expect(state.blobs.has("avatars/u1/old.jpg")).toBe(true);
   });
@@ -190,8 +193,9 @@ describe("POST /api/admin/maintenance/profile-photos", () => {
     expect(state.blobs.has("avatars/u1/old.jpg")).toBe(true);
   });
 
-  it("runs one page for the owner", async () => {
+  it.each(["owner", "admin"])("runs one page for an administrator (%s)", async (level) => {
     addUser("u1", tagged);
+    state.level = level;
     const response = await post({ mode: "apply" });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ mode: "apply", cleaned: 1 });

@@ -4,7 +4,7 @@ import { z } from "zod";
 import {
   adminErrorResponse,
   readAdminBody,
-  requireAdminOwnerMutation,
+  requireAdminMutation,
   validationErrorResponse,
 } from "@/lib/server/admin-api";
 import { cleanStoredAvatars } from "@/lib/server/avatar-cleanup";
@@ -20,10 +20,16 @@ const schema = z.strictObject({
   cursor: z.string().min(1).max(64).nullish(),
 });
 
-/** One page of the stored profile photo cleanup. Primary owner only. */
+/** One page of the stored profile photo cleanup. Administrators only, not operations staff. */
 export async function POST(request: Request): Promise<NextResponse> {
-  const gate = await requireAdminOwnerMutation();
+  const gate = await requireAdminMutation();
   if (!gate.ok) return gate.response;
+  if (gate.user.adminIsStaffAccount) {
+    return NextResponse.json(
+      { error: "Only Bundleen administrators can run photo maintenance." },
+      { status: 403 },
+    );
+  }
   const body = await readAdminBody(request);
   if (!body.ok) return body.response;
   const parsed = schema.safeParse(body.value);
